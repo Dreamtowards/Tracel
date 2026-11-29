@@ -538,6 +538,16 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   display: block;
   touch-action: none;
 }
+.tx-metric-marker-label {
+  position: absolute;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  white-space: nowrap;
+  font: 11px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
 .tx-axis-label {
   position: absolute;
   left: 0;

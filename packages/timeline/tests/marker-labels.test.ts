@@ -13,3 +13,17 @@ test("marker labels stay visible whenever measured text fits, with edge and scal
   for(let i=0;i<crowded.length;i++)for(let j=i+1;j<crowded.length;j++)
     assert.ok(crowded[i].x+crowded[i].width+4<=crowded[j].x || crowded[j].x+crowded[j].width+4<=crowded[i].x);
 });
+
+test("compact event symbols survive when both captions cannot fit", () => {
+  const markers = [
+    {id:"reset", x:44, width:63, iconWidth:12},
+    {id:"expiry", x:48, width:75, iconWidth:12},
+  ];
+  const labels = placeMarkerLabels(markers, 96, 18);
+  assert.equal(labels.length, 2);
+  assert.ok(labels.some(label => label.iconOnly));
+  assert.ok(labels[0].x + labels[0].width + 4 <= labels[1].x);
+  assert.ok(labels[1].x + labels[1].width <= 74);
+  assert.ok(placeMarkerLabels(markers.map((marker,i)=>({...marker,x:100+i*140})), 400)
+    .every(label=>!label.iconOnly));
+});

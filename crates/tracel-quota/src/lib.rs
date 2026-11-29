@@ -17,6 +17,8 @@ pub struct Window {
     pub name: String,
     pub remaining: f64,
     pub resets_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle_ms: Option<u64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,6 +153,7 @@ mod tests {
                     name: "每周".into(),
                     remaining: 0.,
                     resets_at: Some(999),
+                    cycle_ms: None,
                 }],
                 reset_credits: Some(vec![ResetCredit {
                     expires_at: Some(888),

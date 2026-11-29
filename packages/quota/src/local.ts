@@ -1,19 +1,65 @@
-import type { QuotaAccount, QuotaDataset, QuotaTrack } from "./model";
+import { quotaProviderName, quotaTrackName, type QuotaAccount, type QuotaDataset, type QuotaTrack } from "./model";
 
 export type QuotaSnapshot = {
   provider: string; at: number; durationMs: number; executable: string | null;
   errorCode: string | null; error: string | null;
   reading: null | {
     accountId: string; accountName: string; plan: string;
-    windows: {id: string; name: string; remaining: number; resetsAt: number | null}[];
+    windows: {id: string; name: string; remaining: number; resetsAt: number | null; cycleMs?: number}[];
     resetCredits: {expiresAt: number | null}[] | null;
   };
 };
 export type QuotaStatus = {
   databasePath: string; enabled: string[]; busy: string[]; latest: QuotaSnapshot[];
-  storageError: string | null; revision: number;
+  storageError: string | null; revision: number; nextCheckAt: Record<string, number>;
 };
 const colors: Record<string, string> = {codex: "#a4b5e0", cursor: "#d0b786", antigravity: "#8ac7be"};
+const hourMs = 3_600_000;
+const windowPeriods = [
+  { pattern: /(?:\b(?:5|five)[\s-]*(?:h(?:ours?)?)\b|5\s*小时)/i, label: "5 小时", cycleMs: 5 * hourMs },
+  { pattern: /(?:\bweekly\b|\b7[\s-]*days?\b|每周)/i, label: "每周", cycleMs: 7 * 24 * hourMs },
+  { pattern: /(?:\bdaily\b|\b24[\s-]*hours?\b|每日)/i, label: "每日", cycleMs: 24 * hourMs },
+  { pattern: /(?:\bmonthly\b|每月)/i, label: "每月" },
+  { pattern: /(?:\b30[\s-]*days?\b|30\s*天)/i, label: "30 天", cycleMs: 30 * 24 * hourMs },
+];
+
+function monthlyCycleMs(reset: number | null) {
+  if (reset === null || !Number.isFinite(reset)) return undefined;
+  const start = new Date(reset);
+  const day = start.getUTCDate();
+  const previousMonthDays = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), 0)).getUTCDate();
+  start.setUTCMonth(start.getUTCMonth() - 1, Math.min(day, previousMonthDays));
+  const duration = reset - start.getTime();
+  return duration > 0 ? duration : undefined;
+}
+
+function windowAppearance(provider: string, window: NonNullable<QuotaSnapshot["reading"]>["windows"][number]): Pick<QuotaTrack, "name" | "periodLabel" | "cycleMs"> {
+  if (provider === "codex") {
+    const separator = window.name.lastIndexOf(" · ");
+    if (separator !== -1) {
+      const family = window.name.slice(0, separator).trim();
+      const periodLabel = window.name.slice(separator + 3).trim();
+      return family.toLowerCase() === "codex" ? { name: periodLabel } : { name: family, periodLabel };
+    }
+  }
+  if (provider === "antigravity") {
+    const [group, ...parts] = window.name.split(" · ");
+    const raw = (parts.join(" · ") || group).replace(/[_-]/g, " ");
+    const period = windowPeriods.find(item => item.pattern.test(raw));
+    const shorten = (value: string) => (period ? value.replace(period.pattern, "") : value)
+      .replace(/\b(?:limited|limits?|remaining|quota|buckets?)\b/gi, "")
+      .replace(/\bmodels\b/gi, "模型").replace(/[\s·]+/g, " ").replace(/^[\s-]+|[\s-]+$/g, "");
+    const family = shorten(group);
+    const bucket = shorten(raw);
+    const distinctBucket = bucket && !family.toLowerCase().includes(bucket.toLowerCase());
+    const name = distinctBucket ? bucket : family || period?.label || "模型额度";
+    return { name, periodLabel: name === period?.label ? undefined : period?.label,
+      cycleMs: period?.label === "每月" ? monthlyCycleMs(window.resetsAt) : period?.cycleMs };
+  }
+  // Cursor's legacy individual usage buckets renew with its monthly allowance.
+  if (provider === "cursor") return { name: window.name, cycleMs: monthlyCycleMs(window.resetsAt) };
+  return { name: window.name };
+}
 
 /** Project measured snapshots only. Attempts break support; account switches never merge histories. */
 export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): QuotaDataset {
@@ -36,12 +82,17 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
       active.set(snapshot.provider, id);
       latestSuccessMs = snapshot.at;
       const expiries = reading.resetCredits?.every(c=>c.expiresAt !== null) ? reading.resetCredits.map(c=>c.expiresAt!) : undefined;
-      accounts.set(id, {id, name: `${snapshot.provider === "codex" ? "Codex" : snapshot.provider} · ${reading.accountName}`, provider: snapshot.provider, plan: reading.plan, status: "enabled",
+      accounts.set(id, {id, name: quotaProviderName(snapshot.provider), identity: reading.accountName, provider: snapshot.provider, plan: reading.plan, status: "enabled",
         resetExpiriesMs: reading.resetCredits?.flatMap(c=>c.expiresAt === null ? [] : [c.expiresAt]),
         resetsRemaining: reading.resetCredits?.length, resetExpiresAtMs: expiries?.length ? Math.min(...expiries) : undefined});
       for (const window of reading.windows) {
         const key = `${id}:${window.id}`;
-        tracks.set(key, {id:key,accountId:id,name:window.name,unit:"%",max:100,color:colors[snapshot.provider] ?? "#b6aecb"});
+        // Older Codex snapshots already encode the exact cycle in the window ID.
+        const legacyMinutes = snapshot.provider === "codex" ? Number(/:(\d+)$/.exec(window.id)?.[1]) : NaN;
+        const appearance = windowAppearance(snapshot.provider, window);
+        const cycleMs = window.cycleMs ?? (Number.isSafeInteger(legacyMinutes * 60_000) && legacyMinutes > 0
+          ? legacyMinutes * 60_000 : appearance.cycleMs ?? tracks.get(key)?.cycleMs);
+        tracks.set(key, {id:key,accountId:id,...appearance,unit:"%",max:100,color:colors[snapshot.provider] ?? "#b6aecb",cycleMs});
         values[key] = window.remaining;
         if (window.resetsAt !== null) resets.set(key, {id:`reset:${key}`,trackId:key,at:window.resetsAt,kind:"projected"});
         else resets.delete(key);
@@ -53,7 +104,20 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
     samples.push(sample);
     previous.set(snapshot.provider, sample);
   }
+  const byProvider = new Map<string, QuotaAccount[]>();
+  for (const account of accounts.values()) {
+    const group = byProvider.get(account.provider) ?? [];
+    group.push(account);
+    byProvider.set(account.provider, group);
+  }
+  for (const group of byProvider.values()) {
+    if (group.length > 1) group.forEach((account, index) => { account.name += ` ${index + 1}`; });
+  }
   const start = Math.max(0, Math.floor(((snapshots[0]?.at ?? now) - 3600000) / 86400000) * 86400000);
   return {mode:"connected",label:"本地 CLI 额度记录 · quota.sqlite3",startMs:0,historyStartMs:start,endMs:Math.max(start+1000,now),samplePeriodSeconds:300,
     latestSuccessMs,accounts:[...accounts.values()],tracks:[...tracks.values()],samples,resets:[...resets.values()]};
+}
+
+export function localQuotaWindowName(provider: string, window: NonNullable<QuotaSnapshot["reading"]>["windows"][number]) {
+  return quotaTrackName(windowAppearance(provider, window));
 }

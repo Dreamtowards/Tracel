@@ -9,6 +9,9 @@ export const ContextMenuLabel = Primitive.Label;
 export const ContextMenuSeparator = Primitive.Separator;
 export const ContextMenuSub = Primitive.Sub;
 export const ContextMenuRadioGroup = Primitive.RadioGroup;
+export function ContextMenuItem(props: ComponentProps<typeof Primitive.Item>) {
+  return <Primitive.Item {...props} className="ui-context-item" />;
+}
 export function ContextMenuSubTrigger({ children, ...props }: ComponentProps<typeof Primitive.SubTrigger>) {
   return <Primitive.SubTrigger {...props} className="ui-context-item">{children}<ChevronRight size={14} style={{ marginLeft: "auto" }} /></Primitive.SubTrigger>;
 }

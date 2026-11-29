@@ -1,0 +1,1 @@
+The provider marks are distributed by [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons). See [LICENSE.txt](./LICENSE.txt). The marks identify their respective providers.

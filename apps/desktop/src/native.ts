@@ -9,7 +9,8 @@ export const nativeClient = isTauri();
 export const readAutostart = () => invoke<AutostartStatus>("autostart_status");
 export const setAutostart = (enabled: boolean) => invoke<AutostartStatus>("set_autostart", { enabled });
 export const openCategoryFolder = () => invoke<void>("open_category_folder");
-export const openAntigravityDocs = () => invoke<void>("quota_open_antigravity_docs");
+export const detectQuotaTools = () => invoke<Record<string, boolean>>("quota_detect_tools");
+export const openQuotaToolDocs = (provider: string) => invoke<void>("quota_open_tool_docs", { provider });
 
 export const inspectEnvironment = () => invoke<EnvironmentReport>("developer_environment");
 export const updatePolicy = (action: "read" | "disable" | "restore") => invoke<UpdatePolicy>("windows_update_policy", { action });

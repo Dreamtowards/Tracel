@@ -25,6 +25,8 @@ Codex uses a discovered native executable and stdio JSON-RPC, with a 25-second t
 
 Only a successful service response creates account/window metadata; errors remain visible in Data sources. The UI shows the database path, latest attempt, query duration and available quota/reset inventory, and can copy the already-sanitized diagnostic snapshot. Browser Desktop preview disables native detection; the website's quota demo remains fabricated and does not populate the native archive.
 
+The AI tools catalog also reports installation evidence for Claude Code, OpenCode, Gemini CLI, Qoder, TRAE, WorkBuddy and CodeBuddy. Discovery checks known executable names and local paths without starting tools. Each catalog row links to the vendor's installation guide. Automatic quota readings are available for Codex, Cursor and Antigravity. The UI countdown uses the next scheduled check reported by the native worker. A manual check restarts the five-minute interval on completion for an enabled source.
+
 ## Compact archive (Desktop 0.2.24)
 
 The two-second sampler and optional live GPU diagnostics are unchanged. Storage stops recording per-engine GPU detail and retains per-adapter utilization and dedicated/shared memory. Schema 7 normalizes GPU names and losslessly delta-encodes all numeric readings in bounded compressed blocks; small changes and observed zeros are recoverable without rounding. Missing readings, pauses and state intervals retain their existing semantics. Existing archives receive a consistent backup before transactional conversion; offline VACUUM reclaims physical file space. See [storage compaction](storage-compaction.md). Earlier schema descriptions below are historical.

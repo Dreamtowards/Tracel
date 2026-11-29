@@ -9,9 +9,19 @@
 .sources-heading [aria-selected="true"] { color: #ececef; border-bottom-color: var(--primary); }
 .sources-ai { padding: 24px 28px; }
 .sources-intro { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; font-size: 14px; }
-.sources-intro small, .source-description, .source-storage { color: #93939f; font-size: 12px; }
+.source-description, .source-unavailable, .source-storage { color: #93939f; font-size: 12px; }
 .sources-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,360px),1fr)); gap: 16px; }
-.source-card { background: #18181b; border: 1px solid #2d2d33; border-radius: 8px; padding: 16px; min-width: 0; }
+.source-card { background: #18181b; border: 1px solid #2d2d33; border-radius: 8px; padding: 16px; min-width: 0; display: flex; flex-direction: column; align-items: stretch; }
+.source-heading .quota-provider-icon { --quota-provider-icon-size: 17px; }
+.source-unavailable { margin: auto 0 0; }
+.source-diagnostics { font-size: 12px; color: #aaaab3; margin-bottom: 12px; }
+.source-diagnostics summary { cursor: pointer; width: fit-content; }
+.source-card dl:empty { display: none; }
+.source-state.busy { color: #b5bed8; }
+@media (prefers-reduced-motion: no-preference) {
+  .source-state.busy svg { animation: source-spin 1.2s linear infinite; }
+  @keyframes source-spin { to { transform: rotate(360deg); } }
+}
 .source-heading,.source-heading > div,.source-card footer,.source-card footer > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .source-heading h2 { margin: 0; font-size: 14px; font-weight: 500; }
 .source-state { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 20px; font-size: 11px; background: #ffffff09; color: #a1a1aa; }
@@ -21,10 +31,12 @@
 .source-card dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .source-card dt { color: #93939f; flex-shrink: 0; }.source-card dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .source-error { color: #d7b58b; font-size: 12px; padding: 10px; background: #c9984e08; border: 1px solid #c9984e24; border-radius: 5px; margin: 12px 0; overflow-wrap: anywhere; }
-.source-error p { line-height: 1.7; margin: 8px 0 0; }
-.source-card footer { border-top: 1px solid #ffffff0b; padding-top: 12px; font-size: 12px; flex-wrap: wrap; }
+.source-error { line-height: 1.6; }
+.source-card footer { margin-top: auto; border-top: 1px solid #ffffff0b; padding-top: 12px; font-size: 12px; flex-wrap: wrap; }
 .source-card footer label { display: flex; align-items: center; gap: 6px; color: #b6b6c2; }
+.source-card footer .source-schedule { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.source-countdown { display: inline-flex; align-items: center; gap: 5px; color: #a6acbd; font-size: 11px; font-variant-numeric: tabular-nums; }
 .source-card input { accent-color: var(--primary); }
 .source-storage { overflow-wrap: anywhere; margin-top: 16px; }
 .sources-heading ~ [hidden] { display: none; }
-.source-docs { display: inline-flex; align-items: center; gap: 5px; margin: -4px 0 12px; color: #d0b786; font-size: 12px; text-underline-offset: 3px; }
+.source-docs { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; margin: -4px 0 12px; color: #d0b786; font-size: 12px; text-underline-offset: 3px; }

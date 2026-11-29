@@ -32,7 +32,7 @@ export type MetricKey =
   "cpu" | "ram" | "gpu" | "download" | "upload" | "read" | "write" | "audio" | "audioInput" | "cpuFrequency" | "battery" | "pluggedIn" | "charging" | `gpu:${string}` | `metric:${string}`;
 export type MetricTrack = { id: string; name: string; keys: MetricKey[]; details?: MetricKey[]; subtitle?: string; after?: string };
 export type MetricTrackGroup = { id: string; name: string; subtitle?: string; tracks: MetricTrack[] };
-export type MetricMarker = { id: string; key: MetricKey; time: number; label: string; kind: "confirmed" | "projected" };
+export type MetricMarker = { id: string; key: MetricKey; time: number; label: string; kind: "confirmed" | "projected"; icon?: "rotate" | "card" };
 export type MetricSample = {
   estimated?: boolean;
   /** Optional display-only curve between measured endpoints. Absent means sample-and-hold. */

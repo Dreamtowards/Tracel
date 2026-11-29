@@ -11,7 +11,7 @@ export function quotaDisplayCapture(dataset: QuotaDataset, capture: Capture, fut
     const counts=new Map<number,number>();
     for(const at of expiries) if(at>dataset.endMs) counts.set(at,(counts.get(at)??0)+1);
     for(const track of dataset.tracks.filter(t=>t.accountId===account.id)) for(const [at,count] of counts)
-      markers.push({id:`expiry:${track.id}:${at}`,key:quotaKey(track.id),time:(at-epoch)/1000,kind:"projected",label:`重置卡到期${count>1?` ×${count}`:""}`});
+      markers.push({id:`expiry:${track.id}:${at}`,key:quotaKey(track.id),time:(at-epoch)/1000,kind:"projected",icon:"card",label:`重置卡到期${count>1?` ×${count}`:""}`});
   }
   const last=markers.reduce((end,m)=>Math.max(end,m.time),now);
   const bounds={...capture.bounds,end:future?Math.max(now+86400,last+3600):now};

@@ -20,16 +20,16 @@ export function createQuotaDemo(now = Date.now(), seed = 42): QuotaDataset {
   ];
   const specs: { track: QuotaTrack; period: number; phase: number }[] = [];
   const add = (id: string, accountId: string, name: string, period: number, phase: number, color: string, extra: Partial<QuotaTrack> = {}) =>
-    specs.push({ track: { id, accountId, name, unit: "%", max: 100, color, ...extra }, period, phase });
-  add("codex-1-week", "gpt-1", "Codex · 每周", 7 * DAY, 2 * DAY, colors[0], { capacity: 2000000, capacityUnit: "tokens" });
-  add("codex-2-week", "gpt-2", "Codex · 每周", 7 * DAY, 4 * DAY, colors[1]);
-  add("kimi-5h", "kimi-1", "Kimi · 5 小时", 18000, 7200, colors[2]);
-  add("kimi-week", "kimi-1", "Kimi · 每周", 7 * DAY, DAY, colors[2]);
-  add("glm-5h", "glm-1", "模型 · 5 小时", 18000, 0, colors[3]);
-  add("glm-week", "glm-1", "模型 · 每周", 7 * DAY, 3 * DAY, colors[3]);
-  add("glm-tools", "glm-1", "工具 / MCP · 每周", 7 * DAY, DAY, colors[3]);
+    specs.push({ track: { id, accountId, name, unit: "%", max: 100, color, cycleMs: period ? period * 1000 : undefined, ...extra }, period, phase });
+  add("codex-1-week", "gpt-1", "每周", 7 * DAY, 2 * DAY, colors[0], { capacity: 2000000, capacityUnit: "tokens" });
+  add("codex-2-week", "gpt-2", "每周", 7 * DAY, 4 * DAY, colors[1]);
+  add("kimi-5h", "kimi-1", "5 小时", 18000, 7200, colors[2]);
+  add("kimi-week", "kimi-1", "每周", 7 * DAY, DAY, colors[2]);
+  add("glm-5h", "glm-1", "模型", 18000, 0, colors[3], { periodLabel: "5 小时" });
+  add("glm-week", "glm-1", "模型", 7 * DAY, 3 * DAY, colors[3], { periodLabel: "每周" });
+  add("glm-tools", "glm-1", "工具 / MCP", 7 * DAY, DAY, colors[3], { periodLabel: "每周" });
   add("deepseek-balance", "deepseek-1", "API 余额", 0, 0, colors[4], { unit: "CNY", max: 500 });
-  add("eleven-month", "eleven-1", "音效 / 音乐 · 每月", 30 * DAY, 10 * DAY, colors[5], { capacity: 10000, capacityUnit: "credits" });
+  add("eleven-month", "eleven-1", "音效 / 音乐", 30 * DAY, 10 * DAY, colors[5], { capacity: 10000, capacityUnit: "credits", periodLabel: "每月" });
   add("tripo-credits", "tripo-1", "Usage credits", 0, 0, colors[6], { unit: "credits", max: 15000 });
   const values = specs.map(({ track, period, phase }) => period ? 100 * (1 - phase / period) : track.max);
   const resets: QuotaDataset["resets"] = [];

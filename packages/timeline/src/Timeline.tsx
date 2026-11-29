@@ -3,7 +3,7 @@ import { useI18n, useCaptureTime } from "./i18n";
 
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronRight, GripHorizontal } from "lucide-react";
+import { ChevronDown, ChevronRight, CreditCard, GripHorizontal, RotateCcw } from "lucide-react";
 import type { TimelineAppearance } from "./DisplaySettings";
 import { CurrentTimeLine } from "./CurrentTimeLine";
 import { placeMarkerLabels } from "./markerLabels";
@@ -27,6 +27,7 @@ import {
   metricDisplayMean,
   metricSampleAt,
   type MetricSample,
+  type MetricMarker,
   getMetricInfo,
 } from "./model";
 
@@ -55,6 +56,7 @@ type Props = {
   activeMetric?: MetricKey;
   onMetricFocus?: (key: MetricKey) => void;
   formatMetricSample?: (key: MetricKey, sample: MetricSample | null) => string;
+  compactMarkerLabels?: boolean;
   hiddenSources?: readonly TrackSource[];
   data: Capture;
   view: Range;
@@ -71,6 +73,10 @@ type Props = {
 };
 const defaultLabelWidth = 192;
 const noHiddenSources: readonly TrackSource[] = [];
+const markerIcons = { rotate: RotateCcw, card: CreditCard };
+const markerColors = { rotate: "#a1d0c5", card: "#e6bc80" };
+const markerIconSize = 10;
+type MarkerLabel = { marker: MetricMarker; rowId: string; x: number; y: number; width: number; iconOnly: boolean };
 
 export function Timeline({
   initialLabelWidth = defaultLabelWidth,
@@ -78,6 +84,7 @@ export function Timeline({
   activeMetric,
   onMetricFocus,
   formatMetricSample,
+  compactMarkerLabels = false,
   hiddenSources = noHiddenSources,
   data,
   view,
@@ -111,6 +118,7 @@ export function Timeline({
     cursor = useRef<HTMLDivElement>(null),
     tip = useRef<HTMLDivElement>(null);
   const state = useRef({ view, mode, onView, onSelect, onFocus, data });
+  const [markerLabels, setMarkerLabels] = useState<MarkerLabel[]>([]);
   state.current = { view, mode, onView, onSelect, onFocus, data };
   const drag = useRef<{
     x: number;
@@ -318,6 +326,7 @@ export function Timeline({
     const element = canvas.current;
     if (!element) return;
     const draw = () => {
+      const nextMarkerLabels: MarkerLabel[] = [];
       const scale = element.getBoundingClientRect().width / width || 1;
       const dpr = (window.devicePixelRatio || 1) * scale;
       const pixelWidth = Math.max(1, Math.round(width * dpr));
@@ -606,24 +615,37 @@ export function Timeline({
           const visibleMarkers=(data.metricMarkers??[]).filter(marker=>row.keys?.includes(marker.key) && marker.time>=view.start && marker.time<view.end);
           for (const marker of visibleMarkers) {
             const px = x(marker.time);
-            ctx.strokeStyle = marker.kind === "confirmed" ? "#c4c4cf" : "#d4ab72";
+            ctx.strokeStyle = marker.icon ? markerColors[marker.icon] : marker.kind === "confirmed" ? "#c4c4cf" : "#d4ab72";
             ctx.setLineDash(marker.kind === "confirmed" ? [2, 3] : [6, 4]);
             ctx.beginPath(); ctx.moveTo(px, y + 3); ctx.lineTo(px, y + height - 3); ctx.stroke();
             ctx.setLineDash([]);
           }
-          const labels=placeMarkerLabels(visibleMarkers.map(marker=>({id:marker.id,x:x(marker.time),width:ctx.measureText(marker.label).width})),width,ctx.measureText(scaleLabel).width+10);
-          ctx.fillStyle = palette.muted ?? "#a1a1aa";
-          for(const label of labels) ctx.fillText(visibleMarkers.find(marker=>marker.id===label.id)!.label,label.x,y+13);
+          ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+          const labels = placeMarkerLabels(visibleMarkers.map(marker => ({
+            id: marker.id,
+            x: x(marker.time),
+            iconWidth: marker.icon ? markerIconSize : undefined,
+            width: marker.icon && compactMarkerLabels ? markerIconSize
+              : Math.ceil(ctx.measureText(marker.label).width) + (marker.icon ? markerIconSize + 4 : 0),
+          })), width, Math.ceil(ctx.measureText(scaleLabel).width) + 10);
+          for(const label of labels) {
+            const marker = visibleMarkers.find(item => item.id === label.id)!;
+            nextMarkerLabels.push({
+              marker, rowId: row.id, x: label.x, y: y + 2, width: label.width,
+              iconOnly: Boolean(marker.icon && compactMarkerLabels) || label.iconOnly,
+            });
+          }
         }
       }
 
+      setMarkerLabels(previous => previous.length || nextMarkerLabels.length ? nextMarkerLabels : previous);
     };
     draw();
     window.addEventListener("resize", draw);
     return () => {
       window.removeEventListener("resize", draw);
     };
-  }, [data, view, tracks, width, totalHeight, focus, focusIds, appearance, palette, duration, dateLabel, presenceApps, foregroundApps, viewport]);
+  }, [data, view, tracks, width, totalHeight, focus, focusIds, appearance, palette, duration, dateLabel, presenceApps, foregroundApps, viewport, compactMarkerLabels]);
 
   useEffect(() => {
     const element = canvas.current!;
@@ -696,9 +718,18 @@ export function Timeline({
               return `${t(info.name)}: ${value != null ? (info.boolean ? data.detailLevel ? `${(value*100).toFixed(0)}%` : t(value ? "Yes" : "No") : value.toFixed(2) + " " + info.unit) : t("No sample · asleep / capture gap")}`;
             })
             .join("\n");
-        for (const marker of data.metricMarkers ?? []) {
-          if (row.keys.includes(marker.key) && Math.abs(marker.time - time) / (view.end - view.start) * rect.width <= 6)
-            lines += `\n${marker.label} · ${dateLabel(marker.time)} ${clock(marker.time, true)}`;
+        const nearby=(data.metricMarkers ?? []).filter(marker=>{
+          const overLabel = markerLabels.some(label => label.marker.id === marker.id && label.rowId === row.id
+            && localY >= label.y && localY <= label.y + 16 && localX >= label.x && localX <= label.x + label.width);
+          return row.keys!.includes(marker.key) && marker.time>=view.start && marker.time<view.end && (overLabel || Math.abs(marker.time - time) / (view.end - view.start) * rect.width <= 6);
+        });
+        if(nearby.length===1 && !sample) {
+          const [marker]=nearby;
+          timing=`${dateLabel(marker.time)} · ${clock(marker.time,false)}`;
+          lines=marker.label;
+        } else if(nearby.length) {
+          const events=nearby.map(marker=>`${marker.label} · ${dateLabel(marker.time)} ${clock(marker.time,false)}`).join("\n");
+          lines=sample ? `${lines}\n${events}` : events;
         }
       }
       else if (row.kind === "media") {
@@ -1011,6 +1042,14 @@ export function Timeline({
             if (tip.current) tip.current.style.display = "none";
           }}
         />
+        {markerLabels.map(({ marker, rowId, x, y, iconOnly }) => {
+          const Icon = marker.icon && markerIcons[marker.icon];
+          return <span key={`${rowId}:${marker.id}`} aria-hidden="true" className="tx-metric-marker-label"
+            style={{ left: LABEL + Math.round(x), top: y, color: palette.muted ?? "#a1a1aa" }}>
+            {Icon && <Icon size={markerIconSize} color={markerColors[marker.icon!]} />}
+            {!iconOnly && marker.label}
+          </span>;
+        })}
         {selection && overlap(selection, view) > 0 && <div className="tx-selection-overlay" style={{
           left: LABEL + Math.max(0, (selection.start - view.start) / (view.end - view.start) * width),
           width: Math.min(width, (selection.end - view.start) / (view.end - view.start) * width) - Math.max(0, (selection.start - view.start) / (view.end - view.start) * width),

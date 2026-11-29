@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -20,6 +20,7 @@ pub struct Status {
     latest: Vec<Snapshot>,
     storage_error: Option<String>,
     revision: u64,
+    next_check_at: HashMap<String, u64>,
 }
 enum Action {
     Check(String),
@@ -49,6 +50,7 @@ impl Monitor {
             latest: vec![],
             storage_error: None,
             revision: 0,
+            next_check_at: HashMap::new(),
         };
         if let Ok(db) = &store {
             match db.enabled() {
@@ -109,9 +111,10 @@ impl Monitor {
                             if result.is_ok() {
                                 let mut state = current.lock().unwrap();
                                 state.enabled.retain(|p| p != &provider);
+                                state.next_check_at.remove(&provider);
+                                due.remove(&provider);
                                 if enabled {
                                     state.enabled.push(provider.clone());
-                                    due.remove(&provider);
                                 }
                                 state.revision += 1;
                             }
@@ -138,7 +141,16 @@ impl Monitor {
                             s.latest.retain(|v| v.provider != provider);
                             s.latest.push(snapshot);
                             s.revision += 1;
-                            due.insert(provider, Instant::now() + Duration::from_millis(PERIOD_MS));
+                            if s.enabled.contains(&provider) {
+                                due.insert(
+                                    provider.clone(),
+                                    Instant::now() + Duration::from_millis(PERIOD_MS),
+                                );
+                                s.next_check_at.insert(
+                                    provider,
+                                    super::telemetry::now_ms().saturating_add(PERIOD_MS),
+                                );
+                            }
                         }
                         None => {}
                     }
@@ -238,9 +250,54 @@ pub fn quota_status(state: tauri::State<'_, Monitor>) -> Status {
     state.status()
 }
 
-/// Open only the fixed official documentation, never arbitrary commands or caller URLs.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SourceTool {
+    id: String,
+    docs_url: String,
+    executables: Vec<String>,
+    paths: Vec<String>,
+}
+
+fn source_tools() -> Vec<SourceTool> {
+    serde_json::from_str(include_str!("../../src/quotaSources.json"))
+        .expect("invalid built-in quota tool catalog")
+}
+
 #[tauri::command]
-pub fn quota_open_antigravity_docs() -> Result<(), String> {
+pub async fn quota_detect_tools() -> Result<HashMap<String, bool>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        let mut cli_folders = Vec::new();
+        cli_folders.extend(home.iter().map(|path| path.join(".local/bin")));
+        cli_folders.extend(local.iter().map(|path| path.join("Microsoft/WinGet/Links")));
+        source_tools()
+            .into_iter()
+            .map(|tool| {
+                let installed = tool.executables.iter().any(|name| {
+                    tracel_quota::process::executable(name).is_some()
+                        || cli_folders
+                            .iter()
+                            .any(|folder| folder.join(format!("{name}.exe")).is_file())
+                }) || local
+                    .iter()
+                    .any(|directory| tool.paths.iter().any(|path| directory.join(path).is_file()));
+                (tool.id, installed)
+            })
+            .collect()
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+/// Resolve a built-in tool ID to its official documentation.
+#[tauri::command]
+pub fn quota_open_tool_docs(provider: String) -> Result<(), String> {
+    let tool = source_tools()
+        .into_iter()
+        .find(|tool| tool.id == provider)
+        .ok_or("未知的额度工具")?;
     #[cfg(windows)]
     {
         let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
@@ -248,7 +305,7 @@ pub fn quota_open_antigravity_docs() -> Result<(), String> {
             windows_sys::Win32::UI::Shell::ShellExecuteW(
                 std::ptr::null_mut(),
                 wide("open").as_ptr(),
-                wide("https://antigravity.google/docs/getting-started?tab=cli").as_ptr(),
+                wide(&tool.docs_url).as_ptr(),
                 std::ptr::null(),
                 std::ptr::null(),
                 1,
@@ -261,6 +318,7 @@ pub fn quota_open_antigravity_docs() -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
+        let _ = tool;
         Err("此平台尚未实现外部浏览器打开".into())
     }
 }
@@ -348,10 +406,20 @@ mod tests {
         while monitor.status().revision < 3 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
+        let status = monitor.status();
+        let next = status.next_check_at["antigravity"];
+        assert!(next > super::super::telemetry::now_ms());
+        let (tx, rx) = mpsc::channel();
+        monitor
+            .actions
+            .send(Action::Enable("antigravity".into(), false, tx))
+            .unwrap();
+        rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        assert!(!monitor.status().next_check_at.contains_key("antigravity"));
         monitor.stop();
         let db = Store::open(&folder.join("quota.sqlite3")).unwrap();
         assert_eq!(db.history(0).unwrap().len(), 2); // enabling schedules an immediate attempt
-        assert_eq!(db.enabled().unwrap(), vec!["antigravity"]);
+        assert!(db.enabled().unwrap().is_empty());
         assert_eq!(
             std::fs::read(&activity).unwrap(),
             b"unrelated activity archive"

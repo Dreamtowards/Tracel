@@ -1,0 +1,42 @@
+[
+  {
+    "id": "codex", "name": "Codex", "description": "本地 App Server · 额度窗口与重置卡",
+    "docsUrl": "https://developers.openai.com/codex/cli", "executables": ["codex"], "paths": []
+  },
+  {
+    "id": "cursor", "name": "Cursor", "description": "本地账号会话 · 套餐额度与账期",
+    "docsUrl": "https://cursor.com/download", "executables": ["cursor"], "paths": ["Programs/Cursor/Cursor.exe"]
+  },
+  {
+    "id": "antigravity", "name": "Antigravity", "description": "agy CLI 1.1.11+ · 模型额度",
+    "docsUrl": "https://antigravity.google/docs/getting-started?tab=cli", "executables": ["agy"], "paths": []
+  },
+  {
+    "id": "claude", "name": "Claude Code", "description": "Anthropic 命令行工具",
+    "docsUrl": "https://code.claude.com/docs/en/setup", "executables": ["claude"], "paths": []
+  },
+  {
+    "id": "opencode", "name": "OpenCode", "description": "支持多种模型供应商",
+    "docsUrl": "https://opencode.ai/docs/", "executables": ["opencode"], "paths": ["Programs/OpenCode/OpenCode.exe"]
+  },
+  {
+    "id": "gemini", "name": "Gemini CLI", "description": "Google Gemini 命令行工具",
+    "docsUrl": "https://geminicli.com/docs/get-started/installation/", "executables": ["gemini"], "paths": []
+  },
+  {
+    "id": "qoder", "name": "Qoder", "description": "套餐与加量包使用 Credits",
+    "docsUrl": "https://docs.qoder.com/cli/quickstart", "executables": ["qoder", "qodercli"], "paths": ["Programs/Qoder/Qoder.exe"]
+  },
+  {
+    "id": "trae", "name": "TRAE", "description": "TraeCode 的基础与奖励用量",
+    "docsUrl": "https://www.trae.ai/download", "executables": ["trae"], "paths": ["Programs/Trae/Trae.exe", "Programs/Trae CN/Trae CN.exe"]
+  },
+  {
+    "id": "workbuddy", "name": "WorkBuddy", "description": "腾讯 WorkBuddy 积分",
+    "docsUrl": "https://www.workbuddy.cn/", "executables": ["workbuddy"], "paths": ["Programs/WorkBuddy/WorkBuddy.exe"]
+  },
+  {
+    "id": "codebuddy", "name": "CodeBuddy", "description": "腾讯 CodeBuddy 积分",
+    "docsUrl": "https://www.codebuddy.ai/docs/cli/quickstart", "executables": ["codebuddy", "cbc"], "paths": ["Programs/CodeBuddy/CodeBuddy.exe"]
+  }
+]

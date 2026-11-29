@@ -2,6 +2,7 @@ import { metricAt, type Capture, type MetricKey } from "@tracel/timeline/model";
 
 export type QuotaAccount = {
   id: string; name: string; provider: string; plan: string;
+  identity?: string;
   status: "enabled" | "draining" | "disabled";
   resetsRemaining?: number;
   /** Earliest expiry among currently available Reset credits, in UTC milliseconds. */
@@ -11,7 +12,7 @@ export type QuotaAccount = {
 };
 export type QuotaTrack = {
   id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits";
-  max: number; color: string; capacity?: number; capacityUnit?: string;
+  max: number; color: string; capacity?: number; capacityUnit?: string; cycleMs?: number; periodLabel?: string;
 };
 export type QuotaDataset = {
   mode: "demo" | "connected"; label: string;
@@ -26,7 +27,22 @@ export type QuotaDataset = {
 export interface QuotaDataSource { load(): Promise<QuotaDataset> }
 export const quotaKey = (id: string): MetricKey => `metric:${id}`;
 export const accountStatus = { enabled: "启用", draining: "排空", disabled: "禁用" };
-export const quotaAccountName = (account: QuotaAccount) => [account.name, account.plan].filter(Boolean).join(" ");
+export function quotaProviderName(provider: string) {
+  switch (provider.toLowerCase()) {
+    case "codex": return "Codex";
+    case "cursor": return "Cursor";
+    case "antigravity": return "Antigravity";
+    default: return provider;
+  }
+}
+const quotaPlanLabels = new Map([
+  ["plus", "Plus"], ["pro", "Pro"], ["free", "Free"], ["team", "Team"], ["teams", "Teams"],
+  ["business", "Business"], ["enterprise", "Enterprise"], ["edu", "Edu"], ["ultra", "Ultra"],
+  ["hobby", "Hobby"], ["pro_plus", "Pro+"],
+]);
+export const quotaPlanName = (plan: string) => quotaPlanLabels.get(plan.trim().toLowerCase()) ?? plan.trim();
+export const quotaAccountName = (account: QuotaAccount) => [account.name, quotaPlanName(account.plan)].filter(Boolean).join(" ");
+export const quotaTrackName = (track: Pick<QuotaTrack, "name" | "periodLabel">) => [track.name, track.periodLabel].filter(Boolean).join(" · ");
 /** One compact duration convention for both cycle resets and Reset-credit expiry. */
 export function quotaTimeLeft(at: number, now: number) {
   const remaining = Math.max(0, at - now);
@@ -39,6 +55,11 @@ export function quotaDeadlineTone(at: number | undefined, now: number) {
   if (at === undefined) return "muted";
   const hours = (at - now) / 3600000;
   return hours <= 5 ? "critical" : hours <= 24 ? "soon" : hours <= 48 ? "upcoming" : "muted";
+}
+/** Use the final 40% of the source's cycle, regardless of its duration. */
+export function quotaResetUrgency(at: number, now: number, cycleMs: number | undefined) {
+  if (!cycleMs || cycleMs < 0 || at <= now) return 0;
+  return Math.max(0, Math.min(1, 1 - (at - now) / (cycleMs * .4)));
 }
 export const quotaValue = (value: number | null, track: QuotaTrack) => value === null ? "暂无读数"
   : track.unit === "%" ? `${value.toFixed(1)}%`
@@ -64,14 +85,14 @@ export function quotaCapture(dataset: QuotaDataset): Capture {
     metricGroups: [],
     metricMarkers: dataset.resets.map(reset => ({
       id: reset.id, key: quotaKey(reset.trackId), time: (reset.at - epochMs) / 1000,
-      kind: reset.kind, label: reset.kind === "confirmed" ? "已重置" : "自动重置",
+      kind: reset.kind, icon: "rotate", label: reset.kind === "confirmed" ? "已重置" : "自动重置",
     })),
   };
   capture.metricGroups = dataset.accounts.map(account => ({
     id: `account:${account.id}`, name: quotaAccountName(account),
     subtitle: [account.plan, accountStatus[account.status], ...(account.resetsRemaining !== undefined ? [`Reset ${account.resetsRemaining} 次`] : [])].filter(Boolean).join(" · "),
     tracks: dataset.tracks.filter(track => track.accountId === account.id).map(track => ({
-      id: track.id, name: track.name, keys: [quotaKey(track.id)],
+      id: track.id, name: quotaTrackName(track), keys: [quotaKey(track.id)],
       subtitle: `剩余 ${quotaValue(metricAt(capture, bounds.end - .001, quotaKey(track.id)), track)}`,
     })),
   }));

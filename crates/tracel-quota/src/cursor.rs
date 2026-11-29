@@ -183,12 +183,19 @@ pub fn parse(me: &Value, summary: &Value) -> Result<Reading, String> {
     if plan["enabled"].as_bool() != Some(true) {
         return Err("Cursor 没有返回可计量的套餐额度".into());
     }
-    let reset = summary["billingCycleEnd"]
-        .as_str()
-        .and_then(|s| {
-            time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).ok()
-        })
-        .and_then(|d| u64::try_from(d.unix_timestamp_nanos() / 1_000_000).ok());
+    let timestamp = |key: &str| {
+        summary[key]
+            .as_str()
+            .and_then(|s| {
+                time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339).ok()
+            })
+            .and_then(|d| u64::try_from(d.unix_timestamp_nanos() / 1_000_000).ok())
+    };
+    let reset = timestamp("billingCycleEnd");
+    let cycle_ms = reset
+        .zip(timestamp("billingCycleStart"))
+        .and_then(|(end, start)| end.checked_sub(start))
+        .filter(|length| *length > 0);
     let mut windows = Vec::new();
     for (field, label) in [
         ("totalPercentUsed", "套餐总额度"),
@@ -201,6 +208,7 @@ pub fn parse(me: &Value, summary: &Value) -> Result<Reading, String> {
                 name: label.into(),
                 remaining: (100. - used).clamp(0., 100.),
                 resets_at: reset,
+                cycle_ms,
             });
         }
     }

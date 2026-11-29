@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {localQuotaDataset,type QuotaSnapshot} from "@tracel/quota/local";
-import {quotaCapture,quotaKey} from "@tracel/quota/model";
+import {localQuotaDataset,localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
+import {quotaCapture,quotaKey,quotaResetUrgency} from "@tracel/quota/model";
 import {metricSampleAt} from "@tracel/timeline/model";
 import {quotaDisplayCapture} from "../../../packages/quota/src/display";
 import {quotaStatistics} from "@tracel/quota/statistics";
@@ -27,6 +27,32 @@ test("old balances expire instead of advancing to every UI refresh",()=>{
   const capture=quotaCapture(dataset);
   assert.equal(dataset.latestSuccessMs,at);
   assert.equal(metricSampleAt(capture,capture.bounds.end-.001,quotaKey(dataset.tracks[0].id)),null);
+});
+test("account identity is separate from default labels and legacy Codex cycles retain their duration", () => {
+  const row = reading("a@example.invalid", 50);
+  row.reading!.windows[0].id = "codex:300";
+  row.reading!.windows[0].name = "Codex · 5 小时";
+  const dataset = localQuotaDataset([row], at + 1);
+  assert.equal(dataset.accounts[0].name, "Codex");
+  assert.equal(dataset.accounts[0].identity, "a@example.invalid");
+  assert.equal(dataset.tracks[0].name, "5 小时");
+  assert.equal(dataset.tracks[0].cycleMs, 18_000_000);
+  assert.ok(!quotaCapture(dataset).metricGroups![0].name.includes("@"));
+});
+
+test("Antigravity tracks shorten repeated service wording and surface a distinct cycle", () => {
+  const window = reading("a", 50).reading!.windows[0];
+  assert.equal(localQuotaWindowName("antigravity", {...window, name:"Gemini Models · Gemini Models Weekly Limited Limited Remaining"}), "Gemini 模型 · 每周");
+  assert.equal(localQuotaWindowName("antigravity", {...window, name:"Gemini Models · Claude Models Five Hours Remaining"}), "Claude 模型 · 5 小时");
+  assert.equal(localQuotaWindowName("cursor", {...window, name:"套餐总额度"}), "套餐总额度");
+});
+
+test("reset urgency starts in the final 40 percent of each cycle", () => {
+  const hour = 3_600_000;
+  assert.equal(quotaResetUrgency(at + 4.9 * hour, at, 5 * hour), 0);
+  assert.equal(quotaResetUrgency(at + hour, at, 5 * hour), .5);
+  assert.equal(quotaResetUrgency(at + 6 * 24 * hour, at, 30 * 24 * hour), .5);
+  assert.equal(quotaResetUrgency(at + hour, at, undefined), 0);
 });
 test("unreported reset inventory stays unknown and an empty archive creates no accounts",()=>{
   const s=reading("a",50);s.reading!.resetCredits=null;
