@@ -1,15 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Eraser, Focus, Hand, Info, Maximize2, MousePointer2, PanelRightClose, PanelRightOpen, Radio, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, followRange, metricSampleAt, zoomRange, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
-import { ContextMenu, ContextMenuContent, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
+import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
 import { accountStatus, quotaAccountName, quotaCapture, quotaDeadlineTone, quotaKey, quotaTimeLeft, quotaValue, type QuotaAccount, type QuotaDataset } from "./model";
 import { quotaStatistics } from "./statistics";
 import { quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
+import {quotaDisplayCapture} from "./display";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
 import "./quota.css";
@@ -20,6 +21,11 @@ const presets = [{ label: "1 小时", seconds: 3600 }, { label: "1 天", seconds
 const messages = { "Sample": "采样", "TRACKS": "额度轨道", "Capture date": "日期", "Choose capture date": "选择日期", "Overview time range": "总览时间范围", "Scroll to zoom overview; Shift-scroll to pan": "滚轮缩放总览跨度；Shift + 滚轮平移总览" };
 const noFocus = () => {};
 const fillDirectionKey = "quota.lane-fill-direction";
+function useDisplayOption(key: string, initial: boolean) {
+  const [value,setValue]=useState(()=>{try {const saved=localStorage.getItem(key);return saved===null?initial:saved==="true";}catch{return initial;}});
+  useEffect(()=>{try{localStorage.setItem(key,String(value));}catch{/* Optional preference storage. */}},[key,value]);
+  return [value,setValue] as const;
+}
 
 export default function QuotaTimeline({ dataset, embedded = false }: { dataset: QuotaDataset; embedded?: boolean }) {
   const capture = useMemo(() => quotaCapture(dataset), [dataset]);
@@ -28,9 +34,13 @@ export default function QuotaTimeline({ dataset, embedded = false }: { dataset: 
 }
 
 function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaDataset; capture: Capture; embedded?: boolean }) {
+  const [showFuture,setShowFuture]=useDisplayOption("quota.show-future-resets",true);
+  const [connectGaps,setConnectGaps]=useDisplayOption("quota.connect-gaps",false);
+  const timelineData=useMemo(()=>quotaDisplayCapture(dataset,capture,showFuture,connectGaps),[dataset,capture,showFuture,connectGaps]);
+  const bounds=timelineData.bounds;
   const [view, setView] = useState(capture.initialView ?? capture.bounds);
-  const [overviewRange, setOverviewRange] = useState(capture.bounds);
-  const overviewBounds = useMemo(() => constrainOverviewRange(overviewRange, view, capture.bounds), [overviewRange, view, capture.bounds]);
+  const [overviewRange, setOverviewRange] = useState(bounds);
+  const overviewBounds = useMemo(() => constrainOverviewRange(overviewRange, view, bounds), [overviewRange, view, bounds]);
   useEffect(() => { setOverviewRange(overviewBounds); }, [overviewBounds]);
   const [inspector, setInspector] = useState(false);
   const [selection, setSelection] = useState<Range | null>(null);
@@ -46,9 +56,11 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   }, [fillDirection]);
   const [following, setFollowing] = useState(true);
   useEffect(() => {
-    if (following) setView(current => followRange(current, capture.bounds.end, capture.bounds));
-  }, [capture, following]);
-  const timelineData = useMemo(() => ({ ...capture, metricMarkers: capture.metricMarkers?.filter(marker => marker.kind !== "confirmed") }), [capture]);
+    setView(current => following
+      ? followRange(current, Math.min(bounds.end,capture.bounds.end+(showFuture?(current.end-current.start)*.3:0)),bounds)
+      : clampRange(current,bounds));
+  }, [bounds.start,bounds.end,capture.bounds.end,following,showFuture]);
+  const timelineAppearance=useMemo(()=>({...appearance,currentTime:showFuture}),[showFuture]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
   const historyDays = Math.round((capture.bounds.end - capture.bounds.start) / 86400);
@@ -78,22 +90,23 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   const formatSample = useCallback((key: MetricKey, sample: MetricSample | null) => {
     const item = dataset.tracks.find(track => quotaKey(track.id) === key)!;
     const value = sample?.values?.[key] ?? null;
-    return `${item.name} · ${value === null ? "缺采 · 此时没有有效读数" : `剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
+    return `${item.name} · ${value === null ? "缺采 · 此时没有有效读数" : `${sample?.subject.id==="quota-interpolated"?"插值估算 · ":""}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
   }, [dataset.tracks]);
-  const changeView = useCallback((next: Range) => { setFollowing(false); setView(clampRange(next, capture.bounds)); }, [capture.bounds]);
+  const changeView = useCallback((next: Range) => { setFollowing(false); setView(clampRange(next, bounds)); }, [bounds]);
   const preset = (seconds: number) => { changeView({ start: view.end - seconds, end: view.end }); setSelection(null); };
   const originMs = Date.parse(capture.epoch);
   const dateValue = quotaDateKey(originMs + view.start * 1000);
-  const firstDate = quotaDateKey(originMs + capture.bounds.start * 1000), lastDate = quotaDateKey(originMs + capture.bounds.end * 1000 - 1);
-  const chooseDate = (value: string) => { changeView(quotaDayRange(value, capture.epoch, capture.bounds)); setSelection(null); };
+  const firstDate = quotaDateKey(originMs + bounds.start * 1000), lastDate = quotaDateKey(originMs + bounds.end * 1000 - 1);
+  const chooseDate = (value: string) => { changeView(quotaDayRange(value, capture.epoch, bounds)); setSelection(null); };
   const shiftDate = (offset: number) => {
     const day = new Date(`${dateValue}T12:00:00`); day.setDate(day.getDate() + offset);
     chooseDate(quotaDateKey(day.getTime()));
   };
-  const zoom = (factor: number) => changeView(zoomRange(view, factor, (view.start + view.end) / 2, capture.bounds));
+  const zoom = (factor: number) => changeView(zoomRange(view, factor, (view.start + view.end) / 2, bounds));
   const span = view.end - view.start;
   const delta = stats.change === null ? "—" : `${stats.change > 0 ? "+" : ""}${stats.change.toFixed(1)} ${track.unit === "%" ? "个百分点" : track.unit}`;
-  const missingSeconds = (statsRange.end - statsRange.start) * (1 - stats.coverage);
+  const missingSeconds = stats.elapsedSeconds * (1 - stats.coverage);
+  const futureSeconds=Math.max(0,statsRange.end-Math.max(statsRange.start,capture.bounds.end));
   const resetBadge = (trackId: string) => {
     const reset = dataset.resets.find(item => item.trackId === trackId && item.kind === "projected" && item.at >= dataset.endMs);
     if (!reset) return null;
@@ -120,6 +133,8 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
       <p>“跟随”使时间轴停留在最新记录；手动浏览历史时暂停。</p>
       <p>循环图标旁的时长表示距离重置；次数标签的时长表示距最早过期。悬停查看具体时间。</p>
       <p>留空表示缺采。{sourceSampledAt === undefined ? "暂无采样" : `最近采样于 ${date((sourceSampledAt - originMs) / 1000)}`}。</p>
+      <p>右键时间轴可设置未来重置与缺采插值。未来仅标记来源提供的重置和重置卡到期时间。</p>
+      <p>插值仅用于显示，悬停标注估算；不改变剩余余额、范围统计或数据库。</p>
     </div>
   </div>;
   return <div className={`${embedded ? "quota-embedded" : "desktop-ui"} quota-root`}>
@@ -138,29 +153,19 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
           <div className="tx-segmented quota-modes"><button className={mode === "select" ? "active" : ""} aria-label="选区模式" title="选择时间范围" aria-pressed={mode === "select"} onClick={() => setMode("select")}><MousePointer2 size={14} /></button><button className={mode === "pan" ? "active" : ""} aria-label="平移模式" title="平移时间轴" aria-pressed={mode === "pan"} onClick={() => setMode("pan")}><Hand size={14} /></button></div>
           <div className="tx-separator" />
           <button className="tx-icon-button" aria-label="放大时间轴" onClick={() => zoom(1 / 1.5)}><ZoomIn size={16} /></button><button className="tx-icon-button" aria-label="缩小时间轴" onClick={() => zoom(1.5)}><ZoomOut size={16} /></button>
-          <button className="tx-icon-button" aria-label="全部历史" title="显示全部历史" onClick={() => { changeView(capture.bounds); setSelection(null); }}><Maximize2 size={15} /></button>
+          <button className="tx-icon-button" aria-label="全部时间" title="显示全部历史与已知重置" onClick={() => { changeView(bounds); setSelection(null); }}><Maximize2 size={15} /></button>
           </div>
             <button className="tx-icon-button" aria-label={inspector ? "收起范围详情" : "展开范围详情"} title={inspector ? "收起范围详情" : "展开范围详情"} aria-expanded={inspector} aria-controls="quota-inspector" onClick={() => setInspector(value => !value)}>{inspector ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}</button>
           </div>
         </header>
         <section className="tx-overview" aria-label="额度总览">
           <div className="tx-overview-heading"><label className="quota-overview-select">总览<select aria-label="总览额度轨道" value={metric} onChange={event => setMetric(event.target.value as MetricKey)}>{dataset.tracks.map(item => <option key={item.id} value={quotaKey(item.id)}>{quotaAccountName(dataset.accounts.find(account => account.id === item.accountId)!)} · {item.name}</option>)}</select><ChevronDown size={13} /></label><span data-quota-overview-range>{quotaRangeLabel(capture.epoch, overviewBounds)}<b>{quotaDuration(overviewBounds.end - overviewBounds.start)}</b></span></div>
-          <MetricOverview data={capture} metric={metric} bounds={overviewBounds} onBoundsChange={setOverviewRange} view={view} onView={changeView} calendar />
+          <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setOverviewRange} view={view} onView={changeView} calendar />
         </section>
         <div className="tx-content">
-          <section className="tx-timeline-panel" aria-label="额度主时间轴">
+          <ContextMenu><ContextMenuTrigger asChild><section className="tx-timeline-panel" aria-label="额度主时间轴">
             <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
-            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={appearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next) setFollowing(false); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} initialLabelWidth={280}
-              renderTrackHeaders={headers => <ContextMenu>
-                <ContextMenuTrigger asChild tabIndex={0} aria-label="额度轨道设置" title="右键设置余额背景方向">{headers}</ContextMenuTrigger>
-                <ContextMenuContent aria-label="额度轨道设置" className="quota-context-menu">
-                  <ContextMenuLabel className="ui-context-label">全部轨道 · 余额背景</ContextMenuLabel>
-                  <ContextMenuRadioGroup value={fillDirection} onValueChange={value => { if (value === "horizontal" || value === "vertical") setFillDirection(value); }}>
-                    <ContextMenuRadioItem value="horizontal"><ArrowRight style={{ marginRight: 8 }} />横向填充</ContextMenuRadioItem>
-                    <ContextMenuRadioItem value="vertical"><ArrowUp style={{ marginRight: 8 }} />竖向填充</ContextMenuRadioItem>
-                  </ContextMenuRadioGroup>
-                </ContextMenuContent>
-              </ContextMenu>}
+            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next) setFollowing(false); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} initialLabelWidth={280}
               renderTrackLabel={row => {
                 const item = row.kind === "group" ? dataset.accounts.find(item => `account:${item.id}` === row.id) : undefined;
                 if (item) return <span className="quota-account-label"><span className="quota-account-name" title={quotaAccountName(item)}>{quotaAccountName(item)}</span>{statusBadge(item)}{resetCreditsBadge(item)}</span>;
@@ -177,7 +182,19 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                   </span>
                 </span>;
               }} />
-          </section>
+          </section></ContextMenuTrigger>
+            <ContextMenuContent aria-label="额度时间轴设置" className="quota-context-menu">
+              <ContextMenuLabel className="ui-context-label">时间轴显示</ContextMenuLabel>
+              <ContextMenuCheckboxItem checked={showFuture} onCheckedChange={value=>setShowFuture(value===true)}>显示未来重置</ContextMenuCheckboxItem>
+              <ContextMenuCheckboxItem checked={connectGaps} onCheckedChange={value=>setConnectGaps(value===true)}>缺采区间插值（估算）</ContextMenuCheckboxItem>
+              <ContextMenuSeparator className="ui-context-separator" />
+              <ContextMenuLabel className="ui-context-label">全部轨道 · 余额背景</ContextMenuLabel>
+              <ContextMenuRadioGroup value={fillDirection} onValueChange={value=>{if(value==="horizontal"||value==="vertical")setFillDirection(value);}}>
+                <ContextMenuRadioItem value="horizontal"><ArrowRight style={{marginRight:8}}/>横向填充</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="vertical"><ArrowUp style={{marginRight:8}}/>竖向填充</ContextMenuRadioItem>
+              </ContextMenuRadioGroup>
+            </ContextMenuContent>
+          </ContextMenu>
           {inspector && <aside id="quota-inspector" className="tx-inspector quota-inspector" aria-label="额度详情">
             <div className="tx-inspector-title"><span><Focus size={15} />{selection ? "选区详情" : "范围详情"}</span><div className="quota-inspector-actions">{selection && <button className="tx-icon-button" aria-label="清除选区" title="清除选区" onClick={() => setSelection(null)}><Eraser size={14} /></button>}<button className="tx-icon-button" aria-label="关闭范围详情" title="关闭范围详情" onClick={() => setInspector(false)}><X size={14} /></button></div></div>
             <div className="quota-inspector-scroll">
@@ -198,7 +215,8 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                 {selection && <button className="tx-button" onClick={() => { changeView(selection); setSelection(null); }}><ZoomIn size={13} />放大到选区</button>}
                 <div className="quota-balance-comparison"><div><span>起始余额</span><strong>{quotaValue(stats.first, track)}</strong></div><ArrowRight size={14} aria-hidden="true" /><div><span>结束余额</span><strong>{quotaValue(stats.last, track)}</strong></div></div>
                 <dl><div><dt>净变化</dt><dd>{delta}</dd></div><div><dt>最低剩余</dt><dd>{quotaValue(stats.minimum, track)}</dd></div></dl>
-                {stats.coverage < .999999 && <div className="quota-coverage-notice" role="note"><span>缺采 {quotaDuration(missingSeconds)}</span><span>有效覆盖 {(stats.coverage * 100).toFixed(1)}%</span></div>}
+                {stats.elapsedSeconds>0 && stats.coverage < .999999 && <div className="quota-coverage-notice" role="note"><span>缺采 {quotaDuration(missingSeconds)}</span><span>有效覆盖 {(stats.coverage * 100).toFixed(1)}%</span></div>}
+                {futureSeconds>0 && <p>含未来 {quotaDuration(futureSeconds)}，不计入统计</p>}
               </section>
             </div>
           </aside>}

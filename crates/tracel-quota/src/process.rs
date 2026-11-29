@@ -12,10 +12,23 @@ use std::{
 };
 
 pub fn executable(name: &str) -> Option<PathBuf> {
+    if name == "agy" {
+        if let Some(path) = std::env::var_os("ANTIGRAVITY_CLI_PATH").map(PathBuf::from) {
+            if path.is_absolute() && path.is_file() {
+                return Some(path);
+            }
+        }
+    }
     let mut folders: Vec<PathBuf> =
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let local = PathBuf::from(local);
+        if name == "antigravity" {
+            let app = local.join("Programs/Antigravity/Antigravity.exe");
+            if app.is_file() {
+                return Some(app);
+            }
+        }
         folders.extend([
             local.join("Programs/OpenAI/Codex/bin"),
             local.join("Programs/cursor/resources/app/bin"),
@@ -26,6 +39,14 @@ pub fn executable(name: &str) -> Option<PathBuf> {
     } else {
         vec![""]
     };
+    if name == "agy" {
+        if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
+            folders.extend([
+                PathBuf::from(&home).join(".local/bin"),
+                PathBuf::from(home).join(".antigravity/bin"),
+            ]);
+        }
+    }
     folders
         .into_iter()
         .filter(|p| p.is_absolute())
@@ -35,6 +56,141 @@ pub fn executable(name: &str) -> Option<PathBuf> {
                 .map(move |ext| folder.join(format!("{name}{ext}")))
         })
         .find(|p| p.is_file())
+}
+
+/// Fixed, non-interactive Antigravity operations. Never accepts prompts from callers.
+#[derive(Clone, Copy)]
+pub enum AgyOperation {
+    Version,
+    Usage,
+}
+pub fn agy_output(
+    path: &std::path::Path,
+    operation: AgyOperation,
+    cancelled: Arc<AtomicBool>,
+) -> Result<Vec<u8>, String> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("查询已取消".into());
+    }
+    if cfg!(windows)
+        && !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    {
+        return Err(
+            "需要原生 agy.exe；可通过 ANTIGRAVITY_CLI_PATH 指定，不能执行 shell 包装脚本".into(),
+        );
+    }
+    // A fresh empty directory prevents project-local hooks or instructions from being loaded.
+    let folder = std::env::temp_dir().join(format!(
+        "tracel-agy-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&folder).map_err(|_| "无法创建额度查询临时目录")?;
+    struct Folder(PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+    let _folder = Folder(folder.clone());
+    let mut command = Command::new(path);
+    command
+        .args(match operation {
+            AgyOperation::Version => vec!["--version"],
+            AgyOperation::Usage => vec!["-p", "/usage", "--output-format", "json"],
+        })
+        .current_dir(folder)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
+        .env("CI", "true");
+    for key in [
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GOOGLE_API_KEY",
+        "GEMINI_API_KEY",
+    ] {
+        command.env_remove(key);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+        // A failing, harmless browser handler; no login command is ever requested.
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            command.env("BROWSER", PathBuf::from(root).join("System32/where.exe"));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        command.env("BROWSER", "/usr/bin/false");
+    }
+    let mut child = command.spawn().map_err(|_| "Antigravity CLI 启动失败")?;
+    #[cfg(windows)]
+    let job = match Job::attach(&child) {
+        Ok(job) => job,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+    let output = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = output.take(1_048_577).read_to_end(&mut bytes);
+        let _ = tx.send((result, bytes));
+    });
+    let deadline = Instant::now()
+        + Duration::from_secs(match operation {
+            AgyOperation::Version => 8,
+            AgyOperation::Usage => 30,
+        });
+    let result = loop {
+        if cancelled.load(Ordering::Relaxed) {
+            break Err("查询已取消".into());
+        }
+        if Instant::now() >= deadline {
+            break Err("Antigravity CLI 查询超时；请在终端检查登录状态".into());
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok((result, bytes)) => {
+                if result.is_err() || bytes.len() > 1_048_576 {
+                    break Err("Antigravity CLI 输出超过限制或读取失败".into());
+                }
+                // stdout can close before a process exits; keep exit waiting bounded too.
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(_)) => break,
+                        Ok(None)
+                            if Instant::now() < deadline && !cancelled.load(Ordering::Relaxed) =>
+                        {
+                            std::thread::sleep(Duration::from_millis(20))
+                        }
+                        _ => break,
+                    }
+                }
+                break match child.try_wait() {
+                    Ok(Some(status)) if status.success() => Ok(bytes),
+                    _ => Err("Antigravity CLI 查询失败；请在终端运行 agy -p /usage --output-format json 检查认证与版本".into()),
+                };
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => (),
+            Err(_) => break Err("Antigravity CLI 输出读取失败".into()),
+        }
+    };
+    #[cfg(windows)]
+    drop(job);
+    let _ = child.kill();
+    let _ = child.wait();
+    result
 }
 
 /// Private read-only RPC process: no shell, no model turns, bounded output and wall time.

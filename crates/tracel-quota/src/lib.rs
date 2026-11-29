@@ -1,5 +1,7 @@
 //! Local quota snapshots. Never opens the Activity archive or stores provider credentials.
+pub mod antigravity;
 pub mod codex;
+pub mod cursor;
 pub mod process;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};

@@ -1,5 +1,22 @@
 # Architecture
 
+## Antigravity CLI and quota display options (0.2.28)
+
+Antigravity now discovers native `agy` (PATH, user bin directories, or absolute `ANTIGRAVITY_CLI_PATH`) separately from the desktop application. Only a verified release version >= 1.1.11 is allowed to run `-p /usage --output-format json`. Version/usage operations disable CLI auto-update, use an empty temporary working directory, closed stdin, bounded output/deadlines and Windows Job cleanup. No login command, model prompt, desktop CSRF extraction or reset redemption is performed. Raw stdout/stderr and credentials are not persisted. The CLI itself manages its existing authenticated session. The browser handler is set to a failing executable; platform launchers that ignore BROWSER remain outside that environment guard. An installed desktop App without agy reports a specific CLI-not-found diagnostic.
+
+Only successful structured usage reports with enabled finite `remaining_fraction` buckets become readings; unknown values stay missing. Reports do not supply verified account identity or reset-card inventory: the UI labels this as an unidentified local CLI source, does not claim a plan, and never interpolates its history across potentially changed accounts. Account switches cannot be distinguished for that source until the CLI exposes identity.
+
+All three sources share the persisted opt-in scheduler. The disabled-source action is now “启用并采集”: it activates five-minute sampling and triggers an immediate attempt. “立即检测” on enabled sources does not create a separate scheduling preference. Unchecking stops scheduled attempts.
+
+Quota right-click settings persist future reset visibility (default on) and missing-interval interpolation (default off). Navigation bounds extend to known automatic reset and individual reset-card expiration markers. Expiration is labeled as such, never a future redemption or replenishment. Unknown recurrences are not invented. The current-time divider separates history from future, and measured samples are clipped at now. Interpolation uses a separate render projection, labels hover values as estimates, stops at observed endpoints, and skips refills, known resets and account-switch boundaries. Original samples, current balances and quota.sqlite3 are unchanged. Range statistics clip to elapsed capture bounds: future time is identified separately and never counted as missing collection. Shared Activity Timeline behavior is preserved.
+
+## Cursor local session reader (0.2.26)
+
+Cursor now reads its own `state.vscdb` in SQLite read-only mode. Its `cursor-safe-storage:v1:` Windows envelope uses the key from Cursor's `Local State`, unwrapped by current-user DPAPI and authenticated AES-256-GCM decryption in memory. Only the access token is read; refresh tokens, browser stores and unrelated secrets are not inspected. The session is sent solely to the fixed HTTPS `cursor.com/api/auth/me` and `cursor.com/api/usage-summary` endpoints, with redirects disabled and no credential persistence or raw error logging. Reported percent fields take precedence over monetary used/limit fields; observed zero and missing percentages remain distinct. Cursor has the same opt-in five-minute scheduler as Codex. These are private provider endpoints and can change.
+
+Antigravity detection recognizes the installed Windows desktop application rather than requiring `agy`. The installed desktop service was verified to require a CSRF token not exposed in its command line (passed through private bootstrap state); the quota adapter still reports this limitation, without extracting process memory or attempting to bypass local authentication. This supersedes the CLI-only presence detection below.
+
+
 ## Desktop AI quota (0.2.25)
 
 Desktop has separate Activity and AI quota navigation pages. Data sources groups the existing System metrics page and AI tool diagnostics in two tabs; it has no sign-in wizard. Optional navigation items extend the shared navigation without adding quota business types to Activity. `packages/quota` owns the extracted framework-independent quota model and timeline presentation, consumed by Web `/quota` and Desktop. Desktop imports neither Next.js nor Web application modules. Native and Web data sources remain separate; Web still uses its explicit demo source.

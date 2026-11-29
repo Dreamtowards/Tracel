@@ -4,7 +4,7 @@ import {nativeClient} from "./native";
 import type {useQuota} from "./useQuota";
 import "./quota.css";
 
-const tools=[{id:"codex",name:"Codex",description:"本地 App Server · 额度窗口 / 重置卡"},{id:"cursor",name:"Cursor",description:"本机工具检测 · 额度适配待支持"},{id:"antigravity",name:"Antigravity",description:"本机 agy CLI 检测 · 额度适配待支持"}];
+const tools=[{id:"codex",name:"Codex",description:"本地 App Server · 额度窗口 / 重置卡"},{id:"cursor",name:"Cursor",description:"本地账号会话 · 套餐额度 / 账期"},{id:"antigravity",name:"Antigravity",description:"agy CLI · /usage 只读额度 · 需 1.1.11+"}];
 const date=(at:number)=>new Date(at).toLocaleString(undefined,{hour12:false});
 export default function DataSources({system,quota,initialTab="system",onTabChange}:{system:ReactNode;quota:ReturnType<typeof useQuota>;initialTab?:string;onTabChange:(tab:string)=>void}){
   const [tab,setTab]=useState(initialTab);
@@ -29,7 +29,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
             {latest?.reading&&<><div><dt>账号</dt><dd>{latest.reading.accountName} {latest.reading.plan}</dd></div>{latest.reading.windows.map(w=><div key={w.id}><dt>{w.name}</dt><dd>{w.remaining.toFixed(1)}%{w.resetsAt?` · ${date(w.resetsAt)} 重置`:""}</dd></div>)}{latest.reading.resetCredits!==null&&<div><dt>重置卡</dt><dd>{latest.reading.resetCredits.length} 张</dd></div>}</>}
           </dl>
           {latest?.error&&<details className="source-error" open><summary>{latest.errorCode}</summary><p>{latest.error}</p></details>}
-          <footer><label title={tool.id!=="codex"?"此来源尚未提供可靠的自动采集适配器":undefined}><input type="checkbox" checked={enabled} disabled={!nativeClient||tool.id!=="codex"||busy} onChange={e=>void quota.enable(tool.id,e.target.checked)}/>每五分钟采集</label><div><button className="tx-icon-button" aria-label={`复制 ${tool.name} 诊断`} disabled={!latest} onClick={()=>void copy(latest)}><Copy size={14}/></button><button className="tx-button" disabled={!nativeClient||busy} onClick={()=>void quota.check(tool.id)}><RefreshCw size={13}/>{busy?"检测中…":"立即检测"}</button></div></footer>
+          <footer><label><input type="checkbox" checked={enabled} disabled={!nativeClient||busy} onChange={e=>void quota.enable(tool.id,e.target.checked)}/>每五分钟采集</label><div><button className="tx-icon-button" aria-label={`复制 ${tool.name} 诊断`} disabled={!latest} onClick={()=>void copy(latest)}><Copy size={14}/></button><button className="tx-button" disabled={!nativeClient||busy} onClick={()=>void (enabled?quota.check(tool.id):quota.enable(tool.id,true))}><RefreshCw size={13}/>{busy?"检测中…":enabled?"立即检测":"启用并采集"}</button></div></footer>
         </article>;
       })}</div>
       <p className="source-storage">{quota.status?.databasePath??"quota.sqlite3 · Windows 客户端本地存储"}</p><p role="status" className="source-storage">{copyState}</p>

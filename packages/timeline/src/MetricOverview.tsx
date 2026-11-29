@@ -52,6 +52,10 @@ export function MetricOverview({ data, metric, view, onView, bounds = data.bound
       <path d={geometry.area} fill={info.color} opacity=".12" />
       <path d={geometry.line} stroke={info.color} strokeWidth="1.2" fill="none" />
       {geometry.points.map((point, index) => <circle key={index} cx={point.x} cy={point.y} r="1.2" fill={info.color} />)}
+      {data.metricMarkers?.filter(marker=>marker.key===metric && marker.time>=bounds.start && marker.time<bounds.end).map(marker=>{
+        const x=(marker.time-bounds.start)/(bounds.end-bounds.start)*1400;
+        return <line key={marker.id} x1={x} x2={x} y1="3" y2="41" stroke="#d4ab72" strokeWidth="1" strokeDasharray="3 3"><title>{marker.label}</title></line>;
+      })}
     </svg>
   </OverviewViewport>;
   return <div ref={host} tabIndex={interactive ? 0 : undefined} role={interactive ? "group" : undefined}

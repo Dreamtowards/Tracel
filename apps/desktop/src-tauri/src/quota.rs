@@ -35,6 +35,12 @@ pub struct Monitor {
 }
 impl Monitor {
     pub fn new(path: PathBuf) -> std::io::Result<Self> {
+        Self::with_probe(path, probe)
+    }
+    fn with_probe(
+        path: PathBuf,
+        query: fn(&str, Arc<AtomicBool>) -> Snapshot,
+    ) -> std::io::Result<Self> {
         let store = Store::open(&path);
         let mut status = Status {
             database_path: path.to_string_lossy().into(),
@@ -47,7 +53,10 @@ impl Monitor {
         if let Ok(db) = &store {
             match db.enabled() {
                 Ok(enabled) => {
-                    status.enabled = enabled.into_iter().filter(|p| p == "codex").collect()
+                    status.enabled = enabled
+                        .into_iter()
+                        .filter(|p| PROVIDERS.contains(&p.as_str()))
+                        .collect()
                 }
                 Err(e) => status.storage_error = Some(e),
             }
@@ -115,7 +124,7 @@ impl Monitor {
                                     s.busy.push(provider.clone());
                                 }
                             }
-                            let snapshot = probe(&provider, cancellation.clone());
+                            let snapshot = query(&provider, cancellation.clone());
                             if cancellation.load(Ordering::Relaxed) {
                                 break;
                             }
@@ -185,15 +194,29 @@ fn probe(provider: &str, cancelled: Arc<AtomicBool>) -> Snapshot {
         "antigravity" => "agy",
         _ => provider,
     });
-    let result = match &executable {
-        None => Err(("not_found", "未找到可用的本地 CLI".to_string())),
-        Some(path) if provider == "codex" => {
-            tracel_quota::codex::read(path, cancelled).map_err(|e| ("query_failed", e))
+    let result = if provider == "antigravity" && executable.is_none() {
+        Err((
+            "cli_not_found",
+            "未找到 agy CLI。Antigravity 桌面 App 不能代替 CLI；请安装并登录正式版 agy 1.1.11+，或用 ANTIGRAVITY_CLI_PATH 指定 agy.exe，重启 Tracel 后重试"
+                .to_string(),
+        ))
+    } else {
+        match &executable {
+            None => Err(("not_found", "未找到可用的本地 CLI".to_string())),
+            Some(path) if provider == "codex" => {
+                tracel_quota::codex::read(path, cancelled).map_err(|e| ("query_failed", e))
+            }
+            Some(_) if provider == "cursor" => {
+                tracel_quota::cursor::read().map_err(|e| ("query_failed", e))
+            }
+            Some(path) if provider == "antigravity" => {
+                tracel_quota::antigravity::read(path, cancelled).map_err(|e| ("query_failed", e))
+            }
+            Some(_) => Err((
+                "unsupported",
+                "已检测到工具；此版本尚未实现可靠的只读额度适配器".to_string(),
+            )),
         }
-        Some(_) => Err((
-            "unsupported",
-            "已检测到工具；此版本尚未实现可靠的只读额度适配器".to_string(),
-        )),
     };
     let (reading, error_code, error) = match result {
         Ok(reading) => (Some(reading), None, None),
@@ -225,15 +248,15 @@ pub async fn quota_enable(
     state: tauri::State<'_, Monitor>,
 ) -> Result<Status, String> {
     let (actions, current) = (state.actions.clone(), state.shared.clone());
-    if provider != "codex" {
-        return Err("此来源尚未提供可靠的自动采集适配器".into());
+    if !PROVIDERS.contains(&provider.as_str()) {
+        return Err("未知的额度来源".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
         let (tx, rx) = mpsc::channel();
         actions
             .send(Action::Enable(provider, enabled, tx))
             .map_err(|_| "额度采集器已停止")?;
-        rx.recv_timeout(Duration::from_secs(30))
+        rx.recv_timeout(Duration::from_secs(60))
             .map_err(|_| "保存采集设置超时")??;
         Ok(current.lock().unwrap().clone())
     })
@@ -256,26 +279,58 @@ mod tests {
     use super::*;
     #[test]
     fn idle_monitor_never_queries_and_manual_diagnostics_preserve_activity_archive() {
-        let folder=std::env::temp_dir().join(format!("tracel-quota-test-{}-{}",std::process::id(),super::super::telemetry::now_ms()));
+        let folder = std::env::temp_dir().join(format!(
+            "tracel-quota-test-{}-{}",
+            std::process::id(),
+            super::super::telemetry::now_ms()
+        ));
         std::fs::create_dir_all(&folder).unwrap();
-        let activity=folder.join("activity.sqlite3");
-        std::fs::write(&activity,b"unrelated activity archive").unwrap();
-        let monitor=Monitor::new(folder.join("quota.sqlite3")).unwrap();
+        let activity = folder.join("activity.sqlite3");
+        std::fs::write(&activity, b"unrelated activity archive").unwrap();
+        // Tests never invoke installed tools or touch real credentials.
+        let monitor = Monitor::with_probe(folder.join("quota.sqlite3"), |provider, _| Snapshot {
+            provider: provider.into(),
+            at: 1,
+            duration_ms: 0,
+            executable: None,
+            reading: None,
+            error_code: Some("fixture".into()),
+            error: Some("synthetic diagnostic".into()),
+        })
+        .unwrap();
         std::thread::sleep(Duration::from_millis(30));
         assert!(monitor.status().latest.is_empty());
         assert!(monitor.status().enabled.is_empty());
         assert!(monitor.check("unknown".into()).is_err());
-        monitor.check("cursor".into()).unwrap();
-        let deadline=Instant::now()+Duration::from_secs(3);
-        while !monitor.status().busy.is_empty() && Instant::now()<deadline {std::thread::sleep(Duration::from_millis(10));}
+        monitor.check("antigravity".into()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !monitor.status().busy.is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert!(monitor.status().busy.is_empty());
-        assert_eq!(monitor.status().latest.len(),1);
+        assert_eq!(monitor.status().latest.len(), 1);
         assert!(monitor.status().latest[0].reading.is_none());
+        let (tx, rx) = mpsc::channel();
+        monitor
+            .actions
+            .send(Action::Enable("antigravity".into(), true, tx))
+            .unwrap();
+        rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        assert!(monitor.status().enabled.contains(&"antigravity".into()));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while monitor.status().revision < 3 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         monitor.stop();
-        let db=Store::open(&folder.join("quota.sqlite3")).unwrap();
-        assert_eq!(db.history(0).unwrap().len(),1);
-        assert_eq!(std::fs::read(&activity).unwrap(),b"unrelated activity archive");
-        drop(db);drop(monitor);
+        let db = Store::open(&folder.join("quota.sqlite3")).unwrap();
+        assert_eq!(db.history(0).unwrap().len(), 2); // enabling schedules an immediate attempt
+        assert_eq!(db.enabled().unwrap(), vec!["antigravity"]);
+        assert_eq!(
+            std::fs::read(&activity).unwrap(),
+            b"unrelated activity archive"
+        );
+        drop(db);
+        drop(monitor);
         // Only this test's explicitly created temporary directory is removed.
         std::fs::remove_dir_all(folder).unwrap();
     }

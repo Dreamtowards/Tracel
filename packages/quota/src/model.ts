@@ -6,6 +6,8 @@ export type QuotaAccount = {
   resetsRemaining?: number;
   /** Earliest expiry among currently available Reset credits, in UTC milliseconds. */
   resetExpiresAtMs?: number;
+  /** Individually reported expirations; unknown dates are omitted, never inferred. */
+  resetExpiriesMs?: number[];
 };
 export type QuotaTrack = {
   id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits";
@@ -18,7 +20,7 @@ export type QuotaDataset = {
   startMs: number; endMs: number; samplePeriodSeconds: number;
   accounts: QuotaAccount[]; tracks: QuotaTrack[];
   /** UTC milliseconds. Each sample stores readings, never repeated account metadata. */
-  samples: { at: number; endAt?: number; values: Record<string, number | null> }[];
+  samples: { at: number; endAt?: number; values: Record<string, number | null>; breakInterpolation?: string[] }[];
   resets: { id: string; trackId: string; at: number; kind: "confirmed" | "projected" }[];
 };
 export interface QuotaDataSource { load(): Promise<QuotaDataset> }

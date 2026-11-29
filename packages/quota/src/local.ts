@@ -37,6 +37,7 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
       latestSuccessMs = snapshot.at;
       const expiries = reading.resetCredits?.every(c=>c.expiresAt !== null) ? reading.resetCredits.map(c=>c.expiresAt!) : undefined;
       accounts.set(id, {id, name: `${snapshot.provider === "codex" ? "Codex" : snapshot.provider} · ${reading.accountName}`, provider: snapshot.provider, plan: reading.plan, status: "enabled",
+        resetExpiriesMs: reading.resetCredits?.flatMap(c=>c.expiresAt === null ? [] : [c.expiresAt]),
         resetsRemaining: reading.resetCredits?.length, resetExpiresAtMs: expiries?.length ? Math.min(...expiries) : undefined});
       for (const window of reading.windows) {
         const key = `${id}:${window.id}`;
@@ -46,7 +47,9 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
         else resets.delete(key);
       }
     }
-    const sample = {at:snapshot.at,endAt:snapshot.at+300000,values};
+    const sample = {at:snapshot.at,endAt:snapshot.at+300000,values,
+      // An account switch is a hard boundary, including a later switch back.
+      breakInterpolation: [...tracks.values()].filter(t => accounts.get(t.accountId)?.provider === snapshot.provider && t.accountId !== id).map(t=>t.id)};
     samples.push(sample);
     previous.set(snapshot.provider, sample);
   }

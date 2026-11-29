@@ -1,5 +1,9 @@
 # Data model
 
+## Quota view projection (0.2.28)
+
+`QuotaAccount.resetExpiriesMs` carries every known current reset-card expiration, including known dates when other cards have unknown expiration. The earliest-expiration badge stays unknown in that mixed case. Native persisted snapshots already retain individual nullable expirations; no database migration is required. `breakInterpolation` is transient projection metadata for account-switch boundaries. Future navigation and optional linear gap estimates are derived render data, never archived readings. Unknown-identity agy reports use an explicitly unidentified local-source key; they cannot be attributed to a verified subscription account or safely interpolated.
+
 ## Local quota archive, schema 1
 
 `quota.sqlite3` is independent of `activity.sqlite3`, including migrations and write transactions. `quota_snapshots(at, provider, payload)` stores a typed snapshot of an attempt: duration, detected executable, normalized error or account identity/plan, independent windows with measured remaining percentage/reset timestamp, and optional available-reset inventory with individual expirations. No raw RPC responses, secrets, reset redemption IDs or credentials are stored. `quota_settings(provider, enabled)` persists opt-in sampling before the runtime activates it. Zero is an exhausted measured balance; missing inventory is distinct from zero cards. Failed attempts have no reading and never fabricate a zero balance.

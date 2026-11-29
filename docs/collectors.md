@@ -1,5 +1,18 @@
 # Collectors
 
+## Antigravity CLI (0.2.28)
+
+Supported: native agy >= 1.1.11, discovered via PATH, ~/.local/bin, ~/.antigravity/bin or absolute ANTIGRAVITY_CLI_PATH. Queries are fixed `--version` then `-p /usage --output-format json`, with auto-update disabled, empty temporary cwd, null stdin, no model API-key inheritance, 8/30-second deadlines, 1 MiB stdout cap, hidden Windows windows and owned process-tree cleanup. Shell-only wrappers report an actionable error. The adapter never runs login commands, refresh-token extraction or reset redemption. CLI-managed session maintenance can still occur within agy. Non-success/non-usage reports, model turns and nonzero total-token usage are rejected; errors shown in diagnostics are normalized rather than copied from raw output.
+
+Official quota JSON has no verified identity or reset-card inventory. Only reported enabled fraction buckets/reset_time are retained; no email, plan, zero inventory or reset cadence is inferred. The UI identifies the local CLI source explicitly. This path does not solve the desktop App's private CSRF protocol, and no agy installation is performed automatically. Enabling any supported source persists five-minute sampling and schedules an immediate read. Deterministic native tests inject a probe rather than executing installed tools or accessing real credentials.
+
+## Cursor local session reader (0.2.26)
+
+Cursor now reads its own `state.vscdb` in SQLite read-only mode. Its `cursor-safe-storage:v1:` Windows envelope uses the key from Cursor's `Local State`, unwrapped by current-user DPAPI and authenticated AES-256-GCM decryption in memory. Only the access token is read; refresh tokens, browser stores and unrelated secrets are not inspected. The session is sent solely to the fixed HTTPS `cursor.com/api/auth/me` and `cursor.com/api/usage-summary` endpoints, with redirects disabled and no credential persistence or raw error logging. Reported percent fields take precedence over monetary used/limit fields; observed zero and missing percentages remain distinct. Cursor has the same opt-in five-minute scheduler as Codex. These are private provider endpoints and can change.
+
+Antigravity detection recognizes the installed Windows desktop application rather than requiring `agy`. The installed desktop service was verified to require a CSRF token not exposed in its command line (passed through private bootstrap state); the quota adapter still reports this limitation, without extracting process memory or attempting to bypass local authentication. This supersedes the CLI-only presence detection below.
+
+
 ## Desktop quota collector, 0.2.25
 
 The local quota worker is independent of the two-second system sampler. Each supported source is off by default; enabling Codex persists its switch in `quota.sqlite3`, queries immediately, then waits five minutes after each completed attempt. Manual checks use the same collector and also archive the result; queued checks for the same provider are deduplicated. Leaving the diagnostics/AI quota page does not stop native collection. Exiting Tracel cancels the active read and joins the worker; sleep/exit gaps are not backfilled.
