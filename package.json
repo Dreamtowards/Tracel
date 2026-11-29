@@ -8,7 +8,8 @@
     "packages/timeline",
     "apps/radar-worker",
     "packages/radar-contracts",
-    "packages/radar-tracker"
+    "packages/radar-tracker",
+    "packages/quota"
   ],
   "scripts": {
     "dev": "npm run dev --workspace @tracel/web --",

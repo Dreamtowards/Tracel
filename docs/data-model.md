@@ -1,5 +1,11 @@
 # Data model
 
+## Local quota archive, schema 1
+
+`quota.sqlite3` is independent of `activity.sqlite3`, including migrations and write transactions. `quota_snapshots(at, provider, payload)` stores a typed snapshot of an attempt: duration, detected executable, normalized error or account identity/plan, independent windows with measured remaining percentage/reset timestamp, and optional available-reset inventory with individual expirations. No raw RPC responses, secrets, reset redemption IDs or credentials are stored. `quota_settings(provider, enabled)` persists opt-in sampling before the runtime activates it. Zero is an exhausted measured balance; missing inventory is distinct from zero cards. Failed attempts have no reading and never fabricate a zero balance.
+
+The UI queries the last 30 days (maximum 100,000 attempts; overflow is an error). Records are not automatically deleted. Projection uses a stable epoch, distinct provider/account/window identities and explicit support intervals capped at five minutes and cut by the next attempt for the same provider, including failures and account switches. An unrelated provider's attempt does not interrupt another track. Old readings remain historical but cease to be current after support expires. Projected resets and reset-card expiry come only from the service; a balance increase does not invent a confirmed reset.
+
 ## Quota demonstration
 
 Web quota records use UTC Unix milliseconds, stable account IDs and independent quota-window IDs. Account metadata contains current enabled/draining/disabled status, plan, optional available Reset count and optional `resetExpiresAtMs` (earliest expiry among available Reset credits). Expiry is supplied by the source, never inferred from a cycle-reset event; unknown expiry remains unspecified. Five-minute samples store timestamps and numeric readings only; resets are separate confirmed/projected events. Percent values use 0–100, balance/credits retain their units, null means missing and zero is observed exhaustion. Optional capacity supports absolute amounts in historical tooltips. These are explicit examples, not persisted account records.

@@ -1,5 +1,13 @@
 # Collectors
 
+## Desktop quota collector, 0.2.25
+
+The local quota worker is independent of the two-second system sampler. Each supported source is off by default; enabling Codex persists its switch in `quota.sqlite3`, queries immediately, then waits five minutes after each completed attempt. Manual checks use the same collector and also archive the result; queued checks for the same provider are deduplicated. Leaving the diagnostics/AI quota page does not stop native collection. Exiting Tracel cancels the active read and joins the worker; sleep/exit gaps are not backfilled.
+
+Codex uses a discovered native executable and stdio JSON-RPC, with a 25-second total deadline, a 1 MiB output cap, hidden Windows process windows and a kill-on-close Job Object for owned subprocesses. It initializes the protocol, reads the existing subscription account and rate limits, then closes the process. It does not send prompts, initiate authentication, inspect credential files, consume reset cards or print raw service errors. Diagnostic errors are normalized to prevent credentials in CLI/service messages from reaching the UI or database. Current support is the official native Codex executable; shell-only wrappers are reported explicitly. Cursor/Antigravity presence checks do not execute the tools or claim to read their quotas.
+
+Only a successful service response creates account/window metadata; errors remain visible in Data sources. The UI shows the database path, latest attempt, query duration and available quota/reset inventory, and can copy the already-sanitized diagnostic snapshot. Browser Desktop preview disables native detection; the website's quota demo remains fabricated and does not populate the native archive.
+
 ## Compact archive (Desktop 0.2.24)
 
 The two-second sampler and optional live GPU diagnostics are unchanged. Storage stops recording per-engine GPU detail and retains per-adapter utilization and dedicated/shared memory. Schema 7 normalizes GPU names and losslessly delta-encodes all numeric readings in bounded compressed blocks; small changes and observed zeros are recoverable without rounding. Missing readings, pauses and state intervals retain their existing semantics. Existing archives receive a consistent backup before transactional conversion; offline VACUUM reclaims physical file space. See [storage compaction](storage-compaction.md). Earlier schema descriptions below are historical.

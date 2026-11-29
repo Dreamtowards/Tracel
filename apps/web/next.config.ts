@@ -4,6 +4,6 @@ const config: NextConfig = {
   reactStrictMode: true,
   devIndicators: false,
   output: "export",
-  transpilePackages: ["@tracel/timeline"],
+  transpilePackages: ["@tracel/timeline", "@tracel/quota"],
 };
 export default config;

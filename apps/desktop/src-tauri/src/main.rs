@@ -5,6 +5,7 @@ mod autostart;
 mod categories;
 mod file_usage;
 mod instance;
+mod quota;
 mod screen_timeout;
 mod startup;
 mod storage_tools;
@@ -259,11 +260,18 @@ fn main() {
             let database_path = app.path().app_local_data_dir()?.join("activity.sqlite3");
             app.manage(telemetry::Telemetry::with_database(path, database_path)?);
             app.manage(audio::Monitor::new()?);
+            app.manage(quota::Monitor::new(
+                app.path().app_local_data_dir()?.join("quota.sqlite3"),
+            )?);
             startup::start_watchdog(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             startup::frontend_ready,
+            quota::quota_status,
+            quota::quota_check,
+            quota::quota_enable,
+            quota::quota_history,
             app_info,
             autostart_status,
             set_autostart,
@@ -296,6 +304,7 @@ fn main() {
         if matches!(event, tauri::RunEvent::Exit) {
             app.state::<telemetry::Telemetry>().stop();
             app.state::<audio::Monitor>().stop();
+            app.state::<quota::Monitor>().stop();
         }
     });
 }

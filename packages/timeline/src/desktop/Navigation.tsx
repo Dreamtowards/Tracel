@@ -1,14 +1,16 @@
 import { useI18n, type Locale } from "@tracel/timeline";
 import { Button } from "./components/ui/Button";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { navigationDefault, navigationMax, navigationMin } from "./useAppearance";
 import { Activity, ChartNoAxesCombined, Info, PanelLeftClose, PanelLeftOpen, Wrench, Settings, Volume2 } from "lucide-react";
 
 export type Page = "timeline" | "metrics" | "audio" | "utilities" | "settings";
-export default function Navigation({ page, expanded, width, onWidth, onToggle, onNavigate, onAbout, availablePages, aboutLabel = "About client", aboutText = "About" }: {
-  availablePages?: readonly Page[];
+export type NavigationItem<T extends string> = { page: T; label: string; text: string; Icon: ComponentType<{size?:number}> };
+export default function Navigation<T extends string = Page>({ page, expanded, width, onWidth, onToggle, onNavigate, onAbout, availablePages, aboutLabel = "About client", aboutText = "About", items: customItems }: {
+  availablePages?: readonly T[];
+  items?: NavigationItem<T>[];
   aboutLabel?: string; aboutText?: string;
-  page: Page; expanded: boolean; width: number; onWidth: (width: number) => void; onToggle: () => void; onNavigate: (page: Page) => void; onAbout: () => void;
+  page: T; expanded: boolean; width: number; onWidth: (width: number) => void; onToggle: () => void; onNavigate: (page: T) => void; onAbout: () => void;
 }) {
   const { t } = useI18n();
   const nav = useRef<HTMLElement>(null);
@@ -24,13 +26,14 @@ export default function Navigation({ page, expanded, width, onWidth, onToggle, o
   }, []);
   const maximum = Math.min(navigationMax, Math.max(navigationMin, Math.floor(availableWidth * .36)));
   const displayedWidth = Math.min(width, maximum);
-  const items = [
+  const defaults = [
     { page: "timeline" as const, label: "Timeline explorer", text: "Timeline", Icon: Activity },
     { page: "metrics" as const, label: "System metrics", text: "System metrics", Icon: ChartNoAxesCombined },
     { page: "utilities" as const, label: "Utilities", text: "Utilities", Icon: Wrench },
     { page: "audio" as const, label: "Audio", text: "Audio", Icon: Volume2 },
     { page: "settings" as const, label: "Settings", text: "Settings", Icon: Settings },
   ];
+  const items = customItems ?? defaults as unknown as NavigationItem<T>[];
   return <nav ref={nav} style={{ "--nav-width": `${displayedWidth}px` } as CSSProperties} className={`desktop-navigation${expanded ? " expanded" : ""}${resizing ? " resizing" : ""}`} aria-label={t("Main navigation")}>
     <Button className="desktop-nav-toggle" title={t(expanded ? "Collapse navigation" : "Expand navigation")} aria-label={t(expanded ? "Collapse navigation" : "Expand navigation")} aria-expanded={expanded} aria-controls="desktop-nav-pages" onClick={onToggle}>
       {expanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}<span>Tracel</span>

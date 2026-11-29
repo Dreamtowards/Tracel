@@ -30,7 +30,8 @@
     "tailwind-merge": "^3.3.1",
     "three": "^0.180.0",
     "zustand": "^5.0.8",
-    "@tracel/radar-contracts": "*"
+    "@tracel/radar-contracts": "*",
+    "@tracel/quota": "*"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.1.14",

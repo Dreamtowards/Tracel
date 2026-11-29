@@ -1,0 +1,282 @@
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    thread::JoinHandle,
+    time::{Duration, Instant},
+};
+use tracel_quota::{Snapshot, Store, PERIOD_MS, PROVIDERS};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    database_path: String,
+    enabled: Vec<String>,
+    busy: Vec<String>,
+    latest: Vec<Snapshot>,
+    storage_error: Option<String>,
+    revision: u64,
+}
+enum Action {
+    Check(String),
+    Enable(String, bool, mpsc::Sender<Result<(), String>>),
+    Stop,
+}
+pub struct Monitor {
+    shared: Arc<Mutex<Status>>,
+    actions: mpsc::Sender<Action>,
+    cancelled: Arc<AtomicBool>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+    path: PathBuf,
+}
+impl Monitor {
+    pub fn new(path: PathBuf) -> std::io::Result<Self> {
+        let store = Store::open(&path);
+        let mut status = Status {
+            database_path: path.to_string_lossy().into(),
+            enabled: vec![],
+            busy: vec![],
+            latest: vec![],
+            storage_error: None,
+            revision: 0,
+        };
+        if let Ok(db) = &store {
+            match db.enabled() {
+                Ok(enabled) => {
+                    status.enabled = enabled.into_iter().filter(|p| p == "codex").collect()
+                }
+                Err(e) => status.storage_error = Some(e),
+            }
+            match db.history(super::telemetry::now_ms().saturating_sub(30 * 86400000)) {
+                Ok(rows) => {
+                    for row in rows {
+                        status.latest.retain(|s| s.provider != row.provider);
+                        status.latest.push(row);
+                    }
+                }
+                Err(e) => status.storage_error = Some(e),
+            }
+        } else {
+            status.storage_error = store.as_ref().err().cloned();
+        }
+        let shared = Arc::new(Mutex::new(status));
+        let current = shared.clone();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancellation = cancelled.clone();
+        let (actions, receive) = mpsc::channel();
+        let worker = std::thread::Builder::new()
+            .name("tracel-quota".into())
+            .spawn(move || {
+                let mut due: HashMap<String, Instant> = HashMap::new();
+                loop {
+                    if cancellation.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let enabled = current.lock().unwrap().enabled.clone();
+                    let pending = enabled
+                        .iter()
+                        .find(|p| due.get(*p).is_none_or(|at| *at <= Instant::now()))
+                        .cloned();
+                    let action = match receive.recv_timeout(if pending.is_some() {
+                        Duration::ZERO
+                    } else {
+                        Duration::from_millis(500)
+                    }) {
+                        Ok(action) => Some(action),
+                        Err(mpsc::RecvTimeoutError::Timeout) => pending.map(Action::Check),
+                        Err(_) => break,
+                    };
+                    match action {
+                        Some(Action::Stop) => break,
+                        Some(Action::Enable(provider, enabled, reply)) => {
+                            let result = store
+                                .as_ref()
+                                .map_err(Clone::clone)
+                                .and_then(|db| db.set_enabled(&provider, enabled));
+                            if result.is_ok() {
+                                let mut state = current.lock().unwrap();
+                                state.enabled.retain(|p| p != &provider);
+                                if enabled {
+                                    state.enabled.push(provider.clone());
+                                    due.remove(&provider);
+                                }
+                                state.revision += 1;
+                            }
+                            let _ = reply.send(result);
+                        }
+                        Some(Action::Check(provider)) => {
+                            {
+                                let mut s = current.lock().unwrap();
+                                if !s.busy.contains(&provider) {
+                                    s.busy.push(provider.clone());
+                                }
+                            }
+                            let snapshot = probe(&provider, cancellation.clone());
+                            if cancellation.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let stored = store
+                                .as_ref()
+                                .map_err(Clone::clone)
+                                .and_then(|db| db.append(&snapshot));
+                            let mut s = current.lock().unwrap();
+                            s.storage_error = stored.err();
+                            s.busy.retain(|p| p != &provider);
+                            s.latest.retain(|v| v.provider != provider);
+                            s.latest.push(snapshot);
+                            s.revision += 1;
+                            due.insert(provider, Instant::now() + Duration::from_millis(PERIOD_MS));
+                        }
+                        None => {}
+                    }
+                }
+            })?;
+        Ok(Self {
+            shared,
+            actions,
+            cancelled,
+            worker: Mutex::new(Some(worker)),
+            path,
+        })
+    }
+    pub fn status(&self) -> Status {
+        self.shared.lock().unwrap().clone()
+    }
+    pub fn check(&self, provider: String) -> Result<Status, String> {
+        if !PROVIDERS.contains(&provider.as_str()) {
+            return Err("未知的额度来源".into());
+        }
+        {
+            let mut s = self.shared.lock().unwrap();
+            if s.busy.contains(&provider) {
+                return Ok(s.clone());
+            }
+            s.busy.push(provider.clone());
+        }
+        self.actions
+            .send(Action::Check(provider))
+            .map_err(|_| "额度采集器已停止")?;
+        Ok(self.status())
+    }
+    pub fn path(&self) -> PathBuf {
+        self.path.clone()
+    }
+    pub fn stop(&self) {
+        self.cancelled.store(true, Ordering::Relaxed);
+        let _ = self.actions.send(Action::Stop);
+        if let Some(w) = self.worker.lock().unwrap().take() {
+            let _ = w.join();
+        }
+    }
+}
+impl Drop for Monitor {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn probe(provider: &str, cancelled: Arc<AtomicBool>) -> Snapshot {
+    let start = Instant::now();
+    let executable = tracel_quota::process::executable(match provider {
+        "antigravity" => "agy",
+        _ => provider,
+    });
+    let result = match &executable {
+        None => Err(("not_found", "未找到可用的本地 CLI".to_string())),
+        Some(path) if provider == "codex" => {
+            tracel_quota::codex::read(path, cancelled).map_err(|e| ("query_failed", e))
+        }
+        Some(_) => Err((
+            "unsupported",
+            "已检测到工具；此版本尚未实现可靠的只读额度适配器".to_string(),
+        )),
+    };
+    let (reading, error_code, error) = match result {
+        Ok(reading) => (Some(reading), None, None),
+        Err((code, error)) => (None, Some(code.into()), Some(error)),
+    };
+    Snapshot {
+        provider: provider.into(),
+        at: super::telemetry::now_ms(),
+        duration_ms: start.elapsed().as_millis() as u64,
+        executable: executable.map(|p| p.to_string_lossy().into()),
+        reading,
+        error_code,
+        error,
+    }
+}
+
+#[tauri::command]
+pub fn quota_status(state: tauri::State<'_, Monitor>) -> Status {
+    state.status()
+}
+#[tauri::command]
+pub fn quota_check(provider: String, state: tauri::State<'_, Monitor>) -> Result<Status, String> {
+    state.check(provider)
+}
+#[tauri::command]
+pub async fn quota_enable(
+    provider: String,
+    enabled: bool,
+    state: tauri::State<'_, Monitor>,
+) -> Result<Status, String> {
+    let (actions, current) = (state.actions.clone(), state.shared.clone());
+    if provider != "codex" {
+        return Err("此来源尚未提供可靠的自动采集适配器".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let (tx, rx) = mpsc::channel();
+        actions
+            .send(Action::Enable(provider, enabled, tx))
+            .map_err(|_| "额度采集器已停止")?;
+        rx.recv_timeout(Duration::from_secs(30))
+            .map_err(|_| "保存采集设置超时")??;
+        Ok(current.lock().unwrap().clone())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+pub async fn quota_history(
+    since: u64,
+    state: tauri::State<'_, Monitor>,
+) -> Result<Vec<Snapshot>, String> {
+    let path = state.path();
+    tauri::async_runtime::spawn_blocking(move || Store::open(&path)?.history(since))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn idle_monitor_never_queries_and_manual_diagnostics_preserve_activity_archive() {
+        let folder=std::env::temp_dir().join(format!("tracel-quota-test-{}-{}",std::process::id(),super::super::telemetry::now_ms()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let activity=folder.join("activity.sqlite3");
+        std::fs::write(&activity,b"unrelated activity archive").unwrap();
+        let monitor=Monitor::new(folder.join("quota.sqlite3")).unwrap();
+        std::thread::sleep(Duration::from_millis(30));
+        assert!(monitor.status().latest.is_empty());
+        assert!(monitor.status().enabled.is_empty());
+        assert!(monitor.check("unknown".into()).is_err());
+        monitor.check("cursor".into()).unwrap();
+        let deadline=Instant::now()+Duration::from_secs(3);
+        while !monitor.status().busy.is_empty() && Instant::now()<deadline {std::thread::sleep(Duration::from_millis(10));}
+        assert!(monitor.status().busy.is_empty());
+        assert_eq!(monitor.status().latest.len(),1);
+        assert!(monitor.status().latest[0].reading.is_none());
+        monitor.stop();
+        let db=Store::open(&folder.join("quota.sqlite3")).unwrap();
+        assert_eq!(db.history(0).unwrap().len(),1);
+        assert_eq!(std::fs::read(&activity).unwrap(),b"unrelated activity archive");
+        drop(db);drop(monitor);
+        // Only this test's explicitly created temporary directory is removed.
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

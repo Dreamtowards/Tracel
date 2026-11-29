@@ -103,3 +103,9 @@
   .quota-root .tx-overview-heading > span { display: none; }.quota-overview-select { white-space: nowrap; }.quota-overview-select select { min-width: 0; max-width: calc(100vw - 130px); }.quota-root .tx-timeline-heading small, .quota-range-duration { font-size: 11px; }.quota-root .tx-timeline-heading { height: auto; min-height: 32px; padding: 6px 6px 6px 12px; }.quota-root .tx-timeline-heading > span:first-child { flex-wrap: wrap; gap: 4px 8px; }.quota-range-duration { margin-left: 0; padding-left: 8px; }
 }
 @media (max-width: 420px) { .quota-inspector-scroll { grid-template-columns: 1fr; }.quota-range-info { border-left: 0; border-top: 1px solid #303034; }.quota-root .tx-timeline { min-width: 360px; }.quota-account-name { font-size: 12px; }.quota-account-label .quota-reset-count { display: none; } }
+
+/* Embedded Desktop page inherits its host zoom and theme. */
+.quota-embedded { height: 100%; min-height: 0; }
+.quota-embedded > .quota-app { height: 100%; display: flex; flex-direction: column; background: #111113; color: #ececef; }
+.quota-empty { display: grid; place-content: center; min-height: 280px; height: 100%; padding: 24px; text-align: center; color: #a1a1aa; font-size: 13px; }
+.quota-empty h2 { font-size: 16px; font-weight: 500; color: #ececef; }

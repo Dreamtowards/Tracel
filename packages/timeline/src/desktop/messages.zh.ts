@@ -210,7 +210,7 @@ export const desktopZh: Readonly<Record<string, string>> = {
   "Not available yet": "暂未支持",
   "Connecting to the native collector…": "正在连接采集器…", "Preview: native features require the Windows client.": "浏览器预览：原生功能需在 Windows 客户端中使用。",
   "Main navigation": "主导航", "Expand navigation": "展开导航", "Collapse navigation": "收起导航",
-  "System metrics": "系统指标", "About client": "关于客户端", "About": "关于", "Navigation width": "导航宽度",
+  "System metrics": "系统指标", "AI quota": "AI 额度", "Data sources": "数据源", "About client": "关于客户端", "About": "关于", "Navigation width": "导航宽度",
   "Drag to resize · Double-click to reset": "拖动调整宽度 · 双击恢复默认",
   "Collection settings": "采集设置", "Export measurements": "导出测量数据", "Export recorded system metrics": "导出系统指标",
   "Export cancelled.": "已取消导出。", "Saved {count} measured observations.": "已保存 {count} 个测量样本。",

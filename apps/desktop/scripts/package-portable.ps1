@@ -23,7 +23,14 @@ if ($PackageOnly) {
 }
 # The archive root always contains exactly Tracel.exe, independent of release version.
 Compress-Archive -LiteralPath $portableExe -DestinationPath $zipPath -CompressionLevel Optimal
-$hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$stream = [System.IO.File]::OpenRead($zipPath)
+$sha = [System.Security.Cryptography.SHA256]::Create()
+try {
+    $hash = [System.BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+} finally {
+    $stream.Dispose()
+    $sha.Dispose()
+}
 "$hash  $releaseName.zip" | Set-Content -LiteralPath $hashPath -Encoding ascii
 Write-Output $zipPath
 Write-Output $hashPath

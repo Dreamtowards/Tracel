@@ -1,5 +1,13 @@
 # Architecture
 
+## Desktop AI quota (0.2.25)
+
+Desktop has separate Activity and AI quota navigation pages. Data sources groups the existing System metrics page and AI tool diagnostics in two tabs; it has no sign-in wizard. Optional navigation items extend the shared navigation without adding quota business types to Activity. `packages/quota` owns the extracted framework-independent quota model and timeline presentation, consumed by Web `/quota` and Desktop. Desktop imports neither Next.js nor Web application modules. Native and Web data sources remain separate; Web still uses its explicit demo source.
+
+`tracel-quota` owns typed, credential-free snapshots, the independent `quota.sqlite3` store and a bounded Codex JSON-RPC reader. Desktop's quota worker serializes manual checks and opt-in five-minute sampling; it runs independently of the current page and the system sampler. Default sampling is off. It reads `account/read` and `account/rateLimits/read` from a private local Codex App Server, never starts a model turn or redeems a reset. Windows Job Objects reclaim owned CLI descendants after success, timeout or cancellation. App exit cancels the RPC and joins the worker. Closing the application still stops collection; no tray/background service was added.
+
+The first adapter reads the current Codex CLI subscription account. Cursor and Antigravity diagnostics detect CLI presence but explicitly report unsupported quota adapters (or a missing executable); automatic sampling is disabled for those sources. There is no credential extraction, browser sign-in, password field, cloud upload or invented balance. Other accounts are discovered when the user changes the official CLI's active account, not by an account-switching implementation in Tracel.
+
 ## Quota website
 
 Web `/quota` (Quota) consumes the same `packages/timeline/src/Timeline.tsx` Canvas renderer as Desktop Activity. Optional `Capture.metricGroups` replaces the default system rows; `metric:` keys, per-metric metadata, and independent confirmed/projected markers support business metrics without introducing quota concepts into Desktop. The shared `MetricOverview` uses the existing overview geometry and viewport handles. One controlled range connects overview, main Canvas, presets and selection. Optional label rendering and initial column width let the Web host present compact account/status/reset badges without adding quota semantics to the shared renderer. Existing captures retain their default layout.

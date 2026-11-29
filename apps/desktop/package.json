@@ -1,6 +1,6 @@
 {
   "name": "@tracel/desktop",
-  "version": "0.2.24",
+  "version": "0.2.25",
   "private": true,
   "type": "module",
   "scripts": {
@@ -27,7 +27,8 @@
     "lucide-react": "^0.468.0",
     "react": "^19.2.0",
     "react-day-picker": "^10.0.2",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "@tracel/quota": "*"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",

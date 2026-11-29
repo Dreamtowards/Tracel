@@ -1,6 +1,6 @@
 [package]
 name = "tracel-desktop"
-version = "0.2.24"
+version = "0.2.25"
 edition.workspace = true
 publish = false
 
@@ -16,6 +16,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 png = "0.17.16"
 tracel-storage.workspace = true
+tracel-quota = { path = "../../../crates/tracel-quota" }
 tracel-agent = { path = "../../../crates/tracel-agent" }
 
 [target.'cfg(windows)'.dependencies]
