@@ -1,5 +1,9 @@
 # Data model
 
+## Display curve metadata (0.2.29)
+
+Optional `MetricSample.interpolation` contains a display curve kind, endpoint time and endpoint values. It exists only in derived quota render captures; persisted quota snapshots, measured captures, Activity observations and range statistics remain unchanged. Step mode has no curve metadata; linear and smoothstep stay bounded by measured endpoints. A global quota preference chooses the mode for all account/window tracks. Gap connection remains independently opt-in and never extends the final observation into unmeasured future time.
+
 ## Quota view projection (0.2.28)
 
 `QuotaAccount.resetExpiriesMs` carries every known current reset-card expiration, including known dates when other cards have unknown expiration. The earliest-expiration badge stays unknown in that mixed case. Native persisted snapshots already retain individual nullable expirations; no database migration is required. `breakInterpolation` is transient projection metadata for account-switch boundaries. Future navigation and optional linear gap estimates are derived render data, never archived readings. Unknown-identity agy reports use an explicitly unidentified local-source key; they cannot be attributed to a verified subscription account or safely interpolated.

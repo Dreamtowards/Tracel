@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { ChevronDown, ChevronRight, GripHorizontal } from "lucide-react";
 import type { TimelineAppearance } from "./DisplaySettings";
 import { CurrentTimeLine } from "./CurrentTimeLine";
+import { placeMarkerLabels } from "./markerLabels";
 import { foregroundAppIntervals } from "./foreground";
 import { metricSamples } from "./metricIndex";
 import { frameQueue } from "./frameQueue";
@@ -23,6 +24,7 @@ import {
   DAY,
   sampleEnd,
   metricAt,
+  metricDisplayMean,
   metricSampleAt,
   type MetricSample,
   getMetricInfo,
@@ -555,8 +557,10 @@ export function Timeline({
                 const old = buckets.get(px);
                 const weight = Math.max(0, Math.min(px + 1, x(sampleEnd(sample,data.samplePeriod))) - Math.max(px, x(sample.time)));
                 if (!weight) continue;
-                if (old) { old.total += value * weight; old.weight += weight; }
-                else buckets.set(px, { total: value * weight, weight });
+                const displayed=sample.interpolation?metricDisplayMean(sample,key,
+                  Math.max(sample.time,view.start+px/width*span),Math.min(sampleEnd(sample,data.samplePeriod),view.start+(px+1)/width*span))??value:value;
+                if (old) { old.total += displayed * weight; old.weight += weight; }
+                else buckets.set(px, { total: displayed * weight, weight });
               }
             }
             ctx.strokeStyle = info.color;
@@ -596,20 +600,20 @@ export function Timeline({
           ctx.font = '9px "Segoe UI", "Microsoft YaHei UI", sans-serif';
           ctx.textAlign = "right";
           ctx.fillStyle = palette.muted ?? "#839198";
-          ctx.fillText(scale.boolean ? t("Yes / No") : `${Number(scale.max.toFixed(2))} ${scale.unit}`, width - 7, y + 13);
+          const scaleLabel=scale.boolean ? t("Yes / No") : `${Number(scale.max.toFixed(2))} ${scale.unit}`;
+          ctx.fillText(scaleLabel, width - 7, y + 13);
           ctx.textAlign = "left";
-          for (const marker of data.metricMarkers ?? []) {
-            if (!row.keys?.includes(marker.key) || marker.time < view.start || marker.time >= view.end) continue;
+          const visibleMarkers=(data.metricMarkers??[]).filter(marker=>row.keys?.includes(marker.key) && marker.time>=view.start && marker.time<view.end);
+          for (const marker of visibleMarkers) {
             const px = x(marker.time);
             ctx.strokeStyle = marker.kind === "confirmed" ? "#c4c4cf" : "#d4ab72";
             ctx.setLineDash(marker.kind === "confirmed" ? [2, 3] : [6, 4]);
             ctx.beginPath(); ctx.moveTo(px, y + 3); ctx.lineTo(px, y + height - 3); ctx.stroke();
             ctx.setLineDash([]);
-            if (span <= DAY * 2 && px < width - 65) {
-              ctx.fillStyle = palette.muted ?? "#a1a1aa";
-              ctx.fillText(marker.label, px + 4, y + 13);
-            }
           }
+          const labels=placeMarkerLabels(visibleMarkers.map(marker=>({id:marker.id,x:x(marker.time),width:ctx.measureText(marker.label).width})),width,ctx.measureText(scaleLabel).width+10);
+          ctx.fillStyle = palette.muted ?? "#a1a1aa";
+          for(const label of labels) ctx.fillText(visibleMarkers.find(marker=>marker.id===label.id)!.label,label.x,y+13);
         }
       }
 
@@ -682,7 +686,7 @@ export function Timeline({
         lines = [...new Set([event.windowTitle, context?.value].filter(Boolean))].join("\n");
       } else if (row.keys) {
         const sample = metricSampleAt(data, time, row.keys[0]);
-        if (formatMetricSample) timing = sample ? `${dateLabel(sample.time)} · ${clock(sample.time, true)} · ${t("Sample")}` : `${dateLabel(time)} · ${clock(time, true)}`;
+        if (formatMetricSample) timing = sample && !sample.estimated && !sample.interpolation ? `${dateLabel(sample.time)} · ${clock(sample.time, true)} · ${t("Sample")}` : `${dateLabel(time)} · ${clock(time, true)}`;
         lines +=
           "\n" +
           row.keys

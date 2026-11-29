@@ -10,7 +10,7 @@ import { accountStatus, quotaAccountName, quotaCapture, quotaDeadlineTone, quota
 import { quotaStatistics } from "./statistics";
 import { quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
-import {quotaDisplayCapture} from "./display";
+import {quotaDisplayCapture,type QuotaInterpolation} from "./display";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
 import "./quota.css";
@@ -36,7 +36,9 @@ export default function QuotaTimeline({ dataset, embedded = false }: { dataset: 
 function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaDataset; capture: Capture; embedded?: boolean }) {
   const [showFuture,setShowFuture]=useDisplayOption("quota.show-future-resets",true);
   const [connectGaps,setConnectGaps]=useDisplayOption("quota.connect-gaps",false);
-  const timelineData=useMemo(()=>quotaDisplayCapture(dataset,capture,showFuture,connectGaps),[dataset,capture,showFuture,connectGaps]);
+  const [interpolation,setInterpolation]=useState<QuotaInterpolation>(()=>{try{const saved=localStorage.getItem("quota.interpolation");return saved==="linear"||saved==="smooth"?saved:"step";}catch{return "step";}});
+  useEffect(()=>{try{localStorage.setItem("quota.interpolation",interpolation);}catch{/* Optional preference storage. */}},[interpolation]);
+  const timelineData=useMemo(()=>quotaDisplayCapture(dataset,capture,showFuture,connectGaps,interpolation),[dataset,capture,showFuture,connectGaps,interpolation]);
   const bounds=timelineData.bounds;
   const [view, setView] = useState(capture.initialView ?? capture.bounds);
   const [overviewRange, setOverviewRange] = useState(bounds);
@@ -90,7 +92,7 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   const formatSample = useCallback((key: MetricKey, sample: MetricSample | null) => {
     const item = dataset.tracks.find(track => quotaKey(track.id) === key)!;
     const value = sample?.values?.[key] ?? null;
-    return `${item.name} · ${value === null ? "缺采 · 此时没有有效读数" : `${sample?.subject.id==="quota-interpolated"?"插值估算 · ":""}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
+    return `${item.name} · ${value === null ? "缺采 · 此时没有有效读数" : `${sample?.estimated?"插值估算 · ":""}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
   }, [dataset.tracks]);
   const changeView = useCallback((next: Range) => { setFollowing(false); setView(clampRange(next, bounds)); }, [bounds]);
   const preset = (seconds: number) => { changeView({ start: view.end - seconds, end: view.end }); setSelection(null); };
@@ -186,7 +188,13 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
             <ContextMenuContent aria-label="额度时间轴设置" className="quota-context-menu">
               <ContextMenuLabel className="ui-context-label">时间轴显示</ContextMenuLabel>
               <ContextMenuCheckboxItem checked={showFuture} onCheckedChange={value=>setShowFuture(value===true)}>显示未来重置</ContextMenuCheckboxItem>
-              <ContextMenuCheckboxItem checked={connectGaps} onCheckedChange={value=>setConnectGaps(value===true)}>缺采区间插值（估算）</ContextMenuCheckboxItem>
+              <ContextMenuCheckboxItem checked={connectGaps} onCheckedChange={value=>setConnectGaps(value===true)}>连接缺采区间（估算）</ContextMenuCheckboxItem>
+              <ContextMenuLabel className="ui-context-label">全部轨道 · 读数连接</ContextMenuLabel>
+              <ContextMenuRadioGroup value={interpolation} onValueChange={value=>{if(value==="step"||value==="linear"||value==="smooth")setInterpolation(value);}}>
+                <ContextMenuRadioItem value="step">阶梯（直接变化）</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="linear">线性插值</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="smooth">平滑曲线（估算）</ContextMenuRadioItem>
+              </ContextMenuRadioGroup>
               <ContextMenuSeparator className="ui-context-separator" />
               <ContextMenuLabel className="ui-context-label">全部轨道 · 余额背景</ContextMenuLabel>
               <ContextMenuRadioGroup value={fillDirection} onValueChange={value=>{if(value==="horizontal"||value==="vertical")setFillDirection(value);}}>

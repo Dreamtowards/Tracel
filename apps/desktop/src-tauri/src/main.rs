@@ -272,6 +272,7 @@ fn main() {
             quota::quota_check,
             quota::quota_enable,
             quota::quota_history,
+            quota::quota_open_antigravity_docs,
             app_info,
             autostart_status,
             set_autostart,

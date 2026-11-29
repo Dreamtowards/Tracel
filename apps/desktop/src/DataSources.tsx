@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from "react";
-import {CheckCircle2, CircleHelp, Copy, RefreshCw, Terminal, TriangleAlert} from "lucide-react";
-import {nativeClient} from "./native";
+import {CheckCircle2, CircleHelp, Copy, ExternalLink, RefreshCw, Terminal, TriangleAlert} from "lucide-react";
+import {nativeClient,openAntigravityDocs} from "./native";
 import type {useQuota} from "./useQuota";
 import "./quota.css";
 
@@ -25,6 +25,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
         return <article className="source-card" key={tool.id} aria-label={`${tool.name} 数据源`}>
           <div className="source-heading"><div><Terminal size={17}/><h2>{tool.name}</h2></div><span className={`source-state ${latest?.reading?"connected":latest?.error?"failed":""}`}><Icon size={13}/>{busy?"查询中":latest?.reading?"可获取":latest?.error?"不可获取":"未检测"}</span></div>
           <p className="source-description">{tool.description}</p>
+          {tool.id==="antigravity"&&<a className="source-docs" href="https://antigravity.google/docs/getting-started?tab=cli" target="_blank" rel="noopener noreferrer" onClick={event=>{if(nativeClient){event.preventDefault();void openAntigravityDocs().catch(()=>setCopyState("无法打开浏览器，请复制链接：https://antigravity.google/docs/getting-started?tab=cli"));}}}>官方 CLI 安装与登录文档<ExternalLink size={12}/></a>}
           <dl><div><dt>工具路径</dt><dd>{latest?.executable??"—"}</dd></div><div><dt>最近检测</dt><dd>{latest?date(latest.at):"—"}{latest?` · ${latest.durationMs} ms`:""}</dd></div>
             {latest?.reading&&<><div><dt>账号</dt><dd>{latest.reading.accountName} {latest.reading.plan}</dd></div>{latest.reading.windows.map(w=><div key={w.id}><dt>{w.name}</dt><dd>{w.remaining.toFixed(1)}%{w.resetsAt?` · ${date(w.resetsAt)} 重置`:""}</dd></div>)}{latest.reading.resetCredits!==null&&<div><dt>重置卡</dt><dd>{latest.reading.resetCredits.length} 张</dd></div>}</>}
           </dl>

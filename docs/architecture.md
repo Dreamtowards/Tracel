@@ -1,5 +1,11 @@
 # Architecture
 
+## Quota rendering refinements (0.2.29)
+
+Marker labels now use measured text bounds and collision avoidance, including viewport edges and the lane scale label, rather than a fixed two-day zoom cutoff. Quota exposes one persisted global interpolation mode (step/linear/monotone smoothstep) alongside the independent gap-connection preference. Display capture curves carry start/end values rather than expanded synthetic point arrays. Canvas pixel means, overview bin means and hover values evaluate the same curve; no smoothing overshoot or future extrapolation occurs. Refills, known resets, account switches and unknown CLI identities remain hard boundaries. Statistics and current balances use the original capture. Other Activity samples have no curve metadata and retain their existing sample-and-hold rendering.
+
+Antigravity diagnostics now include the fixed official CLI documentation link, opened through a dedicated native command with no caller-controlled URL. Windows discovery also checks LOCALAPPDATA/agy/bin. The missing-CLI explanation says the desktop App adapter is not implemented, rather than suggesting that the App fundamentally cannot provide quota. The previously verified local CSRF limitation is unchanged; no new credential reads or authentication bypasses were added.
+
 ## Antigravity CLI and quota display options (0.2.28)
 
 Antigravity now discovers native `agy` (PATH, user bin directories, or absolute `ANTIGRAVITY_CLI_PATH`) separately from the desktop application. Only a verified release version >= 1.1.11 is allowed to run `-p /usage --output-format json`. Version/usage operations disable CLI auto-update, use an empty temporary working directory, closed stdin, bounded output/deadlines and Windows Job cleanup. No login command, model prompt, desktop CSRF extraction or reset redemption is performed. Raw stdout/stderr and credentials are not persisted. The CLI itself manages its existing authenticated session. The browser handler is set to a failing executable; platform launchers that ignore BROWSER remain outside that environment guard. An installed desktop App without agy reports a specific CLI-not-found diagnostic.

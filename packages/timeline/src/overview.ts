@@ -1,4 +1,4 @@
-import { sampleEnd, getMetricInfo, clampRange, type Capture, type Range, type MetricKey } from "./model";
+import { sampleEnd, metricDisplayMean, getMetricInfo, clampRange, type Capture, type Range, type MetricKey } from "./model";
 import { metricSamples } from "./metricIndex";
 import type { HistoryCpuBucket } from "./history";
 
@@ -87,7 +87,7 @@ export function metricOverviewGeometry(data: Capture, key: MetricKey, resolution
       if (right <= start) { index++; continue; }
       if (bin && (bin.index !== index || start > bin.end + .001)) flush();
       if (!bin) bin = { index, start, end: right, total: 0, weight: 0 };
-      bin.total += value * (right - start); bin.weight += right - start; bin.end = right;
+        bin.total += (metricDisplayMean(sample,key,start,right)??value) * (right - start); bin.weight += right - start; bin.end = right;
       start = right;
       index++;
     }

@@ -30,6 +30,7 @@ pub fn executable(name: &str) -> Option<PathBuf> {
             }
         }
         folders.extend([
+            local.join("agy/bin"),
             local.join("Programs/OpenAI/Codex/bin"),
             local.join("Programs/cursor/resources/app/bin"),
         ]);

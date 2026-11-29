@@ -1,5 +1,9 @@
 # Collectors
 
+## Antigravity diagnostics (0.2.29)
+
+Windows CLI discovery additionally checks the official LOCALAPPDATA/agy/bin installation directory. A fixed documentation link is available on the Antigravity card. The current collector still uses agy only: the installed desktop App's authenticated local quota interface is not yet integrated. No browser login, new OAuth grant, credential read or quota endpoint was added by this UI refinement.
+
 ## Antigravity CLI (0.2.28)
 
 Supported: native agy >= 1.1.11, discovered via PATH, ~/.local/bin, ~/.antigravity/bin or absolute ANTIGRAVITY_CLI_PATH. Queries are fixed `--version` then `-p /usage --output-format json`, with auto-update disabled, empty temporary cwd, null stdin, no model API-key inheritance, 8/30-second deadlines, 1 MiB stdout cap, hidden Windows windows and owned process-tree cleanup. Shell-only wrappers report an actionable error. The adapter never runs login commands, refresh-token extraction or reset redemption. CLI-managed session maintenance can still occur within agy. Non-success/non-usage reports, model turns and nonzero total-token usage are rejected; errors shown in diagnostics are normalized rather than copied from raw output.

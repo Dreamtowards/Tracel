@@ -197,7 +197,7 @@ fn probe(provider: &str, cancelled: Arc<AtomicBool>) -> Snapshot {
     let result = if provider == "antigravity" && executable.is_none() {
         Err((
             "cli_not_found",
-            "未找到 agy CLI。Antigravity 桌面 App 不能代替 CLI；请安装并登录正式版 agy 1.1.11+，或用 ANTIGRAVITY_CLI_PATH 指定 agy.exe，重启 Tracel 后重试"
+            "未找到 agy CLI。当前版本通过 CLI 获取额度，桌面 App 的本机接口尚未适配。请参考官方文档安装并登录 agy 1.1.11+，或用 ANTIGRAVITY_CLI_PATH 指定 agy.exe，重启 Tracel 后重试"
                 .to_string(),
         ))
     } else {
@@ -236,6 +236,33 @@ fn probe(provider: &str, cancelled: Arc<AtomicBool>) -> Snapshot {
 #[tauri::command]
 pub fn quota_status(state: tauri::State<'_, Monitor>) -> Status {
     state.status()
+}
+
+/// Open only the fixed official documentation, never arbitrary commands or caller URLs.
+#[tauri::command]
+pub fn quota_open_antigravity_docs() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let result = unsafe {
+            windows_sys::Win32::UI::Shell::ShellExecuteW(
+                std::ptr::null_mut(),
+                wide("open").as_ptr(),
+                wide("https://antigravity.google/docs/getting-started?tab=cli").as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        if result as isize <= 32 {
+            return Err("无法打开浏览器，请复制官方文档链接".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("此平台尚未实现外部浏览器打开".into())
+    }
 }
 #[tauri::command]
 pub fn quota_check(provider: String, state: tauri::State<'_, Monitor>) -> Result<Status, String> {

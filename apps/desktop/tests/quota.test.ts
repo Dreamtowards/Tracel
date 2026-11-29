@@ -73,3 +73,19 @@ test("gap interpolation is display-only, stops at real endpoints and never cross
   const increase=localQuotaDataset([reading("a",40),{...reading("a",80),at:last.at}],last.at+60000);
   assert.equal(metricSampleAt(quotaDisplayCapture(increase,quotaCapture(increase),true,true),mid,key),null);
 });
+
+test("interpolation method applies globally to every track and keeps current readings and gaps independent",()=>{
+  const one=reading("a",80),two={...reading("b",60),provider:"cursor"};
+  const snapshots=[one,two,{...reading("a",40),at:at+300000},{...reading("b",20),provider:"cursor",at:at+300000}];
+  const dataset=localQuotaDataset(snapshots,at+360000),raw=quotaCapture(dataset),quarter=(at+75000)/1000;
+  for(const [method,expected] of [["step",[80,60]],["linear",[70,50]],["smooth",[73.75,53.75]]] as const){
+    const display=quotaDisplayCapture(dataset,raw,true,false,method);
+    dataset.tracks.forEach((track,index)=>assert.equal(metricSampleAt(display,quarter,quotaKey(track.id))?.values?.[quotaKey(track.id)],expected[index]));
+  }
+  assert.equal(metricSampleAt(raw,quarter,quotaKey(dataset.tracks[0].id))?.values?.[quotaKey(dataset.tracks[0].id)],80);
+  const gapped=localQuotaDataset([one,{...reading("a",40),at:at+3600000}],at+3660000),gappedRaw=quotaCapture(gapped),key=quotaKey(gapped.tracks[0].id);
+  assert.equal(metricSampleAt(quotaDisplayCapture(gapped,gappedRaw,true,false,"smooth"),(at+1800000)/1000,key),null);
+  const held=metricSampleAt(quotaDisplayCapture(gapped,gappedRaw,true,true,"step"),(at+1800000)/1000,key);
+  assert.equal(held?.values?.[key],80);
+  assert.equal(held?.subject.id,"quota-interpolated");
+});

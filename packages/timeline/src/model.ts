@@ -34,6 +34,9 @@ export type MetricTrack = { id: string; name: string; keys: MetricKey[]; details
 export type MetricTrackGroup = { id: string; name: string; subtitle?: string; tracks: MetricTrack[] };
 export type MetricMarker = { id: string; key: MetricKey; time: number; label: string; kind: "confirmed" | "projected" };
 export type MetricSample = {
+  estimated?: boolean;
+  /** Optional display-only curve between measured endpoints. Absent means sample-and-hold. */
+  interpolation?: {kind:"linear"|"smooth";endTime:number;endValues:Partial<Record<MetricKey,number>>};
   /** Coarse display bins carry exact per-metric covered seconds and extrema. */
   coverage?: Partial<Record<MetricKey, number>>;
   extrema?: Partial<Record<MetricKey, { min: number; max: number }>>;
@@ -85,12 +88,30 @@ export function metricSampleAt(data: Capture, time: number, key: MetricKey): Met
     const sample = data.metrics[i];
     if (sample.time < time - (data.maxSampleSpan ?? data.samplePeriod)) break;
     const value = sample.values?.[key];
-    if (sampleEnd(sample,data.samplePeriod) > time && value != null && Number.isFinite(value)) return sample;
+      if (sampleEnd(sample,data.samplePeriod) > time && value != null && Number.isFinite(value)) return sample.interpolation
+        ? {...sample,values:{...sample.values,[key]:metricDisplayValue(sample,key,time)}} : sample;
   }
   return null;
 }
 export function metricAt(data: Capture, time: number, key: MetricKey): number | null {
   return metricSampleAt(data, time, key)?.values?.[key] ?? null;
+}
+/** Smoothstep is monotone and bounded by its endpoints, with no spline overshoot. */
+export function metricDisplayValue(sample: MetricSample,key:MetricKey,time:number):number|null {
+  const value=sample.values?.[key]??null,target=sample.interpolation?.endValues[key];
+  if(value===null || target===undefined || !Number.isFinite(target) || !sample.interpolation || sample.interpolation.endTime<=sample.time) return value;
+  const t=Math.max(0,Math.min(1,(time-sample.time)/(sample.interpolation.endTime-sample.time)));
+  return value+(target-value)*(sample.interpolation.kind==="smooth"?t*t*(3-2*t):t);
+}
+/** Exact average over one pixel/bin, keeping overview and main curve consistent. */
+export function metricDisplayMean(sample:MetricSample,key:MetricKey,start:number,end:number):number|null {
+  const curve=sample.interpolation,value=sample.values?.[key]??null,target=curve?.endValues[key];
+  if(!curve || value===null || target===undefined || !Number.isFinite(target) || curve.endTime<=sample.time || end<=start) return value;
+  const span=curve.endTime-sample.time;
+  const a=Math.max(0,Math.min(1,(start-sample.time)/span)),b=Math.max(0,Math.min(1,(end-sample.time)/span));
+  if(b<=a) return metricDisplayValue(sample,key,start);
+  const integral=(t:number)=>curve.kind==="smooth"?t*t*t-t*t*t*t/2:t*t/2;
+  return value+(target-value)*(integral(b)-integral(a))/(b-a);
 }
 export interface DataProvider {
   load(): Promise<Capture>;

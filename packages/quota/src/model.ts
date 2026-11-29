@@ -64,7 +64,7 @@ export function quotaCapture(dataset: QuotaDataset): Capture {
     metricGroups: [],
     metricMarkers: dataset.resets.map(reset => ({
       id: reset.id, key: quotaKey(reset.trackId), time: (reset.at - epochMs) / 1000,
-      kind: reset.kind, label: reset.kind === "confirmed" ? "已重置" : "预计重置",
+      kind: reset.kind, label: reset.kind === "confirmed" ? "已重置" : "自动重置",
     })),
   };
   capture.metricGroups = dataset.accounts.map(account => ({
