@@ -2,13 +2,16 @@
 pub mod antigravity;
 pub mod codex;
 pub mod cursor;
+pub mod opencode;
 pub mod process;
-use rusqlite::{params, Connection};
+pub mod qoder;
+use rusqlite::{params, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub const PERIOD_MS: u64 = 300_000;
-pub const PROVIDERS: [&str; 3] = ["codex", "cursor", "antigravity"];
+pub const PROVIDERS: [&str; 5] = ["codex", "cursor", "antigravity", "qoder", "opencode-go"];
+const HISTORY_PAGE_SIZE: i64 = 4096;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,8 +50,29 @@ pub struct Snapshot {
     pub error: Option<String>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPage {
+    pub snapshots: Vec<Snapshot>,
+    pub next_cursor: u64,
+}
+
 pub struct Store(Connection);
 impl Store {
+    pub fn read_only(path: &Path) -> Result<Self, String> {
+        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        db.busy_timeout(std::time::Duration::from_secs(2))
+            .map_err(|e| e.to_string())?;
+        let version: u32 = db
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if version != 1 {
+            return Err("Unsupported quota database schema".into());
+        }
+        Ok(Self(db))
+    }
+
     pub fn open(path: &Path) -> Result<Self, String> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -74,7 +98,7 @@ impl Store {
         tx.commit().map_err(|e| e.to_string())?;
         Ok(Self(db))
     }
-    pub fn append(&self, snapshot: &Snapshot) -> Result<(), String> {
+    pub fn append(&self, snapshot: &Snapshot) -> Result<u64, String> {
         self.0
             .execute(
                 "INSERT INTO quota_snapshots(at,provider,payload) VALUES (?1,?2,?3)",
@@ -85,12 +109,22 @@ impl Store {
                 ],
             )
             .map_err(|e| e.to_string())?;
-        Ok(())
+        u64::try_from(self.0.last_insert_rowid()).map_err(|_| "Invalid quota history cursor".into())
     }
-    pub fn history(&self, since: u64) -> Result<Vec<Snapshot>, String> {
+    pub fn history_cursor(&self) -> Result<u64, String> {
+        self.0
+            .query_row(
+                "SELECT coalesce(max(id), 0) FROM quota_snapshots",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map_err(|e| e.to_string())
+            .and_then(|id| u64::try_from(id).map_err(|_| "Invalid quota history cursor".into()))
+    }
+    pub fn latest(&self, since: u64) -> Result<Vec<Snapshot>, String> {
         let mut query = self
             .0
-            .prepare("SELECT payload FROM quota_snapshots WHERE at>=?1 ORDER BY at,id LIMIT 100001")
+            .prepare("SELECT payload FROM quota_snapshots WHERE id IN (SELECT max(id) FROM quota_snapshots WHERE at>=?1 GROUP BY provider)")
             .map_err(|e| e.to_string())?;
         let rows = query
             .query_map(
@@ -98,17 +132,51 @@ impl Store {
                 |r| r.get::<_, String>(0),
             )
             .map_err(|e| e.to_string())?;
-        let mut result = Vec::new();
+        rows.map(|row| {
+            serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+        })
+        .collect()
+    }
+    pub fn history_page(
+        &self,
+        since: u64,
+        after: u64,
+        through: u64,
+    ) -> Result<HistoryPage, String> {
+        if after > through {
+            return Err("Invalid quota history cursor range".into());
+        }
+        let mut query = self
+            .0
+            .prepare("SELECT id, payload FROM quota_snapshots WHERE id>?1 AND id<=?2 AND at>=?3 ORDER BY id LIMIT ?4")
+            .map_err(|e| e.to_string())?;
+        let rows = query
+            .query_map(
+                params![
+                    i64::try_from(after).map_err(|_| "Invalid quota history cursor")?,
+                    i64::try_from(through).map_err(|_| "Invalid quota history cursor")?,
+                    i64::try_from(since).map_err(|_| "Invalid timestamp")?,
+                    HISTORY_PAGE_SIZE,
+                ],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+            )
+            .map_err(|e| e.to_string())?;
+        let mut snapshots = Vec::new();
+        let mut last_id = after;
         for row in rows {
-            result.push(
-                serde_json::from_str(&row.map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?,
-            );
+            let (id, payload) = row.map_err(|e| e.to_string())?;
+            last_id = u64::try_from(id).map_err(|_| "Invalid quota history cursor")?;
+            snapshots.push(serde_json::from_str(&payload).map_err(|e| e.to_string())?);
         }
-        if result.len() > 100000 {
-            return Err("Quota history exceeds the query limit; select a shorter period".into());
-        }
-        Ok(result)
+        let next_cursor = if snapshots.len() == HISTORY_PAGE_SIZE as usize {
+            last_id
+        } else {
+            through
+        };
+        Ok(HistoryPage {
+            snapshots,
+            next_cursor,
+        })
     }
     pub fn enabled(&self) -> Result<Vec<String>, String> {
         let mut query = self
@@ -162,13 +230,13 @@ mod tests {
             error_code: None,
             error: None,
         };
-        db.append(&s).unwrap();
+        let first_id = db.append(&s).unwrap();
         s.at = 2;
         s.reading = None;
         s.error_code = Some("timeout".into());
         s.error = Some("Timed out".into());
-        db.append(&s).unwrap();
-        let rows = db.history(0).unwrap();
+        let second_id = db.append(&s).unwrap();
+        let rows = db.history_page(0, 0, second_id).unwrap().snapshots;
         assert_eq!(rows[0].reading.as_ref().unwrap().windows[0].remaining, 0.);
         assert_eq!(
             rows[0]
@@ -182,6 +250,54 @@ mod tests {
             Some(888)
         );
         assert!(rows[1].reading.is_none());
-        assert_eq!(db.history(2).unwrap().len(), 1);
+        let delta = db.history_page(2, first_id, second_id).unwrap();
+        assert_eq!(delta.snapshots.len(), 1);
+        assert_eq!(delta.next_cursor, second_id);
+        assert_eq!(db.history_page(0, 0, first_id).unwrap().snapshots.len(), 1);
+        assert_eq!(
+            db.history_page(3, 0, second_id).unwrap().next_cursor,
+            second_id
+        );
+        assert_eq!(db.history_cursor().unwrap(), second_id);
+        assert!(db.latest(0).unwrap()[0].reading.is_none());
+    }
+
+    #[test]
+    fn history_stops_at_the_observed_cursor_across_multiple_pages() {
+        let mut db = Store::open(Path::new(":memory:")).unwrap();
+        let insert = db.0.transaction().unwrap();
+        let snapshot = Snapshot {
+            provider: "qoder".into(),
+            at: 10,
+            duration_ms: 0,
+            executable: None,
+            reading: None,
+            error_code: None,
+            error: None,
+        };
+        let payload = serde_json::to_string(&snapshot).unwrap();
+        for _ in 0..=HISTORY_PAGE_SIZE {
+            insert
+                .execute(
+                    "INSERT INTO quota_snapshots(at,provider,payload) VALUES(10,'qoder',?1)",
+                    [&payload],
+                )
+                .unwrap();
+        }
+        insert.commit().unwrap();
+        let through = db.history_cursor().unwrap();
+        let first = db.history_page(10, 0, through).unwrap();
+        assert_eq!(first.snapshots.len(), HISTORY_PAGE_SIZE as usize);
+        let new_id = db.append(&snapshot).unwrap();
+        let second = db.history_page(10, first.next_cursor, through).unwrap();
+        assert_eq!(second.snapshots.len(), 1);
+        assert_eq!(second.next_cursor, through);
+        assert_eq!(
+            db.history_page(10, through, new_id)
+                .unwrap()
+                .snapshots
+                .len(),
+            1
+        );
     }
 }

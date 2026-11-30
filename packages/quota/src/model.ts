@@ -33,6 +33,8 @@ export function quotaProviderName(provider: string) {
     case "codex": return "Codex";
     case "cursor": return "Cursor";
     case "antigravity": return "Antigravity";
+    case "opencode-go": return "OpenCode Go";
+    case "qoder": return "Qoder";
     default: return provider;
   }
 }

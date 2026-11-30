@@ -1,5 +1,15 @@
 # Collectors
 
+## Qoder and OpenCode Go
+
+Qoder uses the official Qoder Agent SDK and reuses a signed-in native Qoder CLI session via `qodercliAuth()`. The query runs in an empty workspace, skips filesystem settings and session persistence, and supplies no prompt. It records remaining percentages for the reported plan, add-on, and available organization quotas. The SDK usage result currently has no documented reset timestamps for these buckets.
+
+On Windows, log in through Qoder CLI, install Node.js 18 or later, and install the TypeScript SDK with `npm install -g @qoder-ai/qoder-agent-sdk@1.0.61`. With a custom npm prefix, set `TRACEL_QODER_SDK_PATH` to the installed SDK package directory. Set `TRACEL_QODER_CLI_PATH` if the native CLI is outside PATH. Restart Tracel once configuration is in place. [Qoder SDK usage](https://docs.qoder.com/cli/sdk/cost-usage)
+
+OpenCode Go reads the dedicated `OPENCODE_GO_API_KEY` from the Tracel process environment and queries the official HTTPS usage endpoint with redirects disabled. It does not need the OpenCode CLI to be installed. The snapshot contains the reported 5-hour, weekly, and monthly windows and their reset times. The key stays outside the archive and logs. A local key fingerprint separates histories across keys. Replacing a key starts a separate history because the endpoint does not return a stable account ID. [OpenCode Go usage](https://opencode.ai/docs/console/go/#usage)
+
+Use **立即检测** to query and archive one snapshot. The **每五分钟采集** checkbox independently opts into repeat collection and schedules the first query immediately. The source card separately reports installation evidence, the latest quota-query result, and the next scheduled check. Claude Code, Gemini CLI, TRAE, WorkBuddy, and CodeBuddy currently have display and documentation links for their available usage surfaces.
+
 ## Antigravity diagnostics (0.2.29)
 
 Windows CLI discovery additionally checks the official LOCALAPPDATA/agy/bin installation directory. A fixed documentation link is available on the Antigravity card. The current collector still uses agy only: the installed desktop App's authenticated local quota interface is not yet integrated. No browser login, new OAuth grant, credential read or quota endpoint was added by this UI refinement.
@@ -25,7 +35,7 @@ Codex uses a discovered native executable and stdio JSON-RPC, with a 25-second t
 
 Only a successful service response creates account/window metadata; errors remain visible in Data sources. The UI shows the database path, latest attempt, query duration and available quota/reset inventory, and can copy the already-sanitized diagnostic snapshot. Browser Desktop preview disables native detection; the website's quota demo remains fabricated and does not populate the native archive.
 
-The AI tools catalog also reports installation evidence for Claude Code, OpenCode, Gemini CLI, Qoder, TRAE, WorkBuddy and CodeBuddy. Discovery checks known executable names and local paths without starting tools. Each catalog row links to the vendor's installation guide. Automatic quota readings are available for Codex, Cursor and Antigravity. The UI countdown uses the next scheduled check reported by the native worker. A manual check restarts the five-minute interval on completion for an enabled source.
+The AI tools catalog reports installation evidence from known executable names and local paths without starting tools. Each catalog row links to vendor documentation. The UI countdown uses the next scheduled check reported by the native worker. A manual check restarts the five-minute interval on completion for an enabled source.
 
 ## Compact archive (Desktop 0.2.24)
 

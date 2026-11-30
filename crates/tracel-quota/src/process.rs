@@ -82,33 +82,12 @@ pub fn agy_output(
             "需要原生 agy.exe；可通过 ANTIGRAVITY_CLI_PATH 指定，不能执行 shell 包装脚本".into(),
         );
     }
-    // A fresh empty directory prevents project-local hooks or instructions from being loaded.
-    let folder = std::env::temp_dir().join(format!(
-        "tracel-agy-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&folder).map_err(|_| "无法创建额度查询临时目录")?;
-    struct Folder(PathBuf);
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir(&self.0);
-        }
-    }
-    let _folder = Folder(folder.clone());
     let mut command = Command::new(path);
     command
         .args(match operation {
             AgyOperation::Version => vec!["--version"],
             AgyOperation::Usage => vec!["-p", "/usage", "--output-format", "json"],
         })
-        .current_dir(folder)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .env("AGY_CLI_DISABLE_AUTO_UPDATE", "true")
         .env("CI", "true");
     for key in [
@@ -121,8 +100,6 @@ pub fn agy_output(
     }
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
         // A failing, harmless browser handler; no login command is ever requested.
         if let Some(root) = std::env::var_os("SystemRoot") {
             command.env("BROWSER", PathBuf::from(root).join("System32/where.exe"));
@@ -132,7 +109,53 @@ pub fn agy_output(
     {
         command.env("BROWSER", "/usr/bin/false");
     }
-    let mut child = command.spawn().map_err(|_| "Antigravity CLI 启动失败")?;
+    let timeout = match operation {
+        AgyOperation::Version => 8,
+        AgyOperation::Usage => 30,
+    };
+    bounded_output(command, "Antigravity CLI", Duration::from_secs(timeout), cancelled)
+        .map_err(|error| if error == "Antigravity CLI 查询失败" {
+            "Antigravity CLI 查询失败；请在终端运行 agy -p /usage --output-format json 检查认证与版本".into()
+        } else { error })
+}
+
+/// Run a fixed collector command in an empty workspace with bounded output and cleanup.
+pub(crate) fn bounded_output(
+    mut command: Command,
+    name: &str,
+    timeout: Duration,
+    cancelled: Arc<AtomicBool>,
+) -> Result<Vec<u8>, String> {
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("查询已取消".into());
+    }
+    struct Folder(PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+    let path = std::env::temp_dir().join(format!(
+        "tracel-quota-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&path).map_err(|_| "无法创建额度查询临时目录")?;
+    let folder = Folder(path);
+    command
+        .current_dir(&folder.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command.spawn().map_err(|_| format!("{name} 启动失败"))?;
     #[cfg(windows)]
     let job = match Job::attach(&child) {
         Ok(job) => job,
@@ -149,22 +172,18 @@ pub fn agy_output(
         let result = output.take(1_048_577).read_to_end(&mut bytes);
         let _ = tx.send((result, bytes));
     });
-    let deadline = Instant::now()
-        + Duration::from_secs(match operation {
-            AgyOperation::Version => 8,
-            AgyOperation::Usage => 30,
-        });
+    let deadline = Instant::now() + timeout;
     let result = loop {
         if cancelled.load(Ordering::Relaxed) {
             break Err("查询已取消".into());
         }
         if Instant::now() >= deadline {
-            break Err("Antigravity CLI 查询超时；请在终端检查登录状态".into());
+            break Err(format!("{name} 查询超时"));
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok((result, bytes)) => {
                 if result.is_err() || bytes.len() > 1_048_576 {
-                    break Err("Antigravity CLI 输出超过限制或读取失败".into());
+                    break Err(format!("{name} 输出超过限制或读取失败"));
                 }
                 // stdout can close before a process exits; keep exit waiting bounded too.
                 loop {
@@ -180,11 +199,11 @@ pub fn agy_output(
                 }
                 break match child.try_wait() {
                     Ok(Some(status)) if status.success() => Ok(bytes),
-                    _ => Err("Antigravity CLI 查询失败；请在终端运行 agy -p /usage --output-format json 检查认证与版本".into()),
+                    _ => Err(format!("{name} 查询失败")),
                 };
             }
             Err(mpsc::RecvTimeoutError::Timeout) => (),
-            Err(_) => break Err("Antigravity CLI 输出读取失败".into()),
+            Err(_) => break Err(format!("{name} 输出读取失败")),
         }
     };
     #[cfg(windows)]

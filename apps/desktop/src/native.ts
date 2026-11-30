@@ -12,7 +12,7 @@ export const setAutostart = (enabled: boolean, replaceExisting = false) =>
 export const readQuotaDatabaseSize = () => invoke<number | null>("quota_database_size");
 export const openCategoryFolder = () => invoke<void>("open_category_folder");
 export const detectQuotaTools = () => invoke<Record<string, boolean>>("quota_detect_tools");
-export const openQuotaToolDocs = (provider: string) => invoke<void>("quota_open_tool_docs", { provider });
+export const openQuotaToolDocs = (provider: string, usage = false) => invoke<void>("quota_open_tool_docs", { provider, usage });
 
 export const inspectEnvironment = () => invoke<EnvironmentReport>("developer_environment");
 export const updatePolicy = (action: "read" | "disable" | "restore") => invoke<UpdatePolicy>("windows_update_policy", { action });

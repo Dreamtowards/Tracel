@@ -39,4 +39,5 @@
 .source-card input { accent-color: var(--primary); }
 .source-storage { overflow-wrap: anywhere; margin-top: 16px; }
 .sources-heading ~ [hidden] { display: none; }
-.source-docs { display: inline-flex; align-self: flex-start; align-items: center; gap: 5px; margin: -4px 0 12px; color: #d0b786; font-size: 12px; text-underline-offset: 3px; }
+.source-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -4px 0 12px; }
+.source-docs { display: inline-flex; align-items: center; gap: 5px; color: #d0b786; font-size: 12px; text-underline-offset: 3px; }

@@ -55,7 +55,7 @@ function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearanc
   useDesktopTheme(appearance.accent, appearance.zoom, locale);
   const ui = useRef<HTMLDivElement>(null);
   useEffect(() => { ui.current?.querySelector(".tx-main")?.scrollTo(0, 0); }, [page]);
-  const quota = useQuota(page === "quota" || page === "metrics");
+  const quota = useQuota(page === "quota" || page === "metrics", page === "quota");
   const [sourcesTab,setSourcesTab] = useState("system");
   const collection = useCollection(page === "metrics");
   const audio = useAudioMonitor(page === "audio");

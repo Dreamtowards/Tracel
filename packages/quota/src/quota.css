@@ -50,7 +50,7 @@
 .quota-provider-icon[data-provider="claude"] { display: inline-block; background: url("./provider-icons/claude-color.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="gemini"] { display: inline-block; background: url("./provider-icons/gemini-color.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="codebuddy"] { display: inline-block; background: url("./provider-icons/codebuddy-color.svg") center / contain no-repeat; }
-.quota-provider-icon[data-provider="opencode"] { display: inline-block; background: #e5e5ed; mask: url("./provider-icons/opencode.svg") center / contain no-repeat; }
+.quota-provider-icon[data-provider="opencode-go"] { display: inline-block; background: #e5e5ed; mask: url("./provider-icons/opencode.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="qoder"] { display: inline-block; background: #e5e5ed; mask: url("./provider-icons/qoder.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="trae"] { display: inline-block; background: #a0dcbd; mask: url("./provider-icons/trae.svg") center / contain no-repeat; }
 .quota-account-label > .quota-reset-count { margin-left: auto; }

@@ -11,9 +11,9 @@ export type QuotaSnapshot = {
 };
 export type QuotaStatus = {
   databasePath: string; enabled: string[]; busy: string[]; latest: QuotaSnapshot[];
-  storageError: string | null; revision: number; nextCheckAt: Record<string, number>;
+  storageError: string | null; revision: number; historyCursor: number; nextCheckAt: Record<string, number>;
 };
-const colors: Record<string, string> = {codex: "#a4b5e0", cursor: "#d0b786", antigravity: "#8ac7be"};
+const colors: Record<string, string> = {codex: "#a4b5e0", cursor: "#d0b786", antigravity: "#8ac7be", qoder: "#a3d2ac", "opencode-go": "#b6aecb"};
 const hourMs = 3_600_000;
 const windowPeriods = [
   { pattern: /(?:\b(?:5|five)[\s-]*(?:h(?:ours?)?)\b|5\s*小时)/i, label: "5 小时", cycleMs: 5 * hourMs },
@@ -59,6 +59,11 @@ function windowAppearance(provider: string, window: NonNullable<QuotaSnapshot["r
   }
   // Cursor's legacy individual usage buckets renew with its monthly allowance.
   if (provider === "cursor") return { name: window.name, periodLabel: "每月", cycleMs: monthlyCycleMs(window.resetsAt) };
+  if (provider === "opencode-go") {
+    const period = windowPeriods.find(period => period.label === window.name);
+    return { name: window.name, periodLabel: period?.label,
+      cycleMs: period?.label === "每月" ? monthlyCycleMs(window.resetsAt) : period?.cycleMs };
+  }
   return { name: window.name };
 }
 
@@ -114,8 +119,8 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
   for (const group of byProvider.values()) {
     if (group.length > 1) group.forEach((account, index) => { account.name += ` ${index + 1}`; });
   }
-  const start = Math.max(0, Math.floor(((snapshots[0]?.at ?? now) - 3600000) / 86400000) * 86400000);
-  return {mode:"connected",label:"本地 CLI 额度记录 · quota.sqlite3",startMs:0,historyStartMs:start,endMs:Math.max(start+1000,now),samplePeriodSeconds:300,
+  const start = Math.max(0, Math.floor(((samples[0]?.at ?? now) - 3600000) / 86400000) * 86400000);
+  return {mode:"connected",label:"本地额度记录 · quota.sqlite3",startMs:0,historyStartMs:start,endMs:Math.max(start+1000,now),samplePeriodSeconds:300,
     latestSuccessMs,accounts:[...accounts.values()],tracks:[...tracks.values()],samples,resets:[...resets.values()]};
 }
 

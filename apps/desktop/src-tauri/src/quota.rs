@@ -9,7 +9,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use tracel_quota::{Snapshot, Store, PERIOD_MS, PROVIDERS};
+use tracel_quota::{HistoryPage, Snapshot, Store, PERIOD_MS, PROVIDERS};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +20,7 @@ pub struct Status {
     latest: Vec<Snapshot>,
     storage_error: Option<String>,
     revision: u64,
+    history_cursor: u64,
     next_check_at: HashMap<String, u64>,
 }
 enum Action {
@@ -50,6 +51,7 @@ impl Monitor {
             latest: vec![],
             storage_error: None,
             revision: 0,
+            history_cursor: 0,
             next_check_at: HashMap::new(),
         };
         if let Ok(db) = &store {
@@ -62,12 +64,13 @@ impl Monitor {
                 }
                 Err(e) => status.storage_error = Some(e),
             }
-            match db.history(super::telemetry::now_ms().saturating_sub(30 * 86400000)) {
-                Ok(rows) => {
-                    for row in rows {
-                        status.latest.retain(|s| s.provider != row.provider);
-                        status.latest.push(row);
-                    }
+            match db.history_cursor().and_then(|cursor| {
+                let since = super::telemetry::now_ms().saturating_sub(30 * 86400000);
+                Ok((cursor, db.latest(since)?))
+            }) {
+                Ok((cursor, latest)) => {
+                    status.history_cursor = cursor;
+                    status.latest = latest;
                 }
                 Err(e) => status.storage_error = Some(e),
             }
@@ -136,7 +139,13 @@ impl Monitor {
                                 .map_err(Clone::clone)
                                 .and_then(|db| db.append(&snapshot));
                             let mut s = current.lock().unwrap();
-                            s.storage_error = stored.err();
+                            match stored {
+                                Ok(id) => {
+                                    s.history_cursor = id;
+                                    s.storage_error = None;
+                                }
+                                Err(error) => s.storage_error = Some(error),
+                            }
                             s.busy.retain(|p| p != &provider);
                             s.latest.retain(|v| v.provider != provider);
                             s.latest.push(snapshot);
@@ -178,9 +187,10 @@ impl Monitor {
             }
             s.busy.push(provider.clone());
         }
-        self.actions
-            .send(Action::Check(provider))
-            .map_err(|_| "额度采集器已停止")?;
+        if self.actions.send(Action::Check(provider.clone())).is_err() {
+            self.shared.lock().unwrap().busy.retain(|p| p != &provider);
+            return Err("额度采集器已停止".into());
+        }
         Ok(self.status())
     }
     pub fn path(&self) -> PathBuf {
@@ -202,33 +212,27 @@ impl Drop for Monitor {
 
 fn probe(provider: &str, cancelled: Arc<AtomicBool>) -> Snapshot {
     let start = Instant::now();
-    let executable = tracel_quota::process::executable(match provider {
-        "antigravity" => "agy",
-        _ => provider,
-    });
-    let result = if provider == "antigravity" && executable.is_none() {
+    let executable = match provider {
+        "opencode-go" => None,
+        "qoder" => tracel_quota::qoder::executable(),
+        "antigravity" => tracel_quota::process::executable("agy"),
+        _ => tracel_quota::process::executable(provider),
+    };
+    let result = match (provider, executable.as_deref()) {
+        ("opencode-go", _) => tracel_quota::opencode::read(),
+        ("qoder", Some(path)) => tracel_quota::qoder::read(path, cancelled),
+        ("qoder", None) => Err(("cli_not_found", "未找到原生 Qoder CLI，请安装并登录，或用 TRACEL_QODER_CLI_PATH 指定 CLI 的绝对路径".into())),
+        ("codex", Some(path)) => tracel_quota::codex::read(path, cancelled).map_err(|e| ("query_failed", e)),
+        ("cursor", Some(_)) => tracel_quota::cursor::read().map_err(|e| ("query_failed", e)),
+        ("antigravity", Some(path)) => tracel_quota::antigravity::read(path, cancelled).map_err(|e| ("query_failed", e)),
+        ("antigravity", None) =>
         Err((
             "cli_not_found",
             "未找到 agy CLI。当前版本通过 CLI 获取额度，桌面 App 的本机接口尚未适配。请参考官方文档安装并登录 agy 1.1.11+，或用 ANTIGRAVITY_CLI_PATH 指定 agy.exe，重启 Tracel 后重试"
                 .to_string(),
-        ))
-    } else {
-        match &executable {
-            None => Err(("not_found", "未找到可用的本地 CLI".to_string())),
-            Some(path) if provider == "codex" => {
-                tracel_quota::codex::read(path, cancelled).map_err(|e| ("query_failed", e))
-            }
-            Some(_) if provider == "cursor" => {
-                tracel_quota::cursor::read().map_err(|e| ("query_failed", e))
-            }
-            Some(path) if provider == "antigravity" => {
-                tracel_quota::antigravity::read(path, cancelled).map_err(|e| ("query_failed", e))
-            }
-            Some(_) => Err((
-                "unsupported",
-                "已检测到工具；此版本尚未实现可靠的只读额度适配器".to_string(),
-            )),
-        }
+        )),
+        ("codex" | "cursor", None) => Err(("not_found", "未找到可用的本地 CLI".into())),
+        _ => Err(("unsupported", "额度采集暂未接入".into())),
     };
     let (reading, error_code, error) = match result {
         Ok(reading) => (Some(reading), None, None),
@@ -255,6 +259,10 @@ pub fn quota_status(state: tauri::State<'_, Monitor>) -> Status {
 struct SourceTool {
     id: String,
     docs_url: String,
+    usage_url: Option<String>,
+    #[cfg(test)]
+    #[serde(default)]
+    collects_quota: bool,
     executables: Vec<String>,
     paths: Vec<String>,
 }
@@ -275,14 +283,16 @@ pub async fn quota_detect_tools() -> Result<HashMap<String, bool>, String> {
         source_tools()
             .into_iter()
             .map(|tool| {
-                let installed = tool.executables.iter().any(|name| {
-                    tracel_quota::process::executable(name).is_some()
-                        || cli_folders
-                            .iter()
-                            .any(|folder| folder.join(format!("{name}.exe")).is_file())
-                }) || local
-                    .iter()
-                    .any(|directory| tool.paths.iter().any(|path| directory.join(path).is_file()));
+                let installed = (tool.id == "qoder" && tracel_quota::qoder::executable().is_some())
+                    || tool.executables.iter().any(|name| {
+                        tracel_quota::process::executable(name).is_some()
+                            || cli_folders
+                                .iter()
+                                .any(|folder| folder.join(format!("{name}.exe")).is_file())
+                    })
+                    || local.iter().any(|directory| {
+                        tool.paths.iter().any(|path| directory.join(path).is_file())
+                    });
                 (tool.id, installed)
             })
             .collect()
@@ -293,11 +303,16 @@ pub async fn quota_detect_tools() -> Result<HashMap<String, bool>, String> {
 
 /// Resolve a built-in tool ID to its official documentation.
 #[tauri::command]
-pub fn quota_open_tool_docs(provider: String) -> Result<(), String> {
+pub fn quota_open_tool_docs(provider: String, usage: Option<bool>) -> Result<(), String> {
     let tool = source_tools()
         .into_iter()
         .find(|tool| tool.id == provider)
         .ok_or("未知的额度工具")?;
+    let url = if usage == Some(true) {
+        tool.usage_url.ok_or("暂未配置官方用量入口")?
+    } else {
+        tool.docs_url
+    };
     #[cfg(windows)]
     {
         let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
@@ -305,7 +320,7 @@ pub fn quota_open_tool_docs(provider: String) -> Result<(), String> {
             windows_sys::Win32::UI::Shell::ShellExecuteW(
                 std::ptr::null_mut(),
                 wide("open").as_ptr(),
-                wide(&tool.docs_url).as_ptr(),
+                wide(&url).as_ptr(),
                 std::ptr::null(),
                 std::ptr::null(),
                 1,
@@ -318,7 +333,7 @@ pub fn quota_open_tool_docs(provider: String) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
-        let _ = tool;
+        let _ = url;
         Err("此平台尚未实现外部浏览器打开".into())
     }
 }
@@ -351,17 +366,35 @@ pub async fn quota_enable(
 #[tauri::command]
 pub async fn quota_history(
     since: u64,
+    after: u64,
+    through: u64,
     state: tauri::State<'_, Monitor>,
-) -> Result<Vec<Snapshot>, String> {
+) -> Result<HistoryPage, String> {
     let path = state.path();
-    tauri::async_runtime::spawn_blocking(move || Store::open(&path)?.history(since))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::read_only(&path)?.history_page(since, after, through)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_and_native_collectors_agree() {
+        let catalog = source_tools();
+        let supported: Vec<_> = catalog
+            .iter()
+            .filter(|tool| tool.collects_quota)
+            .map(|tool| tool.id.as_str())
+            .collect();
+        assert_eq!(supported.len(), PROVIDERS.len());
+        assert!(PROVIDERS
+            .iter()
+            .all(|provider| supported.contains(provider)));
+    }
+
     #[test]
     fn idle_monitor_never_queries_and_manual_diagnostics_preserve_activity_archive() {
         let folder = std::env::temp_dir().join(format!(
@@ -395,6 +428,8 @@ mod tests {
         assert!(monitor.status().busy.is_empty());
         assert_eq!(monitor.status().latest.len(), 1);
         assert!(monitor.status().latest[0].reading.is_none());
+        assert!(monitor.status().enabled.is_empty());
+        assert_eq!(monitor.status().history_cursor, 1);
         let (tx, rx) = mpsc::channel();
         monitor
             .actions
@@ -417,8 +452,14 @@ mod tests {
         rx.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
         assert!(!monitor.status().next_check_at.contains_key("antigravity"));
         monitor.stop();
-        let db = Store::open(&folder.join("quota.sqlite3")).unwrap();
-        assert_eq!(db.history(0).unwrap().len(), 2); // enabling schedules an immediate attempt
+        let db = Store::read_only(&folder.join("quota.sqlite3")).unwrap();
+        assert_eq!(
+            db.history_page(0, 0, db.history_cursor().unwrap())
+                .unwrap()
+                .snapshots
+                .len(),
+            2
+        );
         assert!(db.enabled().unwrap().is_empty());
         assert_eq!(
             std::fs::read(&activity).unwrap(),

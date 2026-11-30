@@ -7,8 +7,7 @@ import type {useQuota} from "./useQuota";
 import tools from "./quotaSources.json";
 import "./quota.css";
 
-const quotaCollectors = new Set(["codex", "cursor", "antigravity"]);
-const errorLabels:Record<string,string>={cli_not_found:"未找到 CLI",not_found:"未找到工具",unsupported:"暂未适配",adapter_required:"暂未适配"};
+const errorLabels:Record<string,string>={cli_not_found:"未找到 CLI",not_found:"未找到工具",configuration_required:"待配置",unsupported:"暂未适配",adapter_required:"暂未适配"};
 const date=(at:number)=>new Date(at).toLocaleString(undefined,{hour12:false});
 
 function DetectionCountdown({ at, busy }: {at?: number; busy: boolean}) {
@@ -23,7 +22,7 @@ function DetectionCountdown({ at, busy }: {at?: number; busy: boolean}) {
   const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return <span className="source-countdown" title={at ? date(at) : undefined}>
     <Clock3 size={13} aria-hidden="true" />
-    {busy ? "自动采集已开启" : seconds > 0 ? `下次检测 ${elapsed}` : "等待检测"}
+    {busy ? "检测中" : seconds > 0 ? `下次检测 ${elapsed}` : "等待检测"}
   </span>;
 }
 
@@ -54,7 +53,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
       {(quota.error||quota.status?.storageError)&&<p role="alert" className="settings-error">{quota.error||quota.status?.storageError}</p>}
       <div className="sources-grid">{tools.map(tool=>{
         const {id, name} = tool;
-        const supported = quotaCollectors.has(id);
+        const supported = tool.collectsQuota === true;
         const latest=quota.status?.latest.find(s=>s.provider===tool.id);
         const busy=quota.status?.busy.includes(tool.id)??false;
         const enabled=quota.status?.enabled.includes(tool.id)??false;
@@ -62,15 +61,19 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
         const found = installed?.[id];
         const installStatus = found === true ? (id === "antigravity" ? "已找到 CLI" : "已找到工具")
           : found === false ? (id === "antigravity" ? "未找到 CLI" : "未找到安装") : "未检测";
-        const stateLabel=busy?"检测中":latest?.reading?"可获取":latest?.error?(errorLabels[latest.errorCode??""]??"查询失败"):installStatus;
-        const showDocs = !supported || id === "antigravity" || found === false || latest?.errorCode === "not_found";
+        const stateLabel=busy?"检测中":latest?.reading?"可获取":latest?.error?(errorLabels[latest.errorCode??""]??"查询失败"):supported?"未验证":"仅检测安装";
+        const showDocs = !supported || ["antigravity", "qoder", "opencode-go"].includes(id) || found === false || latest?.errorCode === "not_found";
+        const links = [
+          ...(showDocs ? [{ url: tool.docsUrl, label: id === "opencode-go" ? "接入说明" : "安装与配置", usage: false }] : []),
+          ...(tool.usageUrl ? [{ url: tool.usageUrl, label: "官方用量说明", usage: true }] : []),
+        ];
         return <article className="source-card" key={tool.id} aria-label={`${name} 数据源`}>
           <div className="source-heading"><div>{id === "workbuddy" ? <BriefcaseBusiness size={17} aria-hidden="true" /> :
             <span className="quota-provider-icon" data-provider={id} aria-hidden="true"/>}<h2>{name}</h2></div><span role="status" className={`source-state ${busy?"busy":latest?.reading?"connected":latest?.error?"failed":""}`}><Icon size={13} aria-hidden="true"/>{stateLabel}</span></div>
-          <p className="source-description">{tool.description}</p>
-          {showDocs && <a className="source-docs" href={tool.docsUrl} target="_blank" rel="noopener noreferrer" onClick={event=>{
-            if(nativeClient){event.preventDefault();void openQuotaToolDocs(id).catch(()=>setCopyState(`无法打开浏览器，请复制链接 ${tool.docsUrl}`));}
-          }}>官方安装说明<ExternalLink size={12}/></a>}
+          <p className="source-description">{tool.description}{id !== "opencode-go" && <> · {installStatus}</>}</p>
+          {links.length > 0 && <div className="source-links">{links.map(({url, label, usage}) => <a key={url} className="source-docs" href={url} target="_blank" rel="noopener noreferrer" onClick={event=>{
+            if(nativeClient){event.preventDefault();void openQuotaToolDocs(id, usage).catch(()=>setCopyState(`无法打开浏览器，请复制链接 ${url}`));}
+          }}>{label}<ExternalLink size={12}/></a>)}</div>}
           {!supported && <p className="source-unavailable">额度采集暂未接入</p>}
           <dl>
             {latest?.reading&&<>{latest.reading.plan && <div><dt>套餐</dt><dd>{quotaPlanName(latest.reading.plan)}</dd></div>}{latest.reading.windows.map(w=><div key={w.id}><dt>{localQuotaWindowName(id, w)}</dt><dd>{w.remaining.toFixed(1)}%{w.resetsAt?` · ${date(w.resetsAt)} 重置`:""}</dd></div>)}{latest.reading.resetCredits!==null&&<div><dt>重置卡</dt><dd>{latest.reading.resetCredits.length} 张</dd></div>}</>}
@@ -85,7 +88,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
             <div className="source-schedule"><label><input type="checkbox" checked={enabled} disabled={!nativeClient||busy} onChange={e=>void quota.enable(id,e.target.checked)}/>每五分钟采集</label>
               {enabled && <DetectionCountdown at={quota.status?.nextCheckAt?.[id]} busy={busy}/>}
             </div>
-            <div><button className="tx-icon-button" aria-label={`复制 ${name} 诊断`} disabled={!latest} onClick={()=>{ if(latest) void copy(latest); }}><Copy size={14}/></button><button className="tx-button" disabled={!nativeClient||busy} onClick={()=>void (enabled?quota.check(id):quota.enable(id,true))}><RefreshCw size={13}/>{busy?"检测中…":enabled?"立即检测":"启用并采集"}</button></div>
+            <div><button className="tx-icon-button" aria-label={`复制 ${name} 诊断`} disabled={!latest} onClick={()=>{ if(latest) void copy(latest); }}><Copy size={14}/></button><button className="tx-button" disabled={!nativeClient||busy} onClick={()=>void quota.check(id)}><RefreshCw size={13}/>{busy?"检测中…":"立即检测"}</button></div>
           </footer>}
         </article>;
       })}</div>

@@ -172,3 +172,13 @@ Desktop defaults to simplified GPU names (remove GeForce and a trailing Graphics
 ## Radar MVP (2026-10-22)
 
 `apps/radar-worker` owns real website collection, authenticated site queries and public summaries. Supabase Auth and Postgres are separate from all Desktop/native storage. `packages/radar-contracts` owns the versioned collection protocol; `packages/radar-tracker` builds a framework-free script into the static website. `/radar` owns onboarding and the real dashboard, `/radar/demo` retains the simulation, and `/radar/embed` exposes opt-in aggregate statistics. Existing visualizations use an explicit API adapter with bounded sample labels; API failures never invoke the simulator. Setup, current limits and release verification are in [radar-development.md](radar-development.md). No D1, Queues, Durable Objects or ClickHouse dependency is introduced.
+
+## Quota collection roadmap
+
+With more providers, move discovery, local prerequisites, credential-source type, and collection capability into a native provider registry that also feeds the Data Sources UI. Each adapter should return stable account and window identities, declared cadence, optional reset times, and normalized failure codes. This would allow account credits, spend, and request allowances to have separate measurement rules while the timeline keeps a common normalized scale.
+
+Split periodic work and manual requests into per-provider jobs with a bounded concurrency limit, a shared cancellation path, jitter, and retry backoff. Preserve the last successful balance and show its time separately when the latest check fails. Keep the native scheduling and archive fixtures independent of installed accounts.
+
+The store already pages by row ID. If larger archives make projection or rendering the next bottleneck, move normalization and range selection off the UI thread and build views incrementally by provider and time window. Validate projections against full scans, including account switches, gaps, and samples recorded while the view is refreshing. Keep provider totals and rounding rules with the measurement so historical amounts remain accurate when a plan changes.
+
+Claude Code's status line is a candidate for session-driven quota observations. Gemini CLI's quota view needs a stable structured query before background integration. Keep the TRAE, WorkBuddy, and CodeBuddy usage links available pending a supported balance endpoint.
