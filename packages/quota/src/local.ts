@@ -19,6 +19,7 @@ export type QuotaStatus = {
   databasePath: string; enabled: string[]; busy: string[]; queued: string[]; latest: QuotaSnapshot[];
   previousReadings: Record<string, { at: number; reading: NonNullable<QuotaSnapshot["reading"]> }>;
   storageError: string | null; revision: number; historyCursor: number; nextCheckAt: Record<string, number>;
+  firstObservationAt: number | null;
 };
 const colors: Record<string, string> = {codex: "#a4b5e0", cursor: "#d0b786", antigravity: "#8ac7be", qoder: "#a3d2ac", "opencode-go": "#b6aecb"};
 const hourMs = 3_600_000;

@@ -3,8 +3,19 @@ import {invoke} from "@tauri-apps/api/core";
 import {nativeClient} from "./native";
 import {localQuotaDataset,type QuotaSnapshot,type QuotaStatus} from "@tracel/quota/local";
 
-const historyWindowMs = 30 * 86_400_000;
+export const historyWindowMs = 30 * 86_400_000;
 type HistoryPage = { snapshots: QuotaSnapshot[]; nextCursor: number };
+
+export async function readQuotaHistory(since: number, through: number, after: number, until?: number, active = () => true) {
+  const rows: QuotaSnapshot[] = [];
+  while (after < through && active()) {
+    const page = await invoke<HistoryPage>("quota_history", { since, after, through, until });
+    if (page.nextCursor <= after || page.nextCursor > through) throw new Error("额度历史游标无效");
+    for (const snapshot of page.snapshots) rows.push(snapshot);
+    after = page.nextCursor;
+  }
+  return rows;
+}
 
 export function useQuota(active: boolean, loadHistory: boolean) {
   const [status,setStatus]=useState<QuotaStatus|null>(null);
@@ -28,16 +39,9 @@ export function useQuota(active: boolean, loadHistory: boolean) {
         if (version === requestVersion.current) updateStatus(next);
         const since = Date.now() - historyWindowMs;
         if (loadHistory && next.historyCursor > cursor.current) {
-          const snapshots: QuotaSnapshot[] = [];
-          let after = cursor.current;
-          while (after < next.historyCursor) {
-            const page = await invoke<HistoryPage>("quota_history", { since, after, through: next.historyCursor });
-            if (!mounted) return;
-            if (page.nextCursor <= after || page.nextCursor > next.historyCursor) throw new Error("额度历史游标无效");
-            for (const snapshot of page.snapshots) snapshots.push(snapshot);
-            after = page.nextCursor;
-          }
-          cursor.current = after;
+          const snapshots = await readQuotaHistory(since, next.historyCursor, cursor.current, undefined, () => mounted);
+          if (!mounted) return;
+          cursor.current = next.historyCursor;
           setSnapshots(previous => [...previous, ...snapshots].filter(row => row.at >= since));
           setNow(Date.now());
         }
@@ -67,10 +71,6 @@ export function useQuota(active: boolean, loadHistory: boolean) {
       }
     }
   };
-  const projected = useMemo(() => localQuotaDataset(snapshots, Date.now()), [snapshots]);
-  const dataset = useMemo(() => ({
-    ...projected,
-    endMs: Math.max((projected.historyStartMs ?? 0) + 1000, now),
-  }), [projected, now]);
-  return {status,error,dataset,check:(provider:string)=>run("quota_check",{provider}),enable:(provider:string,enabled:boolean)=>run("quota_enable",{provider,enabled})};
+  const dataset = useMemo(() => localQuotaDataset(snapshots, Date.now()), [snapshots]);
+  return {status,error,dataset,snapshots,liveAt:now,check:(provider:string)=>run("quota_check",{provider}),enable:(provider:string,enabled:boolean)=>run("quota_enable",{provider,enabled})};
 }

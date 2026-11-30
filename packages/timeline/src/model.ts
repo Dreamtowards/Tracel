@@ -32,7 +32,7 @@ export type MetricKey =
   "cpu" | "ram" | "gpu" | "download" | "upload" | "read" | "write" | "audio" | "audioInput" | "cpuFrequency" | "battery" | "pluggedIn" | "charging" | `gpu:${string}` | `metric:${string}`;
 export type MetricTrack = { id: string; name: string; keys: MetricKey[]; details?: MetricKey[]; subtitle?: string; after?: string };
 export type MetricTrackGroup = { id: string; name: string; subtitle?: string; tracks: MetricTrack[] };
-export type MetricMarker = { id: string; key: MetricKey; time: number; label: string; kind: "confirmed" | "projected"; icon?: "rotate" | "card" };
+export type MetricMarker = { id: string; key: MetricKey; time: number; label: string; kind: "confirmed" | "projected" | "estimated"; icon?: "rotate" | "card" };
 export type MetricSample = {
   estimated?: boolean;
   /** Optional display-only curve between measured endpoints. Absent means sample-and-hold. */
@@ -68,6 +68,8 @@ export type Capture = {
   /** Optional business tracks replace the default Activity/system layout. */
   metricGroups?: MetricTrackGroup[];
   metricMarkers?: MetricMarker[];
+  /** Optional end of measured metrics inside a view that can extend into the future. */
+  metricEnd?: number;
   epoch: string;
   bounds: Range;
   apps: Application[];
@@ -82,6 +84,7 @@ export type Capture = {
 export const sampleEnd = (sample: MetricSample, period: number) => sample.end ?? sample.time + period;
 /** Samples are sorted by time, but need not be dense or start at the epoch. */
 export function metricSampleAt(data: Capture, time: number, key: MetricKey): MetricSample | null {
+  if (data.metricEnd !== undefined && time >= data.metricEnd) return null;
   let low = 0, high = data.metrics.length;
   while (low < high) { const mid = (low + high) >>> 1; if (data.metrics[mid].time <= time) low = mid + 1; else high = mid; }
   for (let i = low - 1; i >= 0; i--) {

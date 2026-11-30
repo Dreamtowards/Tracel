@@ -3,12 +3,61 @@ import assert from "node:assert/strict";
 import {localQuotaDataset,localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
 import {quotaBalanceLabel,quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackName,quotaTrackTitle} from "@tracel/quota/model";
 import {metricSampleAt} from "@tracel/timeline/model";
-import {quotaDisplayCapture,quotaOverviewMarkers} from "../../../packages/quota/src/display";
+import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers} from "../../../packages/quota/src/display";
+import {metricSamples} from "../../../packages/timeline/src/metricIndex";
+import {quotaCsv, quotaDiagnostic} from "../src/quotaExport";
 import {quotaStatistics} from "@tracel/quota/statistics";
 import {quotaAccountNotice} from "@tracel/quota/time";
 
 const at=Date.UTC(2026,10,29,10);
 const reading=(accountId:string,remaining:number):QuotaSnapshot=>({provider:"codex",at,durationMs:1,executable:"codex.exe",error:null,errorCode:null,reading:{accountId,accountName:accountId,plan:"pro",windows:[{id:"weekly",name:"每周",remaining,resetsAt:at+86400000}],resetCredits:[{expiresAt:at+172800000}]}});
+
+test("estimated five-hour slots extend the known reset without appearing in the overview or export", () => {
+  const row = reading("account", 60);
+  row.reading!.windows = [
+    {id:"codex:300", name:"Codex · 5 小时", cadence:"fiveHours", remaining:60, resetsAt:at+3_600_000},
+    {id:"codex:10080", name:"Codex · 每周", cadence:"weekly", remaining:80, resetsAt:at+86_400_000},
+  ];
+  const data = localQuotaDataset([row], at + 1000);
+  const raw = quotaCapture(data), plot = quotaDisplayMetrics(data, raw, false, "linear");
+  const display = quotaDisplayFrame(data, raw, true, plot, true);
+  const markers = display.metricMarkers!.filter(marker => marker.kind === "estimated");
+  const anchor = (at + 3_600_000) / 1000;
+  assert.deepEqual(markers.map(marker => (marker.time - anchor) / 3600), [5, 10, 15, 20, 25, 30]);
+  assert.match(markers[0].label, /16%/);
+  assert.match(markers[4].label, /已跨过本周重置/);
+  assert.ok(display.bounds.end > markers.at(-1)!.time);
+  assert.ok(!quotaOverviewMarkers(data, display, quotaKey(data.tracks[0].id)).some(marker => marker.label.includes("推估")));
+  assert.ok(!quotaCsv([row], at, at+1)?.includes("推估"));
+  assert.equal(quotaDisplayFrame(data,raw,true,plot,false).metricMarkers!.filter(marker=>marker.kind==="estimated").length, 0);
+});
+
+test("clock-only frames reuse the curve and index while clipping metrics at each live boundary", () => {
+  const data = localQuotaDataset([reading("a", 60)], at + 1000);
+  const raw = quotaCapture(data), plot = quotaDisplayMetrics(data, raw, false, "linear");
+  const first = quotaDisplayFrame(data, raw, true, plot, true);
+  const second = quotaDisplayFrame(data, {...raw, bounds:{...raw.bounds, end:raw.bounds.end + 30}}, true, plot, true);
+  const key = quotaKey(data.tracks[0].id);
+  assert.equal(first.metrics, second.metrics);
+  for (const frame of [first, second]) {
+    assert.equal(metricSampleAt(frame, frame.metricEnd!, key), null);
+    assert.equal([...metricSamples(frame, key, frame.bounds)].at(-1)!.end, frame.metricEnd);
+  }
+});
+
+test("quota export preserves zero and failed checks, and diagnostics hide user paths", () => {
+  const row = {...reading("person@example.invalid", 0), executable:"C:\\Users\\SampleUser\\AppData\\codex.exe"};
+  row.reading!.windows[0].name = "=2+2";
+  const failed = {...row, at:at+1, reading:null, errorCode:"timeout"};
+  const csv = quotaCsv([failed,row,{...row, at:at+2}], at, at+2)!;
+  assert.match(csv, /codex,1,'=2\+2,0,/);
+  assert.match(csv, /timeout/);
+  assert.equal(csv.trim().split("\r\n").length, 3);
+  assert.doesNotMatch(csv, /example\.invalid|SampleUser/);
+  assert.equal(quotaDiagnostic(row).executable, "%USERPROFILE%\\AppData\\codex.exe");
+  assert.equal(quotaDiagnostic({...row, executable:"D:\\home\\SampleUser\\codex.exe"}).executable, "codex.exe");
+  assert.doesNotMatch(JSON.stringify(quotaDiagnostic(row)), /example\.invalid|SampleUser/);
+});
 test("quota history preserves observed zero, failures and independent accounts",()=>{
   const first=reading("a",0);
   const failed={...first,at:at+60000,reading:null,error:"Timeout",errorCode:"timeout"};

@@ -1,6 +1,7 @@
 .local-quota-page { height: 100%; min-height: 0; display: flex; flex-direction: column; }
 .local-quota-page > .quota-root { flex: 1; min-height: 0; }
 .local-quota-page > [role="alert"] { flex-shrink: 0; margin: 0; padding: 8px 16px; }
+.quota-export-notice { flex-shrink: 0; margin: 0; padding: 6px 16px; color: #b6b6c2; font-size: 12px; }
 .data-sources { min-height: 100%; }
 .sources-heading { padding: 24px 28px 0; border-bottom: 1px solid #2b2b30; }
 .sources-heading h1 { font-size: 20px; font-weight: 600; margin: 0 0 20px; }

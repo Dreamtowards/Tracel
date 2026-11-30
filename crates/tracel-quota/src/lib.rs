@@ -142,6 +142,16 @@ impl Store {
             .map_err(|e| e.to_string())
             .and_then(|id| u64::try_from(id).map_err(|_| "Invalid quota history cursor".into()))
     }
+    pub fn first_observation(&self) -> Result<Option<u64>, String> {
+        let at = self
+            .0
+            .query_row("SELECT min(at) FROM quota_snapshots", [], |row| {
+                row.get::<_, Option<i64>>(0)
+            })
+            .map_err(|error| error.to_string())?;
+        at.map(|value| u64::try_from(value).map_err(|_| "Invalid quota timestamp".into()))
+            .transpose()
+    }
     pub fn latest(
         &self,
         provider: &str,
@@ -162,15 +172,21 @@ impl Store {
     pub fn history_page(
         &self,
         since: u64,
+        until: Option<u64>,
         after: u64,
         through: u64,
     ) -> Result<HistoryPage, String> {
         if after > through {
             return Err("Invalid quota history cursor range".into());
         }
+        let until = until
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| "Invalid timestamp")?
+            .unwrap_or(i64::MAX);
         let mut query = self
             .0
-            .prepare("SELECT id, payload FROM quota_snapshots WHERE id>?1 AND id<=?2 AND at>=?3 ORDER BY id LIMIT ?4")
+            .prepare("SELECT id, payload FROM quota_snapshots WHERE id>?1 AND id<=?2 AND at>=?3 AND at<?5 ORDER BY id LIMIT ?4")
             .map_err(|e| e.to_string())?;
         let rows = query
             .query_map(
@@ -179,6 +195,7 @@ impl Store {
                     i64::try_from(through).map_err(|_| "Invalid quota history cursor")?,
                     i64::try_from(since).map_err(|_| "Invalid timestamp")?,
                     HISTORY_PAGE_SIZE,
+                    until,
                 ],
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
             )
@@ -260,7 +277,7 @@ mod tests {
         s.error_code = Some("timeout".into());
         s.error = Some("Timed out".into());
         let second_id = db.append(&s).unwrap();
-        let rows = db.history_page(0, 0, second_id).unwrap().snapshots;
+        let rows = db.history_page(0, None, 0, second_id).unwrap().snapshots;
         assert_eq!(rows[0].reading.as_ref().unwrap().windows[0].remaining, 0.);
         assert_eq!(
             rows[0]
@@ -274,12 +291,22 @@ mod tests {
             Some(888)
         );
         assert!(rows[1].reading.is_none());
-        let delta = db.history_page(2, first_id, second_id).unwrap();
+        let delta = db.history_page(2, None, first_id, second_id).unwrap();
         assert_eq!(delta.snapshots.len(), 1);
         assert_eq!(delta.next_cursor, second_id);
-        assert_eq!(db.history_page(0, 0, first_id).unwrap().snapshots.len(), 1);
+        assert_eq!(db.first_observation().unwrap(), Some(1));
+        let day = db.history_page(1, Some(2), 0, second_id).unwrap().snapshots;
+        assert_eq!(day.len(), 1);
+        assert_eq!(day[0].at, 1);
         assert_eq!(
-            db.history_page(3, 0, second_id).unwrap().next_cursor,
+            db.history_page(0, None, 0, first_id)
+                .unwrap()
+                .snapshots
+                .len(),
+            1
+        );
+        assert_eq!(
+            db.history_page(3, None, 0, second_id).unwrap().next_cursor,
             second_id
         );
         assert_eq!(db.history_cursor().unwrap(), second_id);
@@ -319,14 +346,16 @@ mod tests {
         }
         insert.commit().unwrap();
         let through = db.history_cursor().unwrap();
-        let first = db.history_page(10, 0, through).unwrap();
+        let first = db.history_page(10, None, 0, through).unwrap();
         assert_eq!(first.snapshots.len(), HISTORY_PAGE_SIZE as usize);
         let new_id = db.append(&snapshot).unwrap();
-        let second = db.history_page(10, first.next_cursor, through).unwrap();
+        let second = db
+            .history_page(10, None, first.next_cursor, through)
+            .unwrap();
         assert_eq!(second.snapshots.len(), 1);
         assert_eq!(second.next_cursor, through);
         assert_eq!(
-            db.history_page(10, through, new_id)
+            db.history_page(10, None, through, new_id)
                 .unwrap()
                 .snapshots
                 .len(),

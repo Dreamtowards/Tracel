@@ -33,6 +33,7 @@ pub struct Status {
     storage_error: Option<String>,
     revision: u64,
     history_cursor: u64,
+    first_observation_at: Option<u64>,
     next_check_at: HashMap<String, u64>,
 }
 
@@ -86,6 +87,7 @@ impl Monitor {
             storage_error: None,
             revision: 0,
             history_cursor: 0,
+            first_observation_at: None,
             next_check_at: HashMap::new(),
         };
         if let Ok(db) = &store {
@@ -101,6 +103,10 @@ impl Monitor {
             match db.history_cursor() {
                 Ok(cursor) => status.history_cursor = cursor,
                 Err(e) => status.storage_error = Some(e),
+            }
+            match db.first_observation() {
+                Ok(at) => status.first_observation_at = at,
+                Err(error) => status.storage_error = Some(error),
             }
             for provider in PROVIDERS {
                 let latest = match db.latest(provider, false) {
@@ -360,13 +366,14 @@ pub async fn quota_enable(
 #[tauri::command]
 pub async fn quota_history(
     since: u64,
+    until: Option<u64>,
     after: u64,
     through: u64,
     state: tauri::State<'_, Monitor>,
 ) -> Result<HistoryPage, String> {
     let path = state.path();
     tauri::async_runtime::spawn_blocking(move || {
-        Store::read_only(&path)?.history_page(since, after, through)
+        Store::read_only(&path)?.history_page(since, until, after, through)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -601,7 +608,7 @@ mod tests {
         monitor.stop();
         let db = Store::read_only(&folder.join("quota.sqlite3")).unwrap();
         assert_eq!(
-            db.history_page(0, 0, db.history_cursor().unwrap())
+            db.history_page(0, None, 0, db.history_cursor().unwrap())
                 .unwrap()
                 .snapshots
                 .len(),

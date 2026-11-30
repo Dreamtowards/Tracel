@@ -5,6 +5,7 @@ import {localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
 import {detectQuotaTools,nativeClient,openQuotaToolDocs,type QuotaToolDetection} from "./native";
 import type {useQuota} from "./useQuota";
 import tools from "./quotaSources.json";
+import {quotaDiagnostic} from "./quotaExport";
 import "./quota.css";
 
 const errorLabels:Record<string,string>={cli_not_found:"未找到 CLI",not_found:"未找到工具",configuration_required:"待配置",unsupported:"暂未适配",adapter_required:"暂未适配"};
@@ -39,9 +40,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
   }, []);
   useEffect(() => { if (nativeClient && tab === "ai") void refreshTools(); }, [tab, refreshTools]);
   const copy=async(snapshot:QuotaSnapshot)=>{
-    const { reading, ...diagnostic } = snapshot;
-    const value = { ...diagnostic, reading: reading && { plan: reading.plan, windows: reading.windows, resetCredits: reading.resetCredits } };
-    try{await navigator.clipboard.writeText(JSON.stringify(value,null,2));setCopyState("诊断信息已复制");}
+    try{await navigator.clipboard.writeText(JSON.stringify(quotaDiagnostic(snapshot),null,2));setCopyState("诊断信息已复制");}
     catch{setCopyState("无法访问剪贴板，可直接选择并复制错误详情");}
   };
   const priority = (tool: typeof tools[number]) => quota.status?.enabled.includes(tool.id) ? 0

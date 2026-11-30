@@ -649,13 +649,13 @@ export function Timeline({
           const visibleMarkers=(data.metricMarkers??[]).filter(marker=>row.keys?.includes(marker.key) && marker.time>=view.start && marker.time<view.end);
           for (const marker of visibleMarkers) {
             const px = x(marker.time);
-            ctx.strokeStyle = marker.icon ? markerColors[marker.icon] : marker.kind === "confirmed" ? "#c4c4cf" : "#d4ab72";
-            ctx.setLineDash(marker.kind === "confirmed" ? [2, 3] : [6, 4]);
+            ctx.strokeStyle = marker.kind === "estimated" ? "#a1d0c577" : marker.icon ? markerColors[marker.icon] : marker.kind === "confirmed" ? "#c4c4cf" : "#d4ab72";
+            ctx.setLineDash(marker.kind === "estimated" ? [2, 5] : marker.kind === "confirmed" ? [2, 3] : [6, 4]);
             ctx.beginPath(); ctx.moveTo(px, y + 3); ctx.lineTo(px, y + height - 3); ctx.stroke();
             ctx.setLineDash([]);
           }
           ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
-          const labels = placeMarkerLabels(visibleMarkers.map(marker => ({
+          const labels = placeMarkerLabels(visibleMarkers.filter(marker => marker.kind !== "estimated").map(marker => ({
             id: marker.id,
             x: x(marker.time),
             iconWidth: marker.icon ? markerIconSize : undefined,

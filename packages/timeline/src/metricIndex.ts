@@ -64,6 +64,9 @@ export function metricSeries(data: Capture): Map<MetricKey, Series> {
 
 /** Prefix maxima keep long/overlapping support intervals, including duplicate timestamps. */
 export function* metricSamples(data: Capture, key: MetricKey, range: Range): Generator<MetricSample> {
+  const limit = data.metricEnd ?? Infinity;
+  const rangeEnd = Math.min(limit, range.end);
+  if (range.start >= rangeEnd) return;
   const entry = metricSeries(data).get(key);
   if (!entry) return;
   let low = 0, high = entry.samples.length;
@@ -74,7 +77,8 @@ export function* metricSamples(data: Capture, key: MetricKey, range: Range): Gen
   }
   for (let i = low; i < entry.samples.length; i++) {
     const sample = entry.samples[i];
-    if (sample.time >= range.end) break;
-    if (sampleEnd(sample, data.samplePeriod) > range.start) yield sample;
+    if (sample.time >= rangeEnd) break;
+    const end = sampleEnd(sample, data.samplePeriod);
+    if (end > range.start) yield end > limit ? { ...sample, end: limit } : sample;
   }
 }

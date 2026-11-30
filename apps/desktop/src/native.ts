@@ -42,6 +42,13 @@ export async function saveRange(payload: RangeExport, title = "Export timeline r
   return "saved";
 }
 
+export async function saveQuotaCsv(csv: string): Promise<boolean> {
+  const path = await save({ title: "导出额度选区", defaultPath: "tracel-quota.csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
+  if (!path) return false;
+  await writeTextFile(path, csv);
+  return true;
+}
+
 export const inspectFileUsers = (path: string) => invoke<FileUsage>("inspect_file_usage", { path });
 
 export const readDisplayTimeout = () => invoke<DisplayTimeout>("read_display_timeout");

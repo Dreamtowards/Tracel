@@ -228,6 +228,11 @@ where
         match stored {
             Ok(id) => {
                 status.history_cursor = id;
+                status.first_observation_at = Some(
+                    status
+                        .first_observation_at
+                        .map_or(snapshot.at, |first| first.min(snapshot.at)),
+                );
                 status.storage_error = None;
             }
             Err(error) => status.storage_error = Some(error),

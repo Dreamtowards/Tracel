@@ -14,6 +14,8 @@ The source scan checks whether Qoder's CLI, Node and SDK are discoverable and wh
 
 After a failed check, the card keeps the previous successful balance with its timestamp and separately shows the latest error. On restart, the worker restores both from the local archive. The timeline continues to treat the failed attempt as a gap.
 
+Copied diagnostics retain the tool filename and shorten standard Windows user-local paths to `%USERPROFILE%`. Custom paths are reduced to the filename. The local diagnostic panel still shows the resolved path for troubleshooting.
+
 The scheduler runs up to two providers at once and writes results through one SQLite connection. Manual checks join the queue ahead of overdue automatic checks, with only one queued or running attempt per provider. A successful check schedules the next collection in five minutes. Consecutive failures retry after 5, 10, 20, then 30 minutes. Manual checks remain available during backoff. Turning off automatic collection removes its next scheduled check. A running check can finish and save its result.
 
 ## Antigravity diagnostics (0.2.29)
