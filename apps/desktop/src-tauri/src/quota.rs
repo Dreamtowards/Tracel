@@ -173,7 +173,7 @@ fn probe(provider: &str, cancelled: Arc<AtomicBool>) -> Snapshot {
     let result = match (provider, executable.as_deref()) {
         ("opencode-go", _) => tracel_quota::opencode::read(),
         ("qoder", Some(path)) => tracel_quota::qoder::read(path, cancelled),
-        ("qoder", None) => Err(("cli_not_found", "未找到原生 Qoder CLI，请安装并登录，或用 TRACEL_QODER_CLI_PATH 指定 CLI 的绝对路径".into())),
+        ("qoder", None) => Err(("cli_not_found", tracel_quota::qoder::CLI_REQUIRED.into())),
         ("codex", Some(path)) => tracel_quota::codex::read(path, cancelled).map_err(|e| ("query_failed", e)),
         ("cursor", Some(_)) => tracel_quota::cursor::read().map_err(|e| ("query_failed", e)),
         ("antigravity", Some(path)) => tracel_quota::antigravity::read(path, cancelled).map_err(|e| ("query_failed", e)),
@@ -224,8 +224,15 @@ fn source_tools() -> Vec<SourceTool> {
         .expect("invalid built-in quota tool catalog")
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDetection {
+    installed: bool,
+    setup_issue: Option<&'static str>,
+}
+
 #[tauri::command]
-pub async fn quota_detect_tools() -> Result<HashMap<String, bool>, String> {
+pub async fn quota_detect_tools() -> Result<HashMap<String, ToolDetection>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
@@ -235,7 +242,9 @@ pub async fn quota_detect_tools() -> Result<HashMap<String, bool>, String> {
         source_tools()
             .into_iter()
             .map(|tool| {
-                let installed = (tool.id == "qoder" && tracel_quota::qoder::executable().is_some())
+                let has_qoder_cli =
+                    tool.id == "qoder" && tracel_quota::qoder::executable().is_some();
+                let installed = has_qoder_cli
                     || tool.executables.iter().any(|name| {
                         tracel_quota::process::executable(name).is_some()
                             || cli_folders
@@ -245,7 +254,18 @@ pub async fn quota_detect_tools() -> Result<HashMap<String, bool>, String> {
                     || local.iter().any(|directory| {
                         tool.paths.iter().any(|path| directory.join(path).is_file())
                     });
-                (tool.id, installed)
+                let setup_issue = match tool.id.as_str() {
+                    "qoder" => tracel_quota::qoder::setup_issue(has_qoder_cli),
+                    "opencode-go" => tracel_quota::opencode::setup_issue(),
+                    _ => None,
+                };
+                (
+                    tool.id,
+                    ToolDetection {
+                        installed,
+                        setup_issue,
+                    },
+                )
             })
             .collect()
     })

@@ -6,18 +6,23 @@ use std::{io::Read, time::Duration};
 
 const USAGE_URL: &str = "https://opencode.ai/inference/go/v1/usage";
 const KEY_ENV: &str = "OPENCODE_GO_API_KEY";
+const KEY_REQUIRED: &str = "请把 OpenCode Go API Key 配置到 OPENCODE_GO_API_KEY，然后重启 Tracel";
 const HOUR_MS: u64 = 3_600_000;
 
+fn configured_key() -> Option<String> {
+    std::env::var(KEY_ENV).ok().filter(|key| valid_key(key))
+}
+
+fn valid_key(key: &str) -> bool {
+    (16..=1024).contains(&key.len()) && key.bytes().all(|b| b.is_ascii_graphic())
+}
+
+pub fn setup_issue() -> Option<&'static str> {
+    configured_key().is_none().then_some(KEY_REQUIRED)
+}
+
 pub fn read() -> Result<Reading, (&'static str, String)> {
-    let key = std::env::var(KEY_ENV)
-        .ok()
-        .filter(|key| {
-            key.len() >= 16 && key.len() <= 1024 && key.bytes().all(|b| b.is_ascii_graphic())
-        })
-        .ok_or((
-            "configuration_required",
-            format!("请把 OpenCode Go API Key 配置到 {KEY_ENV}，然后重启 Tracel"),
-        ))?;
+    let key = configured_key().ok_or(("configuration_required", KEY_REQUIRED.into()))?;
     query(&key).map_err(|error| ("query_failed", error))
 }
 
@@ -99,6 +104,19 @@ fn parse(value: &Value, key: &str) -> Result<Reading, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn rejects_invalid_key_shapes_before_query() {
+        assert!(valid_key("fixture-only_1234567"));
+        for invalid in [
+            "",
+            "short",
+            "fixture only_1234567",
+            "fixture-only_1234567\n",
+        ] {
+            assert!(!valid_key(invalid));
+        }
+    }
 
     #[test]
     fn distinguishes_empty_and_exhausted_meters_and_accounts() {

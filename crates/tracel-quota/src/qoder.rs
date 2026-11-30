@@ -10,6 +10,8 @@ use std::{
 
 const SDK_PACKAGE: &str = "node_modules/@qoder-ai/qoder-agent-sdk";
 const SDK_ENTRY: &str = "dist/index.js";
+pub const CLI_REQUIRED: &str =
+    "未找到原生 Qoder CLI，请安装并登录，或用 TRACEL_QODER_CLI_PATH 指定 CLI 的绝对路径";
 
 pub fn executable() -> Option<PathBuf> {
     let configured = std::env::var_os("TRACEL_QODER_CLI_PATH").map(PathBuf::from);
@@ -44,15 +46,25 @@ fn sdk_entry(node: &Path) -> Option<PathBuf> {
         .find(|entry| entry.is_file())
 }
 
-pub fn read(path: &Path, cancelled: Arc<AtomicBool>) -> Result<Reading, (&'static str, String)> {
+fn runtime() -> Result<(PathBuf, PathBuf), &'static str> {
     let node = process::executable("node")
         .filter(|path| native_executable(path))
-        .ok_or((
-            "configuration_required",
-            "Qoder 额度查询需要 Node.js 18 或更新版本，且 node.exe 可从 PATH 找到".into(),
-        ))?;
+        .ok_or("Qoder 额度查询需要 Node.js 18 或更新版本，且 node.exe 可从 PATH 找到")?;
     let sdk = sdk_entry(&node)
-        .ok_or(("configuration_required", "未找到 Qoder Agent SDK。请安装官方 SDK，或用 TRACEL_QODER_SDK_PATH 指定 SDK 包目录后重启 Tracel".into()))?;
+        .ok_or("未找到 Qoder Agent SDK。请安装官方 SDK，或用 TRACEL_QODER_SDK_PATH 指定 SDK 包目录后重启 Tracel")?;
+    Ok((node, sdk))
+}
+
+pub fn setup_issue(has_cli: bool) -> Option<&'static str> {
+    if has_cli {
+        runtime().err()
+    } else {
+        Some(CLI_REQUIRED)
+    }
+}
+
+pub fn read(path: &Path, cancelled: Arc<AtomicBool>) -> Result<Reading, (&'static str, String)> {
+    let (node, sdk) = runtime().map_err(|error| ("configuration_required", error.into()))?;
     let mut command = Command::new(node);
     command
         .args([
@@ -138,6 +150,11 @@ fn parse(value: &Value) -> Result<Reading, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn missing_native_cli_is_reported_before_runtime_checks() {
+        assert_eq!(setup_issue(false), Some(CLI_REQUIRED));
+    }
 
     #[test]
     fn distinguishes_quota_buckets_from_session_totals() {

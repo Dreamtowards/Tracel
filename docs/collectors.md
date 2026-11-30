@@ -10,6 +10,8 @@ OpenCode Go reads the dedicated `OPENCODE_GO_API_KEY` from the Tracel process en
 
 Use **立即检测** to query and archive one snapshot. The **每五分钟采集** checkbox independently opts into repeat collection and schedules the first query immediately. The source card separately reports installation evidence, the latest quota-query result, and the next scheduled check. Claude Code, Gemini CLI, TRAE, WorkBuddy, and CodeBuddy currently have display and documentation links for their available usage surfaces.
 
+The source scan checks whether Qoder's CLI, Node and SDK are discoverable and whether the OpenCode Go key is set. This prerequisite check performs no remote quota request. The card shows missing configuration before a manual check. Enabled sources appear first, followed by installed tools and supported collectors. The remaining tools are under **其他工具**.
+
 After a failed check, the card keeps the previous successful balance with its timestamp and separately shows the latest error. On restart, the worker restores both from the local archive. The timeline continues to treat the failed attempt as a gap.
 
 The scheduler runs up to two providers at once and writes results through one SQLite connection. Manual checks join the queue ahead of overdue automatic checks, with only one queued or running attempt per provider. A successful check schedules the next collection in five minutes. Consecutive failures retry after 5, 10, 20, then 30 minutes. Manual checks remain available during backoff. Turning off automatic collection removes its next scheduled check. A running check can finish and save its result.

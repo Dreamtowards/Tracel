@@ -11,7 +11,8 @@ export const setAutostart = (enabled: boolean, replaceExisting = false) =>
   invoke<AutostartStatus>("set_autostart", { enabled, replaceExisting });
 export const readQuotaDatabaseSize = () => invoke<number | null>("quota_database_size");
 export const openCategoryFolder = () => invoke<void>("open_category_folder");
-export const detectQuotaTools = () => invoke<Record<string, boolean>>("quota_detect_tools");
+export type QuotaToolDetection = { installed: boolean; setupIssue: string | null };
+export const detectQuotaTools = () => invoke<Record<string, QuotaToolDetection>>("quota_detect_tools");
 export const openQuotaToolDocs = (provider: string, usage = false) => invoke<void>("quota_open_tool_docs", { provider, usage });
 
 export const inspectEnvironment = () => invoke<EnvironmentReport>("developer_environment");
