@@ -1,16 +1,67 @@
-import Navigation, { type Page as BasePage } from "@tracel/timeline/desktop/Navigation";
-import {Activity, Gauge, Database, Wrench, Volume2, Settings, Ellipsis} from "lucide-react";
-import type {ComponentProps} from "react";
+import Navigation, {
+  type Page as BasePage,
+} from "@tracel/timeline/desktop/Navigation";
+import {
+  Activity,
+  Gauge,
+  Database,
+  Wrench,
+  Volume2,
+  Settings,
+} from "lucide-react";
+import type { ComponentProps } from "react";
 export type Page = BasePage | "quota" | "island";
+function IslandIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <rect x="2.5" y="7" width="19" height="10" rx="5" />
+    </svg>
+  );
+}
 const items = [
- {page:"timeline" as const,label:"Timeline explorer",text:"Timeline",Icon:Activity},
- {page:"quota" as const,label:"AI quota",text:"AI quota",Icon:Gauge},
- {page:"island" as const,label:"灵动岛",text:"灵动岛",Icon:Ellipsis},
- {page:"metrics" as const,label:"Data sources",text:"Data sources",Icon:Database},
- {page:"utilities" as const,label:"Utilities",text:"Utilities",Icon:Wrench},
- {page:"audio" as const,label:"Audio",text:"Audio",Icon:Volume2},
- {page:"settings" as const,label:"Settings",text:"Settings",Icon:Settings},
+  {
+    page: "timeline" as const,
+    label: "Timeline explorer",
+    text: "Timeline",
+    Icon: Activity,
+  },
+  { page: "quota" as const, label: "AI quota", text: "AI quota", Icon: Gauge },
+  {
+    page: "island" as const,
+    label: "灵动岛",
+    text: "灵动岛",
+    Icon: IslandIcon,
+  },
+  {
+    page: "metrics" as const,
+    label: "Data sources",
+    text: "Data sources",
+    Icon: Database,
+  },
+  {
+    page: "utilities" as const,
+    label: "Utilities",
+    text: "Utilities",
+    Icon: Wrench,
+  },
+  { page: "audio" as const, label: "Audio", text: "Audio", Icon: Volume2 },
+  {
+    page: "settings" as const,
+    label: "Settings",
+    text: "Settings",
+    Icon: Settings,
+  },
 ];
-export default function DesktopNavigation(props: ComponentProps<typeof Navigation<Page>>) {
- return <Navigation<Page> {...props} items={items}/>;
+export default function DesktopNavigation(
+  props: ComponentProps<typeof Navigation<Page>>,
+) {
+  return <Navigation<Page> {...props} items={items} />;
 }

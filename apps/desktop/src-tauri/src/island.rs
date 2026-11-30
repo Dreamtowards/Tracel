@@ -8,7 +8,56 @@ use tauri::{
 
 pub const LABEL: &str = "island";
 #[derive(Default)]
-pub struct Controller(Mutex<()>);
+pub struct Controller {
+    creation: Mutex<()>,
+    attachment: Mutex<Option<Attachment>>,
+    #[cfg(windows)]
+    shadow: Mutex<crate::island_shadow::Shadow>,
+}
+
+#[cfg(windows)]
+pub fn shadow_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if window.label() != LABEL {
+        return;
+    }
+    let controller = window.state::<Controller>();
+    if let Ok(mut shadow) = controller.shadow.lock() {
+        match event {
+            tauri::WindowEvent::Moved(position) => shadow.follow(position.x, position.y),
+            tauri::WindowEvent::Destroyed => shadow.clear(),
+            _ => {}
+        }
+    };
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Edge {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+#[derive(Clone, Copy)]
+struct Attachment {
+    edge: Edge,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+fn detach(window: &WebviewWindow) -> Result<(), String> {
+    *window
+        .state::<Controller>()
+        .attachment
+        .lock()
+        .map_err(|_| "Island state unavailable")? = None;
+    window
+        .emit("island:attachment", Option::<Edge>::None)
+        .map_err(|e| e.to_string())
+}
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,9 +81,9 @@ fn place(window: &WebviewWindow, dock: Dock) -> Result<(), String> {
         .or(window.primary_monitor().map_err(|e| e.to_string())?)
         .ok_or("Display unavailable")?;
     let area = monitor.work_area();
-    let scale = monitor.scale_factor();
-    let width = (580.0 * scale).round().min(area.size.width as f64) as u32;
-    let height = (360.0 * scale).round().min(area.size.height as f64) as u32;
+    let current = window.inner_size().map_err(|e| e.to_string())?;
+    let width = current.width.min(area.size.width);
+    let height = current.height.min(area.size.height);
     window
         .set_size(PhysicalSize::new(width, height))
         .map_err(|e| e.to_string())?;
@@ -53,26 +102,32 @@ pub async fn island_open(
     app: tauri::AppHandle,
     window: WebviewWindow,
     dock: Dock,
+    width: Option<f64>,
+    height: Option<f64>,
 ) -> Result<(), String> {
     main_only(&window)?;
+    let (width, height) = checked_size(width.unwrap_or(460.0), height.unwrap_or(320.0))?;
     // WebView2 creation must run outside synchronous commands and window event handlers.
     tauri::async_runtime::spawn_blocking(move || {
         let controller = app.state::<Controller>();
         let _guard = controller
-            .0
+            .creation
             .lock()
             .map_err(|_| "Island window unavailable")?;
         if let Some(island) = app.get_webview_window(LABEL) {
+            detach(&island)?;
             place(&island, dock)?;
             island.show().map_err(|e| e.to_string())?;
             return window.minimize().map_err(|e| e.to_string());
         }
         let island = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("island.html".into()))
             .title("Tracel 灵动岛")
-            .inner_size(580.0, 360.0)
+            .inner_size(width + 32.0, height + 24.0)
             .decorations(false)
             .transparent(true)
-            .background_color(tauri::utils::config::Color(0, 0, 0, 0))
+            // The OS region supplies the transparent exterior. Use the island's
+            // surface as the WebView clear color so newly exposed pixels cannot flash white.
+            .background_color(tauri::utils::config::Color(8, 8, 8, 255))
             .shadow(false)
             .resizable(false)
             .maximizable(false)
@@ -83,6 +138,7 @@ pub async fn island_open(
             .visible(false)
             .build()
             .map_err(|e| e.to_string())?;
+        detach(&island)?;
         let result = (|| {
             // Open on the display currently containing the main client.
             if let Some(monitor) = window.current_monitor().map_err(|e| e.to_string())? {
@@ -101,6 +157,65 @@ pub async fn island_open(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+fn checked_size(width: f64, height: f64) -> Result<(f64, f64), String> {
+    if !width.is_finite()
+        || !height.is_finite()
+        || !(340.0..=800.0).contains(&width)
+        || !(260.0..=600.0).contains(&height)
+    {
+        return Err("Invalid island size".into());
+    }
+    Ok((width, height))
+}
+
+#[tauri::command]
+pub fn island_drag(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != LABEL {
+        return Err("Island window required".into());
+    }
+    detach(&window)?;
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn island_resize(
+    window: WebviewWindow,
+    width: f64,
+    height: f64,
+    edge: String,
+) -> Result<(), String> {
+    if window.label() != LABEL {
+        return Err("Island window required".into());
+    }
+    let (width, height) = checked_size(width, height)?;
+    if !["n", "s", "e", "w", "ne", "nw", "se", "sw"].contains(&edge.as_str()) {
+        return Err("Invalid resize edge".into());
+    }
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let old = window.inner_size().map_err(|e| e.to_string())?;
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let size = PhysicalSize::new(
+        ((width + 32.0) * scale).round() as u32,
+        ((height + 24.0) * scale).round() as u32,
+    );
+    let x = position.x
+        + if edge.contains('w') {
+            old.width as i32 - size.width as i32
+        } else {
+            0
+        };
+    let y = position.y
+        + if edge.contains('n') {
+            old.height as i32 - size.height as i32
+        } else {
+            0
+        };
+    window.set_size(size).map_err(|e| e.to_string())?;
+    window
+        .set_position(PhysicalPosition::new(x, y))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -125,7 +240,139 @@ pub fn island_dock(window: WebviewWindow, dock: Dock) -> Result<(), String> {
     if window.label() != LABEL {
         return Err("Island window required".into());
     }
+    detach(&window)?;
     place(&window, dock)
+}
+
+#[tauri::command]
+pub fn island_surface(window: WebviewWindow, theme: String) -> Result<(), String> {
+    if window.label() != LABEL {
+        return Err("Island window required".into());
+    }
+    let color = match theme.as_str() {
+        "midnight" => tauri::utils::config::Color(8, 8, 8, 255),
+        "cream" => tauri::utils::config::Color(245, 245, 247, 255),
+        _ => return Err("Unknown island theme".into()),
+    };
+    window
+        .set_background_color(Some(color))
+        .map_err(|e| e.to_string())
+}
+
+fn nearest_edge(rect: (f64, f64, f64, f64), area: Attachment, threshold: f64) -> Option<Edge> {
+    let (x, y, width, height) = rect;
+    let candidates = [
+        (Edge::Top, (y - area.y as f64).abs()),
+        (
+            Edge::Bottom,
+            (y + height - area.y as f64 - area.height as f64).abs(),
+        ),
+        (Edge::Left, (x - area.x as f64).abs()),
+        (
+            Edge::Right,
+            (x + width - area.x as f64 - area.width as f64).abs(),
+        ),
+    ];
+    candidates
+        .into_iter()
+        .filter(|(_, d)| *d <= threshold)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(edge, _)| edge)
+}
+
+fn align(
+    window: &WebviewWindow,
+    rect: HitRect,
+    scale: f64,
+    attachment: Attachment,
+) -> Result<(), String> {
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let mut next = position;
+    match attachment.edge {
+        Edge::Top => next.y = attachment.y - (rect.y * scale).round() as i32,
+        Edge::Bottom => {
+            next.y = attachment.y + attachment.height as i32
+                - ((rect.y + rect.height) * scale).round() as i32
+        }
+        Edge::Left => next.x = attachment.x - (rect.x * scale).round() as i32,
+        Edge::Right => {
+            next.x = attachment.x + attachment.width as i32
+                - ((rect.x + rect.width) * scale).round() as i32
+        }
+    }
+    if position != next {
+        window.set_position(next).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn island_snap(window: WebviewWindow, rect: HitRect) -> Result<bool, String> {
+    if window.label() != LABEL {
+        return Err("Island window required".into());
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        // Moved events arrive while the native move loop owns pointer capture.
+        if unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0 {
+            return Ok(false);
+        }
+    }
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    if !rect.valid(size.width as f64 / scale, size.height as f64 / scale) {
+        return Err("Invalid island hit region".into());
+    }
+    let controller = window.state::<Controller>();
+    if controller
+        .attachment
+        .lock()
+        .map_err(|_| "Island state unavailable")?
+        .is_some()
+    {
+        return Ok(true);
+    }
+    let position = window.outer_position().map_err(|e| e.to_string())?;
+    let x = position.x as f64 + rect.x * scale;
+    let y = position.y as f64 + rect.y * scale;
+    let cx = x + rect.width * scale / 2.0;
+    let cy = y + rect.height * scale / 2.0;
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    let monitor = monitors.iter().find(|monitor| {
+        let p = monitor.position();
+        let s = monitor.size();
+        cx >= p.x as f64
+            && cy >= p.y as f64
+            && cx < p.x as f64 + s.width as f64
+            && cy < p.y as f64 + s.height as f64
+    });
+    if let Some(monitor) = monitor {
+        let area = monitor.work_area();
+        let mut attachment = Attachment {
+            edge: Edge::Top,
+            x: area.position.x,
+            y: area.position.y,
+            width: area.size.width,
+            height: area.size.height,
+        };
+        if let Some(edge) = nearest_edge(
+            (x, y, rect.width * scale, rect.height * scale),
+            attachment,
+            18.0 * scale,
+        ) {
+            attachment.edge = edge;
+            *controller
+                .attachment
+                .lock()
+                .map_err(|_| "Island state unavailable")? = Some(attachment);
+            align(&window, rect, scale, attachment)?;
+            window
+                .emit("island:attachment", Some(edge))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(true)
 }
 
 #[derive(Deserialize, Debug, Clone, Copy)]
@@ -154,7 +401,11 @@ impl HitRect {
 }
 
 #[tauri::command]
-pub fn island_hit_region(window: WebviewWindow, rect: HitRect) -> Result<(), String> {
+pub fn island_hit_region(
+    window: WebviewWindow,
+    rect: HitRect,
+    outline: Option<Vec<[f64; 2]>>,
+) -> Result<(), String> {
     if window.label() != LABEL {
         return Err("Island window required".into());
     }
@@ -163,21 +414,51 @@ pub fn island_hit_region(window: WebviewWindow, rect: HitRect) -> Result<(), Str
     if !rect.valid(size.width as f64 / scale, size.height as f64 / scale) {
         return Err("Invalid island hit region".into());
     }
+    if let Some(points) = &outline {
+        if !(3..=128).contains(&points.len())
+            || points.iter().any(|[x, y]| {
+                !x.is_finite()
+                    || !y.is_finite()
+                    || *x < 0.0
+                    || *y < 0.0
+                    || *x > rect.width + 0.01
+                    || *y > rect.height + 0.01
+            })
+        {
+            return Err("Invalid island outline".into());
+        }
+    }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+        use windows_sys::Win32::{
+            Foundation::POINT,
+            Graphics::Gdi::{
+                CreatePolygonRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, WINDING,
+            },
+        };
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
         // SetWindowRgn removes the transparent margin from OS hit testing, including WebView children.
         // The OS owns a region after success; on failure it remains ours to delete.
-        let region = unsafe {
-            CreateRoundRectRgn(
-                (rect.x * scale).floor() as i32,
-                (rect.y * scale).floor() as i32,
-                ((rect.x + rect.width) * scale).ceil() as i32 + 1,
-                ((rect.y + rect.height) * scale).ceil() as i32 + 1,
-                (rect.radius * 2.0 * scale).round() as i32,
-                (rect.radius * 2.0 * scale).round() as i32,
-            )
+        let region = if let Some(points) = &outline {
+            let points: Vec<POINT> = points
+                .iter()
+                .map(|[x, y]| POINT {
+                    x: ((rect.x + x) * scale).round() as i32,
+                    y: ((rect.y + y) * scale).round() as i32,
+                })
+                .collect();
+            unsafe { CreatePolygonRgn(points.as_ptr(), points.len() as i32, WINDING) }
+        } else {
+            unsafe {
+                CreateRoundRectRgn(
+                    (rect.x * scale).floor() as i32,
+                    (rect.y * scale).floor() as i32,
+                    ((rect.x + rect.width) * scale).ceil() as i32,
+                    ((rect.y + rect.height) * scale).ceil() as i32,
+                    (rect.radius * 2.0 * scale).round() as i32,
+                    (rect.radius * 2.0 * scale).round() as i32,
+                )
+            }
         };
         if region.is_null() {
             return Err(std::io::Error::last_os_error().to_string());
@@ -189,11 +470,33 @@ pub fn island_hit_region(window: WebviewWindow, rect: HitRect) -> Result<(), Str
             return Err(std::io::Error::last_os_error().to_string());
         }
     }
+    let attachment = *window
+        .state::<Controller>()
+        .attachment
+        .lock()
+        .map_err(|_| "Island state unavailable")?;
+    if let Some(attachment) = attachment {
+        align(&window, rect, scale, attachment)?;
+    }
     if !window.is_visible().map_err(|e| e.to_string())? {
         window.show().map_err(|e| e.to_string())?;
         if let Some(main) = window.app_handle().get_webview_window("main") {
             main.minimize().map_err(|e| e.to_string())?;
         }
+    }
+    #[cfg(windows)]
+    {
+        let position = window.outer_position().map_err(|e| e.to_string())?;
+        let controller = window.state::<Controller>();
+        if let Ok(mut shadow) = controller.shadow.lock() {
+            let _ = shadow.update(
+                window.hwnd().map_err(|e| e.to_string())?.0,
+                (position.x, position.y),
+                (rect.x, rect.y, rect.width, rect.height, rect.radius),
+                outline.as_deref(),
+                scale,
+            );
+        };
     }
     Ok(())
 }
@@ -234,6 +537,44 @@ pub fn island_snapshot(
 mod tests {
     use super::*;
     #[test]
+    fn snap_uses_nearest_work_area_edge_and_scaled_threshold() {
+        let area = Attachment {
+            edge: Edge::Top,
+            x: -1920,
+            y: 0,
+            width: 1920,
+            height: 1040,
+        };
+        assert_eq!(
+            nearest_edge((-1500.0, 12.0, 460.0, 48.0), area, 18.0),
+            Some(Edge::Top)
+        );
+        assert_eq!(
+            nearest_edge((-1500.0, 980.0, 460.0, 48.0), area, 18.0),
+            Some(Edge::Bottom)
+        );
+        assert_eq!(
+            nearest_edge((-1910.0, 200.0, 460.0, 320.0), area, 18.0),
+            Some(Edge::Left)
+        );
+        assert_eq!(
+            nearest_edge((-470.0, 200.0, 460.0, 320.0), area, 18.0),
+            Some(Edge::Right)
+        );
+        assert_eq!(
+            nearest_edge((-1500.0, 100.0, 460.0, 320.0), area, 18.0),
+            None
+        );
+        assert_eq!(
+            nearest_edge((-1500.0, 26.0, 460.0, 320.0), area, 18.0),
+            None
+        );
+        assert_eq!(
+            nearest_edge((-1500.0, 26.0, 460.0, 320.0), area, 27.0),
+            Some(Edge::Top)
+        );
+    }
+    #[test]
     fn hit_regions_reject_nonfinite_and_out_of_window_coordinates() {
         let rect = HitRect {
             x: 140.0,
@@ -260,5 +601,12 @@ mod tests {
         ] {
             assert!(!invalid.valid(580.0, 360.0));
         }
+    }
+    #[test]
+    fn resize_values_stay_within_supported_dimensions() {
+        assert!(checked_size(460.0, 320.0).is_ok());
+        assert!(checked_size(f64::NAN, 320.0).is_err());
+        assert!(checked_size(100.0, 320.0).is_err());
+        assert!(checked_size(460.0, 900.0).is_err());
     }
 }

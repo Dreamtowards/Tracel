@@ -1,0 +1,212 @@
+import { useEffect, useState, type CSSProperties } from "react";
+import SolidIcon from "./SolidIcon";
+import { islandNative } from "./useIsland";
+import { useMedia } from "./useMedia";
+import { mediaPosition, mediaTime } from "./mediaModel";
+
+export default function MediaPage({ active }: { active: boolean }) {
+  const media = useMedia(active);
+  const track = media.snapshot?.track;
+  const [now, setNow] = useState(Date.now);
+  const [artworkUrl, setArtworkUrl] = useState("");
+  const [seek, setSeek] = useState<number | null>(null);
+  const [volume, setVolume] = useState<number | null>(null);
+  const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [volumeOpen, setVolumeOpen] = useState(false);
+  useEffect(() => {
+    if (!active) setVolumeOpen(false);
+  }, [active]);
+  useEffect(() => {
+    if (!active || !track?.playing) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [active, track?.playing]);
+  useEffect(() => {
+    setSeek(null);
+  }, [track?.key]);
+  useEffect(() => {
+    const artwork = track?.artwork;
+    if (!artwork) {
+      setArtworkUrl("");
+      return;
+    }
+    const url = URL.createObjectURL(
+      new Blob([new Uint8Array(artwork.bytes)], { type: artwork.mime }),
+    );
+    setArtworkUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [track?.artwork]);
+  const position =
+    seek ??
+    mediaPosition(
+      media.snapshot,
+      Math.max(now, media.snapshot?.capturedAtMs ?? 0),
+    );
+  const disabled = !islandNative || media.busy || !!media.error;
+  const commitSeek = (value: string) => {
+    setSeek(null);
+    void media.control("seek", Number(value));
+  };
+  const commitVolume = (value: string) => {
+    setVolume(null);
+    void media.control("volume", Number(value));
+  };
+  const sliderKey = (key: string) =>
+    [
+      "ArrowLeft",
+      "ArrowRight",
+      "ArrowUp",
+      "ArrowDown",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+    ].includes(key);
+  return (
+    <div className={`island-player${lyricsOpen ? " with-lyrics" : ""}`}>
+      <div className="island-player-main">
+        <div className="island-player-track">
+          <div className="island-player-art">
+            {artworkUrl ? (
+              <img src={artworkUrl} alt="" />
+            ) : (
+              <SolidIcon name="music" size={26} />
+            )}
+          </div>
+          <div>
+            <strong>{track?.title || "未在播放"}</strong>
+            <span>{track?.artist || track?.source || ""}</span>
+            {track?.album && <small>{track.album}</small>}
+          </div>
+        </div>
+        <div className="island-player-progress">
+          <input
+            aria-label="播放进度"
+            type="range"
+            min="0"
+            max={track?.durationMs ?? 1}
+            step="1000"
+            value={position ?? 0}
+            style={
+              {
+                "--range-progress": `${track?.durationMs ? Math.min(100, (100 * (position ?? 0)) / track.durationMs) : 0}%`,
+              } as CSSProperties
+            }
+            disabled={disabled || !track?.canSeek || track.durationMs == null}
+            onChange={(event) => setSeek(Number(event.target.value))}
+            onPointerUp={(event) => commitSeek(event.currentTarget.value)}
+            onKeyUp={(event) => {
+              if (sliderKey(event.key)) commitSeek(event.currentTarget.value);
+            }}
+            onPointerCancel={() => setSeek(null)}
+          />
+          <div>
+            <span>{mediaTime(position)}</span>
+            <span>{mediaTime(track?.durationMs)}</span>
+          </div>
+        </div>
+        <div className="island-player-controls">
+          <button
+            className={`island-volume-toggle${volumeOpen ? " active" : ""}`}
+            aria-label="音量"
+            title="音量"
+            aria-expanded={volumeOpen}
+            onClick={() => setVolumeOpen((value) => !value)}
+          >
+            <SolidIcon
+              name={media.snapshot?.muted ? "muted" : "volume"}
+              size={19}
+            />
+          </button>
+          <button
+            aria-label="上一首"
+            title="上一首"
+            disabled={disabled || !track?.canPrevious}
+            onClick={() => void media.control("previous")}
+          >
+            <SolidIcon name="previous" size={21} />
+          </button>
+          <button
+            className="island-player-toggle"
+            aria-label={track?.playing ? "暂停" : "播放"}
+            title={track?.playing ? "暂停" : "播放"}
+            disabled={disabled || !track?.canToggle}
+            onClick={() => void media.control("toggle")}
+          >
+            <SolidIcon name={track?.playing ? "pause" : "play"} size={23} />
+          </button>
+          <button
+            aria-label="下一首"
+            title="下一首"
+            disabled={disabled || !track?.canNext}
+            onClick={() => void media.control("next")}
+          >
+            <SolidIcon name="next" size={21} />
+          </button>
+          <button
+            className={
+              lyricsOpen
+                ? "island-lyrics-toggle active"
+                : "island-lyrics-toggle"
+            }
+            aria-label="歌词"
+            aria-pressed={lyricsOpen}
+            title="歌词"
+            onClick={() => setLyricsOpen((value) => !value)}
+          >
+            <SolidIcon name="lyrics" size={17} />
+          </button>
+        </div>
+        {volumeOpen && (
+          <div className="island-player-volume">
+            <button
+              aria-label={media.snapshot?.muted ? "取消系统静音" : "系统静音"}
+              title="系统音量"
+              disabled={disabled || media.snapshot?.muted == null}
+              onClick={() =>
+                void media.control("mute", media.snapshot?.muted ? 0 : 1)
+              }
+            >
+              <SolidIcon
+                name={media.snapshot?.muted ? "muted" : "volume"}
+                size={17}
+              />
+            </button>
+            <input
+              aria-label="系统音量"
+              title="系统音量"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={volume ?? media.snapshot?.volumePercent ?? 0}
+              style={
+                {
+                  "--range-progress": `${volume ?? media.snapshot?.volumePercent ?? 0}%`,
+                } as CSSProperties
+              }
+              disabled={disabled || media.snapshot?.volumePercent == null}
+              onChange={(event) => setVolume(Number(event.target.value))}
+              onPointerUp={(event) => commitVolume(event.currentTarget.value)}
+              onKeyUp={(event) => {
+                if (sliderKey(event.key))
+                  commitVolume(event.currentTarget.value);
+              }}
+              onPointerCancel={() => setVolume(null)}
+            />
+          </div>
+        )}
+        {media.error && (
+          <p role="status" className="island-status">
+            {media.error}
+          </p>
+        )}
+      </div>
+      {lyricsOpen && (
+        <aside className="island-player-lyrics" aria-label="歌词">
+          <span>暂无歌词</span>
+        </aside>
+      )}
+    </div>
+  );
+}

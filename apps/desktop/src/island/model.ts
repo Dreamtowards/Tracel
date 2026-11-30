@@ -7,10 +7,16 @@ import type { QuotaStatus } from "@tracel/quota/local";
 export type IslandPreferences = {
   dock: "top" | "bottom";
   theme: "midnight" | "cream";
+  width: number;
+  height: number;
+  padding: number;
 };
 export const defaultPreferences: IslandPreferences = {
   dock: "top",
   theme: "midnight",
+  width: 460,
+  height: 320,
+  padding: 20,
 };
 export const preferencesKey = "tracel.island.preferences.v1";
 export type IslandSnapshot = {
@@ -27,11 +33,31 @@ export function parsePreferences(raw: string | null): IslandPreferences {
     return {
       dock: value?.dock === "bottom" ? "bottom" : "top",
       theme: value?.theme === "cream" ? "cream" : "midnight",
+      ...islandSize(value?.width, value?.height),
+      padding:
+        typeof value?.padding === "number" && Number.isFinite(value.padding)
+          ? Math.round(Math.max(12, Math.min(32, value.padding)))
+          : defaultPreferences.padding,
     };
   } catch {
     return { ...defaultPreferences };
   }
 }
+
+export function islandSize(width: unknown, height: unknown) {
+  return {
+    width:
+      typeof width === "number" && Number.isFinite(width)
+        ? Math.round(Math.max(340, Math.min(800, width)))
+        : defaultPreferences.width,
+    height:
+      typeof height === "number" && Number.isFinite(height)
+        ? Math.round(Math.max(260, Math.min(600, height)))
+        : defaultPreferences.height,
+  };
+}
+
+export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 export function currentSample(snapshot: IslandSnapshot | null, now: number) {
   const sample = snapshot?.collection.latest;

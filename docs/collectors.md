@@ -1,5 +1,11 @@
 # Collectors
 
+## Island interactive media (0.2.43)
+
+The island Media page uses a desktop-owned, on-demand Windows SMTC reader and control adapter. It does not start or enable the passive media collector, write media history or change Audio diagnostics. While that page is expanded it reads the current session, artwork, supported playback controls and timeline; it stops polling when collapsed or another island page is selected. Playing progress is projected between published timeline observations and clamped to the supplied duration. Missing duration/progress remains unknown. The current publisher must implement SMTC for information and transport controls to be available.
+
+Play/pause, previous/next and seek run only on explicit UI interaction and recheck the current source/track. They honor advertised capabilities and report declined operations. The volume/mute controls explicitly target the default multimedia **system output**, through IAudioEndpointVolume; they do not imply per-player volume control or change the default device. Reads never change playback or volume. No automatic test writes volume or issues playback actions. Lyrics remain UI-only, pending a future Apple Music data adapter; no lyrics files or network services are accessed.
+
 ## Qoder and OpenCode Go
 
 Qoder uses the official Qoder Agent SDK and reuses a signed-in native Qoder CLI session via `qodercliAuth()`. The query runs in an empty workspace, skips filesystem settings and session persistence, and supplies no prompt. It records measured credit amounts and remaining percentages for the reported plan, add-on, and available organization quotas. The SDK usage result currently has no documented reset timestamps for these buckets.

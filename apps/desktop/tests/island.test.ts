@@ -9,6 +9,8 @@ import {
   quotaCards,
   timerLabel,
   type IslandSnapshot,
+  defaultPreferences,
+  islandSize,
 } from "../src/island/model";
 import type { QuotaStatus } from "@tracel/quota/local";
 
@@ -81,13 +83,29 @@ test("quota excludes disabled providers and labels retained readings after a fai
 });
 
 test("malformed appearance settings fall back to supported themes and docks", () => {
-  assert.deepEqual(parsePreferences("{"), { dock: "top", theme: "midnight" });
+  assert.deepEqual(parsePreferences("{"), defaultPreferences);
   assert.deepEqual(parsePreferences('{"dock":"left","theme":"custom"}'), {
     dock: "top",
     theme: "midnight",
+    width: 460,
+    height: 320,
+    padding: 20,
   });
   assert.deepEqual(parsePreferences('{"dock":"bottom","theme":"cream"}'), {
     dock: "bottom",
     theme: "cream",
+    width: 460,
+    height: 320,
+    padding: 20,
+  });
+});
+
+test("island sizing bounds old preferences, invalid values and oversized gestures", () => {
+  assert.deepEqual(islandSize(NaN, Infinity), { width: 460, height: 320 });
+  assert.deepEqual(islandSize(-1, 9000), { width: 340, height: 600 });
+  assert.deepEqual(parsePreferences('{"width":530,"height":400}'), {
+    ...defaultPreferences,
+    width: 530,
+    height: 400,
   });
 });

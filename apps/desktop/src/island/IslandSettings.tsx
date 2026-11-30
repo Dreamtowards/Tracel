@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
+import { Slider } from "../components/ui/Slider";
 import {
   islandNative,
   useIslandPreferences,
@@ -22,6 +23,7 @@ export default function IslandSettings({
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [previewAttached, setPreviewAttached] = useState(false);
   useEffect(() => {
     if (!islandNative) return;
     let active = true;
@@ -47,7 +49,13 @@ export default function IslandSettings({
     try {
       await invoke(
         opened ? "island_close" : "island_open",
-        opened ? {} : { dock: preferences.dock },
+        opened
+          ? {}
+          : {
+              dock: preferences.dock,
+              width: preferences.width,
+              height: preferences.height,
+            },
       );
       setOpened(!opened);
     } catch (reason) {
@@ -68,17 +76,74 @@ export default function IslandSettings({
           {busy ? "请稍候…" : opened ? "关闭" : "开启"}
         </button>
       </header>
-      <div className="island-preview-scene" aria-label="灵动岛预览">
+      <div
+        className="island-preview-scene"
+        aria-label="灵动岛预览"
+        style={{ height: Math.max(350, preferences.height + 56) }}
+      >
+        <div className="island-preview-controls" aria-label="预览形态">
+          <button
+            aria-pressed={!previewAttached}
+            onClick={() => setPreviewAttached(false)}
+          >
+            悬浮
+          </button>
+          <button
+            aria-pressed={previewAttached}
+            onClick={() => setPreviewAttached(true)}
+          >
+            贴边
+          </button>
+        </div>
         <div className={`island-preview-stage dock-${preferences.dock}`}>
           <Island
+            attachment={previewAttached ? preferences.dock : null}
             preferences={preferences}
             snapshot={snapshot}
             preview
             onOpenMain={onNavigate}
+            onSizeChange={(size) => change({ ...preferences, ...size })}
           />
         </div>
       </div>
       <div className="island-options">
+        {(
+          [
+            ["width", "宽度", 340, 800, 10],
+            ["height", "高度", 260, 600, 10],
+          ] as const
+        ).map(([key, label, min, max, step]) => (
+          <section className="island-option-row" key={key}>
+            <h2 id={`island-${key}-label`}>{label}</h2>
+            <div className="island-padding-control">
+              <Slider
+                aria-labelledby={`island-${key}-label`}
+                min={min}
+                max={max}
+                step={step}
+                value={[preferences[key]]}
+                onValueChange={([value]) =>
+                  change({ ...preferences, [key]: value })
+                }
+              />
+              <span>{preferences[key]} px</span>
+            </div>
+          </section>
+        ))}
+        <section className="island-option-row">
+          <h2 id="island-padding-label">内边距</h2>
+          <div className="island-padding-control">
+            <Slider
+              aria-labelledby="island-padding-label"
+              min={12}
+              max={32}
+              step={1}
+              value={[preferences.padding]}
+              onValueChange={([padding]) => change({ ...preferences, padding })}
+            />
+            <span>{preferences.padding} px</span>
+          </div>
+        </section>
         <section className="island-option-row">
           <h2>外观</h2>
           <div className="island-segmented">

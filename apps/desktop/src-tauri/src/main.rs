@@ -6,6 +6,9 @@ mod categories;
 mod file_usage;
 mod instance;
 mod island;
+#[cfg(windows)]
+mod island_shadow;
+mod media;
 mod quota;
 mod screen_timeout;
 mod startup;
@@ -58,7 +61,10 @@ fn autostart_status() -> Result<autostart::Status, String> {
 }
 
 #[tauri::command]
-fn set_autostart(enabled: bool, replace_existing: Option<bool>) -> Result<autostart::Status, String> {
+fn set_autostart(
+    enabled: bool,
+    replace_existing: Option<bool>,
+) -> Result<autostart::Status, String> {
     autostart::set(enabled, replace_existing.unwrap_or(false))
 }
 
@@ -74,7 +80,9 @@ async fn open_database_folder(state: tauri::State<'_, telemetry::Telemetry>) -> 
         .map_err(|e| e.to_string())?
 }
 #[tauri::command]
-async fn quota_database_size(state: tauri::State<'_, quota::Monitor>) -> Result<Option<u64>, String> {
+async fn quota_database_size(
+    state: tauri::State<'_, quota::Monitor>,
+) -> Result<Option<u64>, String> {
     let path = state.path();
     tauri::async_runtime::spawn_blocking(move || storage_tools::database_size_bytes(&path))
         .await
@@ -281,8 +289,14 @@ fn main() {
             island::island_close,
             island::island_dock,
             island::island_hit_region,
+            island::island_snap,
+            island::island_surface,
             island::island_open_main,
             island::island_snapshot,
+            island::island_drag,
+            island::island_resize,
+            media::media_now_playing,
+            media::media_control,
             startup::frontend_ready,
             quota::quota_status,
             quota::quota_check,
@@ -318,9 +332,13 @@ fn main() {
             display_off
         ])
         .on_window_event(|window, event| {
+            #[cfg(windows)]
+            island::shadow_window_event(window, event);
             // Preserve the existing lifecycle: closing the main client still stops collection.
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                if let Some(island) = window.app_handle().get_webview_window(island::LABEL) { let _ = island.destroy(); }
+                if let Some(island) = window.app_handle().get_webview_window(island::LABEL) {
+                    let _ = island.destroy();
+                }
             }
         })
         .build(tauri::generate_context!())

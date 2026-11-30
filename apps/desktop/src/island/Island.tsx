@@ -10,11 +10,9 @@ import {
   ArrowUp,
   ArrowUpRight,
   Check,
-  ChevronRight,
   CirclePause,
   Cpu,
   Gauge,
-  Music2,
   RotateCcw,
   Timer,
 } from "lucide-react";
@@ -27,17 +25,29 @@ import {
   timerLabel,
   type IslandPreferences,
   type IslandSnapshot,
+  islandSize,
+  type ResizeEdge,
 } from "./model";
+import MediaPage from "./MediaPage";
+import SolidIcon from "./SolidIcon";
+import { notchOutline, type Attachment } from "./shape";
 
-type Tab = "overview" | "quota" | "focus";
+type Tab = "media" | "overview" | "quota" | "focus";
 type Props = {
   preferences: IslandPreferences;
   snapshot: IslandSnapshot | null;
   error?: string;
   preview?: boolean;
   frameRef?: RefObject<HTMLElement | null>;
+  attachment?: Attachment | null;
   onOpenMain: (page: "timeline" | "quota" | "metrics" | "island") => void;
   onClose?: () => void;
+  onDrag?: () => void;
+  onResize?: (
+    size: { width: number; height: number },
+    edge: ResizeEdge,
+  ) => Promise<void>;
+  onSizeChange?: (size: { width: number; height: number }) => void;
 };
 
 function useFocus(preview: boolean) {
@@ -114,18 +124,80 @@ export default function Island({
   error,
   preview = false,
   frameRef,
+  attachment,
   onOpenMain,
   onClose,
+  onDrag,
+  onResize,
+  onSizeChange,
 }: Props) {
   const [hover, setHover] = useState(false);
+  const localFrame = useRef<HTMLElement | null>(null);
+  const [bounds, setBounds] = useState({ width: 104, height: 48 });
+  useEffect(() => {
+    if (!localFrame.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const box = entry.borderBoxSize[0];
+      if (box) setBounds({ width: box.inlineSize, height: box.blockSize });
+    });
+    observer.observe(localFrame.current);
+    return () => observer.disconnect();
+  }, []);
   const [pinned, setPinned] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>("media");
+  const [size, setSize] = useState(() =>
+    islandSize(preferences.width, preferences.height),
+  );
+  const sizeRef = useRef(size);
+  const [resizing, setResizing] = useState(false);
+  const [resizeError, setResizeError] = useState("");
+  const gesture = useRef<{
+    edge: ResizeEdge;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    scale: number;
+  } | null>(null);
+  const resizePending = useRef(false);
+  const resizeQueued = useRef<{ size: typeof size; edge: ResizeEdge } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!gesture.current) {
+      const next = islandSize(preferences.width, preferences.height);
+      sizeRef.current = next;
+      setSize(next);
+    }
+  }, [preferences.width, preferences.height]);
+  const applySize = (next: typeof size, edge: ResizeEdge) => {
+    sizeRef.current = next;
+    setSize(next);
+    if (!onResize) return;
+    resizeQueued.current = { size: next, edge };
+    const flush = async () => {
+      if (resizePending.current || !resizeQueued.current) return;
+      const request = resizeQueued.current;
+      resizeQueued.current = null;
+      resizePending.current = true;
+      try {
+        await onResize(request.size, request.edge);
+        setResizeError("");
+      } catch {
+        setResizeError("无法调整窗口大小");
+      } finally {
+        resizePending.current = false;
+        if (resizeQueued.current) void flush();
+      }
+    };
+    void flush();
+  };
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
-  const expanded = hover || pinned || keyboard || menuOpen;
+  const expanded = hover || pinned || keyboard || menuOpen || resizing;
   const focus = useFocus(preview);
   const sample = currentSample(snapshot, Date.now());
   const enabled = !!snapshot?.collection.settings.enabled;
@@ -162,7 +234,9 @@ export default function Island({
   }, []);
 
   const content =
-    tab === "overview" ? (
+    tab === "media" ? (
+      <MediaPage active={expanded} />
+    ) : tab === "overview" ? (
       <div className="island-overview" key="overview">
         <div className="island-metrics">
           <div>
@@ -208,21 +282,6 @@ export default function Island({
             </small>
           </div>
         </div>
-        <button className="island-media" onClick={() => onOpenMain("metrics")}>
-          <span className="island-album">
-            <Music2 size={20} />
-          </span>
-          <span>
-            <strong>{sample?.media?.title || "未在播放"}</strong>
-            {sample?.media && (
-              <small>
-                {sample.media.artist || sample.media.application}
-                {sample.media.playbackStatus === "playing" ? "" : " · 已暂停"}
-              </small>
-            )}
-          </span>
-          <ChevronRight size={15} />
-        </button>
         {status && (
           <p className="island-status" role="status">
             {status}
@@ -303,8 +362,31 @@ export default function Island({
 
   return (
     <section
-      ref={frameRef}
-      className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}`}
+      ref={(node) => {
+        localFrame.current = node;
+        if (frameRef) frameRef.current = node;
+      }}
+      className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}`}
+      data-attachment={attachment ?? undefined}
+      style={
+        {
+          "--island-width": `${size.width}px`,
+          "--island-height": `${size.height}px`,
+          "--island-padding": `${preferences.padding}px`,
+          ...(attachment
+            ? {
+                borderRadius: 0,
+                clipPath: `polygon(${notchOutline(
+                  bounds.width,
+                  bounds.height,
+                  attachment,
+                )
+                  .map(([x, y]) => `${x}px ${y}px`)
+                  .join(",")})`,
+              }
+            : {}),
+        } as CSSProperties
+      }
       aria-label="Tracel 灵动岛"
       onContextMenu={(event) => {
         event.preventDefault();
@@ -338,18 +420,48 @@ export default function Island({
         }
       }}
     >
-      <header className="island-header">
-        <button
+      <header
+        className="island-header"
+        onPointerDown={(event) => {
+          if (
+            event.button === 0 &&
+            !(event.target as HTMLElement).closest("button")
+          ) {
+            event.preventDefault();
+            onDrag?.();
+          }
+        }}
+      >
+        <div
           className="island-clockline"
-          aria-label="固定或收起灵动岛"
-          aria-expanded={expanded}
-          onClick={() => setPinned((value) => !value)}
           onDoubleClick={() => onOpenMain("timeline")}
         >
           <time dateTime={time.toISOString()}>{clock}</time>
           <span className="island-date">{date}</span>
           <span className="island-weekday">{weekday}</span>
-        </button>
+        </div>
+        <div className="island-header-actions">
+          <button
+            className="island-icon"
+            aria-label={pinned ? "取消固定" : "固定展开"}
+            title={pinned ? "取消固定" : "固定展开"}
+            aria-pressed={pinned}
+            onClick={() => {
+              setPinned((value) => !value);
+              setKeyboard(false);
+            }}
+          >
+            <SolidIcon name="pin" size={16} filled={pinned} />
+          </button>
+          <button
+            className="island-icon"
+            aria-label="灵动岛设置"
+            title="设置"
+            onClick={() => onOpenMain("island")}
+          >
+            <SolidIcon name="gear" size={16} />
+          </button>
+        </div>
       </header>
       <div
         className="island-expanded-content"
@@ -371,6 +483,7 @@ export default function Island({
         >
           {(
             [
+              ["media", "媒体"],
               ["overview", "状态"],
               ["quota", "额度"],
               ["focus", "专注"],
@@ -413,6 +526,95 @@ export default function Island({
           ))}
         </nav>
       </div>
+      {resizeError && (
+        <span className="island-resize-error" role="status">
+          {resizeError}
+        </span>
+      )}
+      {(["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const).map((edge) => (
+        <div
+          key={edge}
+          className={`island-resize-handle resize-${edge}`}
+          role="separator"
+          aria-label={`调整灵动岛大小 ${edge}`}
+          aria-valuetext={`${size.width} × ${size.height}`}
+          tabIndex={expanded ? 0 : -1}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const bounds =
+              event.currentTarget.parentElement!.getBoundingClientRect();
+            gesture.current = {
+              edge,
+              x: event.screenX,
+              y: event.screenY,
+              ...sizeRef.current,
+              scale:
+                bounds.width / event.currentTarget.parentElement!.offsetWidth,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setResizing(true);
+          }}
+          onPointerMove={(event) => {
+            const start = gesture.current;
+            if (!start) return;
+            const dx = (event.screenX - start.x) / start.scale,
+              dy = (event.screenY - start.y) / start.scale;
+            applySize(
+              islandSize(
+                start.width +
+                  (start.edge.includes("e")
+                    ? dx
+                    : start.edge.includes("w")
+                      ? -dx
+                      : 0),
+                start.height +
+                  (start.edge.includes("s")
+                    ? dy
+                    : start.edge.includes("n")
+                      ? -dy
+                      : 0),
+              ),
+              start.edge,
+            );
+          }}
+          onPointerUp={(event) => {
+            if (!gesture.current) return;
+            gesture.current = null;
+            setResizing(false);
+            onSizeChange?.(sizeRef.current);
+            event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+          onLostPointerCapture={() => {
+            if (gesture.current) {
+              gesture.current = null;
+              setResizing(false);
+              onSizeChange?.(sizeRef.current);
+            }
+          }}
+          onKeyDown={(event) => {
+            const dx =
+              event.key === "ArrowRight"
+                ? 10
+                : event.key === "ArrowLeft"
+                  ? -10
+                  : 0;
+            const dy =
+              event.key === "ArrowDown"
+                ? 10
+                : event.key === "ArrowUp"
+                  ? -10
+                  : 0;
+            if (dx || dy) {
+              event.preventDefault();
+              const next = islandSize(size.width + dx, size.height + dy);
+              applySize(next, edge);
+              onSizeChange?.(next);
+            }
+          }}
+        />
+      ))}
       {menuOpen && (
         <div
           className="island-context-menu"
