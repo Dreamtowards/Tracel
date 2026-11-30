@@ -55,6 +55,8 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
         const {id, name} = tool;
         const supported = tool.collectsQuota === true;
         const latest=quota.status?.latest.find(s=>s.provider===tool.id);
+        const previous = quota.status?.previousReadings?.[id];
+        const reading = latest?.reading ?? previous?.reading;
         const busy=quota.status?.busy.includes(tool.id)??false;
         const enabled=quota.status?.enabled.includes(tool.id)??false;
         const Icon=busy?LoaderCircle:latest?.reading?CheckCircle2:latest?.error?TriangleAlert:CircleHelp;
@@ -75,9 +77,14 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
             if(nativeClient){event.preventDefault();void openQuotaToolDocs(id, usage).catch(()=>setCopyState(`无法打开浏览器，请复制链接 ${url}`));}
           }}>{label}<ExternalLink size={12}/></a>)}</div>}
           {!supported && <p className="source-unavailable">额度采集暂未接入</p>}
-          <dl>
-            {latest?.reading&&<>{latest.reading.plan && <div><dt>套餐</dt><dd>{quotaPlanName(latest.reading.plan)}</dd></div>}{latest.reading.windows.map(w=><div key={w.id}><dt>{localQuotaWindowName(id, w)}</dt><dd>{w.remaining.toFixed(1)}%{w.resetsAt?` · ${date(w.resetsAt)} 重置`:""}</dd></div>)}{latest.reading.resetCredits!==null&&<div><dt>重置卡</dt><dd>{latest.reading.resetCredits.length} 张</dd></div>}</>}
-          </dl>
+          {reading && <>
+            {previous && <p className="source-previous-reading"><Clock3 size={13} aria-hidden="true" />上次成功 · {date(previous.at)}</p>}
+            <dl aria-label={previous ? "上次成功读取的额度" : undefined}>
+              {reading.plan && <div><dt>套餐</dt><dd>{quotaPlanName(reading.plan)}</dd></div>}
+              {reading.windows.map(window => <div key={window.id}><dt>{localQuotaWindowName(id, window)}</dt><dd>{window.remaining.toFixed(1)}%{window.resetsAt && !previous ? ` · ${date(window.resetsAt)} 重置` : ""}</dd></div>)}
+              {reading.resetCredits !== null && <div><dt>重置卡</dt><dd>{reading.resetCredits.length} 张</dd></div>}
+            </dl>
+          </>}
           {latest?.error&&<p className="source-error">{latest.error}</p>}
           {latest&&<details className="source-diagnostics"><summary>检测详情</summary><dl>
             <div><dt>最近检测</dt><dd>{date(latest.at)} · {latest.durationMs} ms</dd></div>

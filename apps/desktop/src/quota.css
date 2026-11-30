@@ -27,6 +27,7 @@
 .source-state { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 20px; font-size: 11px; background: #ffffff09; color: #a1a1aa; }
 .source-state.connected { color: #a3d4b8; background: #7ac49815; }.source-state.failed { color: #d7b58b; background: #c9984e14; }
 .source-description { margin: 12px 0; }
+.source-previous-reading { display: flex; align-items: center; gap: 5px; color: #d7b58b; font-size: 12px; margin: 0 0 3px; }
 .source-card dl { margin: 16px 0; font-size: 12px; }
 .source-card dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
 .source-card dt { color: #93939f; flex-shrink: 0; }.source-card dd { margin: 0; text-align: right; overflow-wrap: anywhere; min-width: 0; }

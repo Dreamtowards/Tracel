@@ -9,7 +9,14 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use tracel_quota::{HistoryPage, Snapshot, Store, PERIOD_MS, PROVIDERS};
+use tracel_quota::{HistoryPage, Reading, Snapshot, Store, PERIOD_MS, PROVIDERS};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviousReading {
+    at: u64,
+    reading: Reading,
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,10 +25,36 @@ pub struct Status {
     enabled: Vec<String>,
     busy: Vec<String>,
     latest: Vec<Snapshot>,
+    previous_readings: HashMap<String, PreviousReading>,
     storage_error: Option<String>,
     revision: u64,
     history_cursor: u64,
     next_check_at: HashMap<String, u64>,
+}
+
+impl Status {
+    fn record_attempt(&mut self, snapshot: Snapshot) {
+        let provider = &snapshot.provider;
+        if snapshot.reading.is_some() {
+            self.previous_readings.remove(provider);
+        } else if let Some(previous) = self
+            .latest
+            .iter()
+            .find(|attempt| &attempt.provider == provider)
+        {
+            if let Some(reading) = &previous.reading {
+                self.previous_readings.insert(
+                    provider.clone(),
+                    PreviousReading {
+                        at: previous.at,
+                        reading: reading.clone(),
+                    },
+                );
+            }
+        }
+        self.latest.retain(|attempt| &attempt.provider != provider);
+        self.latest.push(snapshot);
+    }
 }
 enum Action {
     Check(String),
@@ -49,6 +82,7 @@ impl Monitor {
             enabled: vec![],
             busy: vec![],
             latest: vec![],
+            previous_readings: HashMap::new(),
             storage_error: None,
             revision: 0,
             history_cursor: 0,
@@ -64,15 +98,27 @@ impl Monitor {
                 }
                 Err(e) => status.storage_error = Some(e),
             }
-            match db.history_cursor().and_then(|cursor| {
-                let since = super::telemetry::now_ms().saturating_sub(30 * 86400000);
-                Ok((cursor, db.latest(since)?))
-            }) {
-                Ok((cursor, latest)) => {
-                    status.history_cursor = cursor;
-                    status.latest = latest;
-                }
+            match db.history_cursor() {
+                Ok(cursor) => status.history_cursor = cursor,
                 Err(e) => status.storage_error = Some(e),
+            }
+            for provider in PROVIDERS {
+                let latest = match db.latest(provider, false) {
+                    Ok(Some(latest)) => latest,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        status.storage_error = Some(e);
+                        continue;
+                    }
+                };
+                if latest.reading.is_none() {
+                    match db.latest(provider, true) {
+                        Ok(Some(previous)) => status.record_attempt(previous),
+                        Ok(None) => (),
+                        Err(e) => status.storage_error = Some(e),
+                    }
+                }
+                status.record_attempt(latest);
             }
         } else {
             status.storage_error = store.as_ref().err().cloned();
@@ -147,8 +193,7 @@ impl Monitor {
                                 Err(error) => s.storage_error = Some(error),
                             }
                             s.busy.retain(|p| p != &provider);
-                            s.latest.retain(|v| v.provider != provider);
-                            s.latest.push(snapshot);
+                            s.record_attempt(snapshot);
                             s.revision += 1;
                             if s.enabled.contains(&provider) {
                                 due.insert(
@@ -381,6 +426,83 @@ pub async fn quota_history(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tracel_quota::Window;
+
+    #[test]
+    fn failed_attempts_keep_the_last_reading_across_restart_until_recovery() {
+        fn successful_reading(remaining: f64) -> Reading {
+            Reading {
+                account_id: "fixture".into(),
+                account_name: String::new(),
+                plan: "pro".into(),
+                windows: vec![Window {
+                    id: "weekly".into(),
+                    name: "每周".into(),
+                    remaining,
+                    resets_at: None,
+                    cycle_ms: None,
+                }],
+                reset_credits: None,
+            }
+        }
+
+        let path = std::env::temp_dir().join(format!(
+            "tracel-quota-fallback-{}-{}.sqlite3",
+            std::process::id(),
+            super::super::telemetry::now_ms()
+        ));
+        {
+            let db = Store::open(&path).unwrap();
+            let mut snapshot = Snapshot {
+                provider: "opencode-go".into(),
+                at: 1,
+                duration_ms: 0,
+                executable: None,
+                reading: Some(successful_reading(34.)),
+                error_code: None,
+                error: None,
+            };
+            db.append(&snapshot).unwrap();
+            snapshot.reading = None;
+            snapshot.error_code = Some("query_failed".into());
+            snapshot.error = Some("fixture".into());
+            for at in [2, 3] {
+                snapshot.at = at;
+                db.append(&snapshot).unwrap();
+            }
+        }
+        {
+            let monitor = Monitor::with_probe(path.clone(), |provider, _| Snapshot {
+                provider: provider.into(),
+                at: 4,
+                duration_ms: 0,
+                executable: None,
+                reading: Some(successful_reading(75.)),
+                error_code: None,
+                error: None,
+            })
+            .unwrap();
+            let status = monitor.status();
+            assert_eq!(status.latest[0].at, 3);
+            assert_eq!(status.latest[0].error_code.as_deref(), Some("query_failed"));
+            let fallback = &status.previous_readings["opencode-go"];
+            assert_eq!(fallback.at, 1);
+            assert_eq!(fallback.reading.windows[0].remaining, 34.);
+            monitor.check("opencode-go".into()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !monitor.status().busy.is_empty() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let recovered = monitor.status();
+            assert!(recovered.previous_readings.is_empty());
+            assert_eq!(
+                recovered.latest[0].reading.as_ref().unwrap().windows[0].remaining,
+                75.
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn catalog_and_native_collectors_agree() {
         let catalog = source_tools();

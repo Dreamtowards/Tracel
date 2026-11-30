@@ -10,6 +10,8 @@ OpenCode Go reads the dedicated `OPENCODE_GO_API_KEY` from the Tracel process en
 
 Use **立即检测** to query and archive one snapshot. The **每五分钟采集** checkbox independently opts into repeat collection and schedules the first query immediately. The source card separately reports installation evidence, the latest quota-query result, and the next scheduled check. Claude Code, Gemini CLI, TRAE, WorkBuddy, and CodeBuddy currently have display and documentation links for their available usage surfaces.
 
+After a failed check, the card keeps the previous successful balance with its timestamp and separately shows the latest error. On restart, the worker restores both from the local archive. The timeline continues to treat the failed attempt as a gap.
+
 ## Antigravity diagnostics (0.2.29)
 
 Windows CLI discovery additionally checks the official LOCALAPPDATA/agy/bin installation directory. A fixed documentation link is available on the Antigravity card. The current collector still uses agy only: the installed desktop App's authenticated local quota interface is not yet integrated. No browser login, new OAuth grant, credential read or quota endpoint was added by this UI refinement.

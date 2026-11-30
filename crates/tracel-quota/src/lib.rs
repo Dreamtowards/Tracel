@@ -5,7 +5,7 @@ pub mod cursor;
 pub mod opencode;
 pub mod process;
 pub mod qoder;
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -93,6 +93,7 @@ impl Store {
         let tx = db.transaction().map_err(|e| e.to_string())?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS quota_snapshots (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, provider TEXT NOT NULL, payload TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS quota_snapshots_at ON quota_snapshots(at, id);
+            CREATE INDEX IF NOT EXISTS quota_snapshots_provider ON quota_snapshots(provider, id);
             CREATE TABLE IF NOT EXISTS quota_settings (provider TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
             PRAGMA user_version=1;").map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
@@ -121,21 +122,22 @@ impl Store {
             .map_err(|e| e.to_string())
             .and_then(|id| u64::try_from(id).map_err(|_| "Invalid quota history cursor".into()))
     }
-    pub fn latest(&self, since: u64) -> Result<Vec<Snapshot>, String> {
-        let mut query = self
-            .0
-            .prepare("SELECT payload FROM quota_snapshots WHERE id IN (SELECT max(id) FROM quota_snapshots WHERE at>=?1 GROUP BY provider)")
-            .map_err(|e| e.to_string())?;
-        let rows = query
-            .query_map(
-                [i64::try_from(since).map_err(|_| "Invalid timestamp")?],
-                |r| r.get::<_, String>(0),
-            )
-            .map_err(|e| e.to_string())?;
-        rows.map(|row| {
-            serde_json::from_str(&row.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
-        })
-        .collect()
+    pub fn latest(
+        &self,
+        provider: &str,
+        successful_only: bool,
+    ) -> Result<Option<Snapshot>, String> {
+        let sql = if successful_only {
+            "SELECT payload FROM quota_snapshots WHERE provider=?1 AND json_type(payload, '$.reading')='object' ORDER BY id DESC LIMIT 1"
+        } else {
+            "SELECT payload FROM quota_snapshots WHERE provider=?1 ORDER BY id DESC LIMIT 1"
+        };
+        self.0
+            .query_row(sql, [provider], |row| row.get::<_, String>(0))
+            .optional()
+            .map_err(|e| e.to_string())?
+            .map(|payload| serde_json::from_str(&payload).map_err(|e| e.to_string()))
+            .transpose()
     }
     pub fn history_page(
         &self,
@@ -259,7 +261,16 @@ mod tests {
             second_id
         );
         assert_eq!(db.history_cursor().unwrap(), second_id);
-        assert!(db.latest(0).unwrap()[0].reading.is_none());
+        assert!(db
+            .latest("codex", false)
+            .unwrap()
+            .unwrap()
+            .reading
+            .is_none());
+        let last_success = db.latest("codex", true).unwrap().unwrap();
+        assert_eq!(last_success.at, 1);
+        assert_eq!(last_success.reading.unwrap().windows[0].remaining, 0.);
+        assert!(db.latest("qoder", true).unwrap().is_none());
     }
 
     #[test]
