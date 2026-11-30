@@ -56,7 +56,18 @@ pub struct Telemetry {
     database_path: PathBuf,
 }
 
+#[derive(Serialize)]
+pub struct IslandStatus {
+    settings: CollectionSettings,
+    latest: Option<SystemObservation>,
+}
+
 impl Telemetry {
+    /// Read the existing in-memory snapshot without database metadata I/O or new sampling.
+    pub fn island_status(&self) -> IslandStatus {
+        let inner = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+        IslandStatus { settings: inner.settings.clone(), latest: inner.latest.clone() }
+    }
     #[cfg(test)]
     pub fn new(settings_path: PathBuf) -> std::io::Result<Self> {
         let database_path = settings_path.with_file_name("activity.sqlite3");

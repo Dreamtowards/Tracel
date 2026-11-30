@@ -1,0 +1,608 @@
+.island-window,
+.island-window #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent !important;
+}
+.island-viewport {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 12px 16px;
+  box-sizing: border-box;
+}
+.island-viewport.dock-bottom {
+  align-items: flex-end;
+}
+.tracel-island,
+.tracel-island * {
+  box-sizing: border-box;
+}
+.tracel-island {
+  --island-bg: #080808;
+  --island-card: #202022;
+  --island-line: #ffffff1a;
+  --island-text: #ffffff;
+  --island-muted: #b3b3b8;
+  --island-accent: #ffffff;
+  --island-dim: #39393c;
+  position: relative;
+  flex: none;
+  width: min(248px, calc(100vw - 32px));
+  height: 48px;
+  border-radius: 24px;
+  overflow: hidden;
+  color: var(--island-text);
+  background: var(--island-bg);
+  border: 1px solid #ffffff1a;
+  box-shadow: 0 8px 24px #00000030;
+  font:
+    12px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI Variable",
+    "Segoe UI",
+    "Microsoft YaHei UI",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  isolation: isolate;
+  transition:
+    width 380ms cubic-bezier(0.2, 0.85, 0.18, 1),
+    height 380ms cubic-bezier(0.2, 0.85, 0.18, 1),
+    border-radius 380ms cubic-bezier(0.2, 0.85, 0.18, 1),
+    background 180ms;
+}
+.tracel-island.cream {
+  --island-bg: #f5f5f7;
+  --island-card: #e8e8ed;
+  --island-line: #00000015;
+  --island-text: #1d1d1f;
+  --island-muted: #626267;
+  --island-accent: #1d1d1f;
+  --island-dim: #d2d2d7;
+  border-color: #00000012;
+}
+.tracel-island.is-expanded {
+  width: min(460px, calc(100vw - 32px));
+  height: 280px;
+  border-radius: 28px;
+}
+.tracel-island button {
+  appearance: none;
+  border: 0;
+  color: var(--island-text);
+  background: none;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.tracel-island button:focus-visible {
+  outline: 2px solid var(--island-accent);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.tracel-island strong,
+.tracel-island time {
+  color: var(--island-text);
+}
+.island-header {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+}
+.tracel-island .island-clockline {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.island-clockline time {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+.island-date,
+.island-weekday {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--island-muted);
+}
+.is-expanded .island-clockline {
+  justify-content: flex-start;
+  gap: 12px;
+}
+.is-expanded .island-clockline time {
+  font-size: 23px;
+}
+.tracel-island:not(.is-expanded) .island-header {
+  height: 46px;
+  padding: 0 14px;
+}
+.tracel-island .island-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--island-muted);
+}
+.tracel-island .island-icon:hover {
+  background: var(--island-card);
+  color: var(--island-text);
+}
+.island-expanded-content {
+  display: flex;
+  flex-direction: column;
+  height: calc(100% - 56px);
+  opacity: 0;
+  transform: translateY(5px);
+  transition:
+    opacity 100ms,
+    transform 200ms;
+  pointer-events: none;
+}
+.is-expanded .island-expanded-content {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 90ms;
+  pointer-events: auto;
+}
+.island-tabpanel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--island-dim) transparent;
+}
+.island-pagination {
+  flex: none;
+  height: 34px;
+  margin-bottom: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tracel-island .island-pagination button {
+  position: relative;
+  width: 26px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.island-page-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--island-muted);
+  opacity: 0.4;
+  transition:
+    opacity 160ms,
+    background 160ms;
+}
+.island-pagination button[aria-selected="true"] .island-page-dot {
+  background: var(--island-text);
+  opacity: 1;
+}
+.island-pagination button:hover .island-page-dot {
+  opacity: 1;
+}
+.island-dot-label {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  transform: translate(-50%, 3px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--island-card);
+  color: var(--island-text);
+  font-size: 11px;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 120ms,
+    transform 120ms;
+}
+.island-pagination button:hover .island-dot-label,
+.island-pagination button:focus-visible .island-dot-label {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+.island-context-menu {
+  position: absolute;
+  top: 48px;
+  right: 16px;
+  width: 154px;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--island-card);
+  border: 1px solid var(--island-line);
+  box-shadow: 0 8px 24px #00000040;
+  z-index: 10;
+}
+.tracel-island .island-context-menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.tracel-island .island-context-menu button:hover {
+  background: var(--island-dim);
+}
+.island-overview,
+.island-quota,
+.island-focus {
+  animation: island-content-in 160ms ease-out;
+}
+.island-overview {
+  padding: 12px 22px;
+}
+.island-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  gap: 20px;
+}
+.island-metrics > div {
+  min-width: 0;
+}
+.island-metrics span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--island-muted);
+}
+.island-metrics strong {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 26px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.island-metrics i,
+.island-quota-grid i {
+  display: block;
+  margin-top: 8px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--island-card);
+  overflow: hidden;
+}
+.island-metrics b,
+.island-quota-grid b {
+  display: block;
+  height: 100%;
+  background: var(--island-accent);
+  border-radius: 3px;
+  transition: width 300ms;
+}
+.island-metrics .island-network {
+  border-left: 1px solid var(--island-line);
+  padding-left: 18px;
+}
+.island-network strong {
+  font-size: 13px;
+  margin-top: 9px;
+}
+.island-network small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--island-muted);
+}
+.tracel-island .island-media {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  margin-top: 22px;
+  text-align: left;
+}
+.island-album {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--island-text);
+  background: var(--island-card);
+  flex: none;
+}
+.island-media > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.island-media strong,
+.island-media small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.island-media strong {
+  font-size: 12px;
+  font-weight: 500;
+}
+.island-media small {
+  font-size: 11px;
+  color: var(--island-muted);
+  margin-top: 2px;
+}
+.island-media > svg {
+  color: var(--island-muted);
+}
+.tracel-island .island-status {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--island-muted);
+}
+.island-quota {
+  padding: 18px 22px;
+}
+.island-quota-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+.island-quota-grid > div {
+  border-radius: 14px;
+  background: var(--island-card);
+  padding: 11px 12px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 8px;
+}
+.island-quota-grid span {
+  color: var(--island-text);
+  text-transform: capitalize;
+  font-size: 12px;
+  min-width: 0;
+}
+.island-quota-grid small {
+  display: block;
+  color: var(--island-muted);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 120px;
+}
+.island-quota-grid strong {
+  font-size: 23px;
+  font-weight: 500;
+}
+.island-quota-grid i {
+  grid-column: 1 / -1;
+  background: var(--island-dim);
+  margin-top: 4px;
+}
+.island-empty {
+  min-height: 150px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--island-muted);
+}
+.tracel-island .island-empty button {
+  color: var(--island-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+}
+.island-focus {
+  padding: 22px 20px 12px;
+  text-align: center;
+}
+.island-countdown {
+  display: block;
+  font-size: 58px;
+  line-height: 1.15;
+  font-weight: 350;
+  letter-spacing: -2px;
+  font-variant-numeric: tabular-nums;
+}
+.island-focus-caption {
+  font-size: 11px;
+  color: var(--island-muted);
+}
+.island-focus-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.tracel-island .island-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--island-accent);
+  color: var(--island-bg);
+  padding: 8px 22px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.island-focus-progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--focus-progress);
+  height: 2px;
+  background: var(--island-accent);
+}
+@keyframes island-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tracel-island,
+  .tracel-island * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (max-width: 400px) {
+  .island-metrics {
+    gap: 12px;
+  }
+  .island-header {
+    gap: 8px;
+  }
+  .island-date {
+    font-size: 11px;
+  }
+}
+
+.island-settings {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 32px 36px 48px;
+  color: #ffffff;
+}
+.island-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.island-settings h1 {
+  margin: 0;
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+.island-settings .island-launch {
+  appearance: none;
+  border: 0;
+  border-radius: 18px;
+  min-width: 76px;
+  padding: 8px 20px;
+  background: #ffffff;
+  color: #111113;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.island-settings .island-launch.is-open {
+  background: #2c2c2e;
+  color: #ffffff;
+}
+.island-settings .island-launch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.island-preview-scene {
+  height: 350px;
+  position: relative;
+  border: 1px solid #2c2c2e;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #1c1c1e;
+}
+.island-preview-stage {
+  position: absolute;
+  inset: 28px 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+.island-preview-stage.dock-bottom {
+  align-items: flex-end;
+}
+.island-preview-stage .tracel-island {
+  max-width: calc(100% - 32px);
+}
+.island-options {
+  margin-top: 24px;
+  padding: 0 20px;
+  border-radius: 16px;
+  background: #1c1c1e;
+}
+.island-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 68px;
+}
+.island-option-row + .island-option-row {
+  border-top: 1px solid #333336;
+}
+.island-settings .island-option-row h2 {
+  margin: 0;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: #ffffff;
+}
+.island-segmented {
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+  background: #111113;
+}
+.island-settings .island-segmented button {
+  appearance: none;
+  border: 0;
+  min-width: 64px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  background: transparent;
+  color: #b3b3b8;
+  font-size: 12px;
+  cursor: pointer;
+}
+.island-settings .island-segmented button[aria-pressed="true"] {
+  background: #3a3a3c;
+  color: #ffffff;
+}
+.island-settings .island-segmented button:hover {
+  color: #ffffff;
+}
+.island-settings .island-settings-error {
+  margin: 16px 0 0;
+  color: #ff9b94;
+  font-size: 12px;
+}
+@media (max-width: 900px) {
+  .island-settings {
+    padding: 24px;
+  }
+}

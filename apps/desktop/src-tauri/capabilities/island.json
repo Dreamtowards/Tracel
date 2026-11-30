@@ -1,0 +1,6 @@
+{
+  "identifier": "island",
+  "description": "First-party island view. No filesystem, shell, dialog or window-creation permissions.",
+  "windows": ["island"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

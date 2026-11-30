@@ -5,6 +5,7 @@ mod autostart;
 mod categories;
 mod file_usage;
 mod instance;
+mod island;
 mod quota;
 mod screen_timeout;
 mod startup;
@@ -254,7 +255,7 @@ fn main() {
         .plugin(tauri_plugin_fs::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["splash"])
+                .with_denylist(&["splash", "island"])
                 // Geometry is restored while hidden; only startup controls visibility.
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::all()
@@ -263,6 +264,7 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
+            app.manage(island::Controller::default());
             let path = app.path().app_config_dir()?.join("collection.json");
             let database_path = app.path().app_local_data_dir()?.join("activity.sqlite3");
             app.manage(telemetry::Telemetry::with_database(path, database_path)?);
@@ -274,6 +276,13 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            island::island_open,
+            island::island_is_open,
+            island::island_close,
+            island::island_dock,
+            island::island_hit_region,
+            island::island_open_main,
+            island::island_snapshot,
             startup::frontend_ready,
             quota::quota_status,
             quota::quota_check,
@@ -308,6 +317,12 @@ fn main() {
             set_display_timeout,
             display_off
         ])
+        .on_window_event(|window, event| {
+            // Preserve the existing lifecycle: closing the main client still stops collection.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(island) = window.app_handle().get_webview_window(island::LABEL) { let _ = island.destroy(); }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("failed to build Tracel desktop client");
     app.run(|app, event| {

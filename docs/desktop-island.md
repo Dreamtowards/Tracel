@@ -1,0 +1,25 @@
+# Desktop island
+
+The Desktop sidebar's **灵动岛** page contains an interactive preview and **开启**. The overlay supports a collapsed capsule, hover expansion, delayed collapse, pinning, top/bottom docking, dark/light themes, system metrics, existing AI quota readings and a 25-minute focus timer. Open-app actions return to the existing Timeline, AI quota or data-source page. Escape dismisses an unpinned/focused panel. Opening the overlay does not enable any collector or provider.
+
+Version 0.2.41 replaces the green presentation with neutral black/white surfaces, white primary text and readable gray secondary text on dark backgrounds. Settings retain only the title, open/close action, preview, appearance and position. Marketing copy, implementation labels, decorative backgrounds, character art, greetings and repeated interaction hints are removed. The stored `midnight`/`cream` identifiers remain compatible and now select neutral dark/light surfaces.
+
+The 0.2.41 presentation was checked in an isolated headless browser against the production bundle: settings title/labels and dark-island text/numbers compute to white (`#ffffff`), the dark surface is `#080808`, and the light theme uses `#1d1d1f` on `#f5f5f7`. Dark, light and focus screenshots are stored under ignored `target/island-0.2.41-*.png`; there were no page errors. This does not replace native-window hit-testing acceptance.
+
+Version 0.2.42 puts time first, then date, then weekday with explicit spacing. The header has no icons or close button. Three small dots at the bottom select State, Quota and Focus; labels appear on hover or keyboard focus. A right-click menu provides open-client, pin, settings and close-island actions. The overlay sets an explicit transparent WebView background as well as disabling OS decorations. On its first successful hit-region/reveal, the main client minimizes; closing the overlay through its menu restores the main client. The user is performing native acceptance; the agent does not switch the running client automatically.
+
+The 0.2.42 production bundle passed isolated browser checks for header order/spacing, bottom pagination placement, hidden-until-hover labels, mouse/keyboard switching, context-menu availability and collapse. Expanded, collapsed, focus and menu screenshots are under ignored `target/island-0.2.42-*.png`. Root TypeScript/tests/build and Rust check/tests passed. No live native-window interaction was performed for this release at the user's request.
+
+The overlay requires the native Windows client for positioning and click-through. `npm run dev:desktop:ui` also serves `/island.html` for isolated UI work; browser previews have no fabricated native measurements. `npm run dev:desktop` runs the native application. The overlay opens manually each session. Closing just the overlay leaves the main client running; closing the main client exits both. Focus deadlines are local UI state, not scheduled OS alarms; no sound or notification is emitted when the app is closed.
+
+## Reference
+
+The user requested a Tauri implementation inspired by [Daozai](https://github.com/Renly1994/xiaotang-daozai). A shallow reference checkout is stored under ignored `target/reference/xiaotang-daozai`, inspected at commit `d7659dc647293a3465897c13800e5dc9f9a778fb`. In particular, `src/anim.rs`, `src/shape.rs` and `src/native.rs` informed the interaction/shape/OS-hit-region investigation. Daozai is MIT licensed, copyright 2026 小唐的Token and Daozai contributors; the reference checkout retains its license. This implementation uses original React/CSS presentation and a new Tauri host module; no Daozai source, character assets, shaders or plugin packages are bundled. No compatibility with its plugin SDK is claimed.
+
+## Validation
+
+Automated coverage checks that disabled/expired/future samples are never shown as live, observed zero remains zero, focus deadlines do not drift after throttling, disabled quota providers are excluded, retained readings are marked stale, invalid appearance settings fall back, and invalid native hit rectangles are rejected. Run the repository's root typecheck, tests, build, Rust check and Rust tests.
+
+Native acceptance covers opening without focus theft, transparent-margin and rounded-corner click-through, hover expansion/collapse (including pointer reversal), pin/unpin, tab interaction, focus pause/resume/reset, shared theme/dock updates, returning to the main client, closing/reopening and main-window shutdown. Multi-monitor hot-plug and mixed-DPI configurations need hardware validation; fullscreen auto-avoidance, dragging, media control, lyrics, weather, plugins and true desktop glass materials are outside this first version.
+
+For this implementation, root typecheck, unit tests, production build, Rust check/tests and the Windows release EXE build passed. The user opted to perform interactive acceptance themselves, so native visual behavior and click-through are not yet manually verified. The previously running 0.2.39 client was not closed or replaced by the agent.

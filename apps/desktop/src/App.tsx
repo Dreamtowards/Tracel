@@ -25,6 +25,8 @@ import { useCollection } from "./useCollection";
 import { useCategories } from "./useCategories";
 import { useAppearance } from "./useAppearance";
 import Navigation, { type Page } from "./Navigation";
+import IslandSettings from "./island/IslandSettings";
+import { listen } from "@tauri-apps/api/event";
 
 class ClientBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -52,6 +54,14 @@ export default function App() {
 function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearance> }) {
   const { t, locale } = useI18n();
   const [page, setPage] = useState<Page>("timeline");
+  useEffect(() => {
+    if (!nativeClient) return;
+    let active = true;
+    const listener = listen<string>("island:navigate", event => {
+      if (active && ["timeline", "quota", "metrics", "island"].includes(event.payload)) setPage(event.payload as Page);
+    });
+    return () => { active = false; void listener.then(unlisten => unlisten()); };
+  }, []);
   useDesktopTheme(appearance.accent, appearance.zoom, locale);
   const ui = useRef<HTMLDivElement>(null);
   useEffect(() => { ui.current?.querySelector(".tx-main")?.scrollTo(0, 0); }, [page]);
@@ -104,7 +114,7 @@ function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearanc
         onShowTimeline={() => setPage("timeline")}
         captureLabel={t(nativeClient ? "Recorded metrics" : "Demo capture")}
         navigation={<Navigation page={page} expanded={appearance.expanded} width={appearance.navigationWidth} onWidth={appearance.setNavigationWidth} onToggle={appearance.toggleNavigation} onNavigate={setPage} onAbout={() => about.current?.showModal()} />}
-        pageContent={page === "quota" ? <QuotaPage quota={quota} onSources={() => { setSourcesTab("ai"); setPage("metrics"); }} /> : page === "audio" ? <Audio monitor={audio} media={media} /> : page === "settings" ? <Settings categories={categories} status={collection.status} error={collection.error} onTimeline={() => setPage("timeline")} zoom={appearance.zoom} onZoom={appearance.setZoom} accent={appearance.accent} onAccent={appearance.setAccent} language={appearance.language} onLanguage={appearance.setLanguage} /> : page === "utilities" ? <Utilities status={collection.status} busy={collection.busy} error={collection.error} onAwake={collection.changeAwake} /> : page === "metrics" ? <DataSources quota={quota} initialTab={sourcesTab} onTabChange={setSourcesTab} system={<SystemMetrics gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} /> : undefined}
+        pageContent={page === "island" ? <IslandSettings onNavigate={setPage} /> : page === "quota" ? <QuotaPage quota={quota} onSources={() => { setSourcesTab("ai"); setPage("metrics"); }} /> : page === "audio" ? <Audio monitor={audio} media={media} /> : page === "settings" ? <Settings categories={categories} status={collection.status} error={collection.error} onTimeline={() => setPage("timeline")} zoom={appearance.zoom} onZoom={appearance.setZoom} accent={appearance.accent} onAccent={appearance.setAccent} language={appearance.language} onLanguage={appearance.setLanguage} /> : page === "utilities" ? <Utilities status={collection.status} busy={collection.busy} error={collection.error} onAwake={collection.changeAwake} /> : page === "metrics" ? <DataSources quota={quota} initialTab={sourcesTab} onTabChange={setSourcesTab} system={<SystemMetrics gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} /> : undefined}
       />
       <div className="desktop-notice" role="status" aria-live="polite">{t(notice)}</div>
       <dialog ref={about} className="desktop-about" onClick={(event) => { if (event.target === event.currentTarget) about.current?.close(); }}>
