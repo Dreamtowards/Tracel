@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import SolidIcon from "./SolidIcon";
+import { ListMusic } from "lucide-react";
 import { islandNative } from "./useIsland";
 import { useMedia } from "./useMedia";
 import { mediaPosition, mediaTime } from "./mediaModel";
@@ -154,7 +155,7 @@ export default function MediaPage({ active }: { active: boolean }) {
             title="歌词"
             onClick={() => setLyricsOpen((value) => !value)}
           >
-            <SolidIcon name="lyrics" size={17} />
+            <ListMusic size={18} />
           </button>
         </div>
         {volumeOpen && (

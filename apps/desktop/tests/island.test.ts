@@ -11,6 +11,8 @@ import {
   type IslandSnapshot,
   defaultPreferences,
   islandSize,
+  widgetValue,
+  reorderWidget,
 } from "../src/island/model";
 import type { QuotaStatus } from "@tracel/quota/local";
 
@@ -85,18 +87,12 @@ test("quota excludes disabled providers and labels retained readings after a fai
 test("malformed appearance settings fall back to supported themes and docks", () => {
   assert.deepEqual(parsePreferences("{"), defaultPreferences);
   assert.deepEqual(parsePreferences('{"dock":"left","theme":"custom"}'), {
-    dock: "top",
-    theme: "midnight",
-    width: 460,
-    height: 320,
-    padding: 20,
+    ...defaultPreferences,
   });
   assert.deepEqual(parsePreferences('{"dock":"bottom","theme":"cream"}'), {
+    ...defaultPreferences,
     dock: "bottom",
     theme: "cream",
-    width: 460,
-    height: 320,
-    padding: 20,
   });
 });
 
@@ -106,6 +102,77 @@ test("island sizing bounds old preferences, invalid values and oversized gesture
   assert.deepEqual(parsePreferences('{"width":530,"height":400}'), {
     ...defaultPreferences,
     width: 530,
-    height: 400,
   });
+});
+
+test("island material settings migrate old height and validate widget identities without losing order", () => {
+  const preferences = parsePreferences(
+    JSON.stringify({
+      height: 600,
+      glass: true,
+      shader: "yes",
+      shaderBlur: -5,
+      overlayBlur: 99,
+      widgets: ["gpu", "cpu", "gpu", "invalid", "networkDown"],
+      widgetLayout: "stacked",
+    }),
+  );
+  assert.equal("height" in preferences, false);
+  assert.equal(preferences.glass, true);
+  assert.equal(preferences.shader, false);
+  assert.equal(preferences.shaderBlur, 0);
+  assert.equal(preferences.overlayBlur, 32);
+  assert.equal(preferences.widgetLayout, "stacked");
+  assert.deepEqual(preferences.widgets, ["gpu", "cpu", "networkDown"]);
+  assert.equal(
+    parsePreferences('{"shaderBlur":"12","overlayBlur":null}').shaderBlur,
+    8,
+  );
+  assert.equal(
+    parsePreferences('{"shaderBlur":"12","overlayBlur":null}').overlayBlur,
+    12,
+  );
+  assert.deepEqual(reorderWidget(["cpu", "gpu", "memory"], "memory", "cpu"), [
+    "memory",
+    "cpu",
+    "gpu",
+  ]);
+});
+
+test("collapsed widgets show only fresh enabled source data and preserve observed zeros", () => {
+  const snapshot = {
+    collection: {
+      settings: {
+        enabled: true,
+        cpu: true,
+        gpu: true,
+        ram: true,
+        network: true,
+        disk: true,
+      },
+      latest: {
+        capturedAtMs: 20_000,
+        cpuPercent: 0,
+        gpus: [{ utilizationPercent: 0 }, { utilizationPercent: 62 }],
+        memoryUsedBytes: 0,
+        memoryTotalBytes: 1000,
+        networkReceiveBytesPerSecond: 1024,
+        networkSendBytesPerSecond: 0,
+        diskReadBytesPerSecond: 0,
+        diskWriteBytesPerSecond: 1048576,
+      },
+    },
+  } as IslandSnapshot;
+  assert.equal(widgetValue("cpu", snapshot, 22_000), "0%");
+  assert.equal(widgetValue("gpu", snapshot, 22_000), "62%");
+  assert.equal(widgetValue("memory", snapshot, 22_000), "0%");
+  assert.equal(widgetValue("networkDown", snapshot, 22_000), "1.0 KB/s");
+  assert.equal(widgetValue("networkUp", snapshot, 22_000), "0 B/s");
+  assert.equal(widgetValue("diskRead", snapshot, 22_000), "0 B/s");
+  assert.equal(widgetValue("diskWrite", snapshot, 22_000), "1.0 MB/s");
+  snapshot.collection.settings.gpu = false;
+  assert.equal(widgetValue("gpu", snapshot, 22_000), "—");
+  assert.equal(widgetValue("cpu", snapshot, 28_001), "—");
+  snapshot.collection.settings.enabled = false;
+  assert.equal(widgetValue("networkDown", snapshot, 22_000), "—");
 });

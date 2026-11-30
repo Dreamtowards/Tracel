@@ -21,20 +21,23 @@ function IslandWindow() {
   } = useIslandPreferences();
   const appliedSize = useRef({
     width: preferences.width,
-    height: preferences.height,
+    height: 320,
   });
   const { snapshot, error } = useIslandSnapshot();
   const frame = useRef<HTMLElement>(null);
   const [windowError, setWindowError] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const startSnap = useRef<() => void>(() => {});
   const attached = useRef<Attachment | null>(null);
   const surfaceReady = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     if (!islandNative) return;
     surfaceReady.current = invoke("island_surface", {
       theme: preferences.theme,
+      glass: preferences.glass,
     }).catch(() => setWindowError("无法更新窗口背景"));
-  }, [preferences.theme]);
+  }, [preferences.theme, preferences.glass]);
   useEffect(() => {
     if (!islandNative) return;
     let active = true;
@@ -55,14 +58,19 @@ function IslandWindow() {
           rect: { x: b.x, y: b.y, width: b.width, height: b.height, radius },
         });
         if (active && !done) timer = setTimeout(() => void snap(), 160);
+        else if (active) setDragging(false);
       } catch {
-        if (active) setWindowError("无法吸附到屏幕边缘");
+        if (active) {
+          setWindowError("无法吸附到屏幕边缘");
+          setDragging(false);
+        }
       }
     };
     const schedule = () => {
       clearTimeout(timer);
       timer = setTimeout(() => void snap(), 180);
     };
+    startSnap.current = schedule;
     void listen<Attachment | null>("island:attachment", (event) => {
       attached.current = event.payload;
       setAttachment(event.payload);
@@ -82,20 +90,17 @@ function IslandWindow() {
     };
   }, []);
   useEffect(() => {
-    if (
-      !islandNative ||
-      (appliedSize.current.width === preferences.width &&
-        appliedSize.current.height === preferences.height)
-    )
+    if (!islandNative || appliedSize.current.width === preferences.width)
       return;
     appliedSize.current = {
       width: preferences.width,
-      height: preferences.height,
+      height: appliedSize.current.height,
     };
-    void invoke("island_resize", { ...appliedSize.current, edge: "se" }).catch(
-      () => setWindowError("无法调整窗口大小"),
-    );
-  }, [preferences.width, preferences.height]);
+    void invoke("island_resize", {
+      ...appliedSize.current,
+      edge: preferences.dock === "bottom" ? "ne" : "se",
+    }).catch(() => setWindowError("无法调整窗口大小"));
+  }, [preferences.width, preferences.dock]);
   useEffect(() => {
     if (!islandNative) return;
     void invoke("island_dock", { dock: preferences.dock }).catch(() =>
@@ -167,6 +172,7 @@ function IslandWindow() {
       <Island
         frameRef={frame}
         attachment={attachment}
+        dragging={dragging}
         preferences={preferences}
         snapshot={snapshot}
         error={windowError || preferenceError || error}
@@ -176,24 +182,44 @@ function IslandWindow() {
             ? () => {
                 attached.current = null;
                 setAttachment(null);
-                void invoke("island_drag").catch(() =>
-                  setWindowError("无法移动灵动岛"),
-                );
+                setDragging(true);
+                startSnap.current();
+                void invoke("island_drag").catch(() => {
+                  setDragging(false);
+                  setWindowError("无法移动灵动岛");
+                });
               }
             : undefined
         }
         onResize={
           islandNative
             ? async (size, edge: ResizeEdge) => {
-                appliedSize.current = size;
-                await invoke("island_resize", { ...size, edge });
+                const oldHeight = appliedSize.current.height;
+                // Keep enough backing surface for the previous CSS transition frame.
+                // The OS hit region still follows only the visible, content-sized island.
+                const reserved = {
+                  ...size,
+                  height: Math.max(oldHeight, size.height),
+                };
+                appliedSize.current = reserved;
+                await invoke("island_resize", {
+                  ...reserved,
+                  edge:
+                    oldHeight !== reserved.height &&
+                    preferences.dock === "bottom"
+                      ? edge === "w"
+                        ? "nw"
+                        : "ne"
+                      : edge,
+                });
               }
             : undefined
         }
         onSizeChange={(size) => {
-          appliedSize.current = size;
-          change({ ...preferences, ...size });
+          appliedSize.current = { ...appliedSize.current, width: size.width };
+          change({ ...preferences, width: size.width });
         }}
+        onWidgetsChange={(widgets) => change({ ...preferences, widgets })}
         onOpenMain={(page) => {
           if (islandNative)
             void invoke("island_open_main", { page }).catch(() =>

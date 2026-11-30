@@ -1,5 +1,17 @@
 # Desktop island
 
+## 0.2.46
+
+The 0.2.45 work was checkpointed in `65df2a9` before this iteration. Settings now keep theme, frosted glass and animated background independent. Glass requests Windows Acrylic on the transparent island WebView; turning it off removes the effect and restores the theme's opaque clear color. Windows controls the native Acrylic radius. The two 0–32px controls affect the generated background and its overlay separately, with zero disabling that blur. CSS backdrop filtering approximates the material inside the settings preview. Native composition is still a user acceptance item: Tauri's effect helper may silently ignore an unsupported OS effect, and Windows transparency settings can affect it.
+
+`IslandBackdrop.tsx` supplies an optional procedural WebGL fragment shader, capped at 24fps and 1.5 device-pixel ratio. It pauses while the document is hidden, freezes for reduced-motion preference and releases its animation/listeners/GL objects on unmount. A static gradient remains if WebGL is unavailable. Effects are clipped below text and controls, including floating rounded corners and attached notch shapes; neither blur applies to foreground text.
+
+Collapsed widgets include CPU, highest-adapter GPU utilization, RAM, network receive/send and disk read/write. Settings support click-to-add/remove, dragging palette items into the preview, reordering by drop or arrows, and inline/compact layouts. These preferences and their order are shared with the native island. Values use only already enabled, fresh in-memory observations; zero stays zero and disabled/missing/stale sources show a dash. Adding a widget never enables collection. The main and island WebViews disable Tauri's native file-drop interception so HTML drag/drop works on Windows.
+
+Height is no longer stored or selectable. The natural content height drives the visible island, including volume/lyrics and page changes, without internal scrollbars. Only horizontal resize handles remain. The backing WebView keeps a high-water height to accommodate old animation frames while the native hit region follows the actual visible shape; exterior pixels remain outside native hit testing. Expanded dragging survives pointer leave and blur until the mouse is released. The time/date/weekday line is centered with 6px gaps and 12px date/weekday text. Header pin/settings and lyrics actions use standard Lucide Pin/PinOff, Settings and ListMusic icons; media transport remains filled.
+
+Root typecheck/tests/build and Rust check/tests pass. Production-bundle browser checks cover saved independent materials/blur, actual WebGL frame changes, real mouse drag-to-add, ordering, seven live-fixture widgets, centered header, auto height (media 243px, volume 267px, lyrics 295px), no panel scrollbars and drag retention across blur/leave. Screenshots and the isolated mock-IPC script are under ignored `target/island-0.2.46-*` and `target/island-46-review.mjs`. No running client is replaced; the versioned portable EXE is for the user's native glass, drag, shadow and mixed-DPI acceptance.
+
 ## 0.2.45
 
 The header pin now switches between outline and solid without a selected background. The gear is an eight-fold symmetric path bounded within its SVG view box. Date/weekday are 13px beside the 15px clock. Pagination has 18px button spacing; the selected indicator is a 12×6 capsule beside 6×6 dots.

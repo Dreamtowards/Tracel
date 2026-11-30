@@ -13,6 +13,9 @@ import {
   CirclePause,
   Cpu,
   Gauge,
+  Pin,
+  PinOff,
+  Settings,
   RotateCcw,
   Timer,
 } from "lucide-react";
@@ -27,9 +30,13 @@ import {
   type IslandSnapshot,
   islandSize,
   type ResizeEdge,
+  type WidgetId,
+  parseWidgetId,
+  widgetMime,
 } from "./model";
 import MediaPage from "./MediaPage";
-import SolidIcon from "./SolidIcon";
+import IslandBackdrop from "./IslandBackdrop";
+import { WidgetStrip } from "./Widgets";
 import { notchOutline, type Attachment } from "./shape";
 
 type Tab = "media" | "overview" | "quota" | "focus";
@@ -40,6 +47,8 @@ type Props = {
   preview?: boolean;
   frameRef?: RefObject<HTMLElement | null>;
   attachment?: Attachment | null;
+  dragging?: boolean;
+  onWidgetsChange?: (widgets: WidgetId[]) => void;
   onOpenMain: (page: "timeline" | "quota" | "metrics" | "island") => void;
   onClose?: () => void;
   onDrag?: () => void;
@@ -125,6 +134,8 @@ export default function Island({
   preview = false,
   frameRef,
   attachment,
+  dragging = false,
+  onWidgetsChange,
   onOpenMain,
   onClose,
   onDrag,
@@ -147,9 +158,10 @@ export default function Island({
   const [keyboard, setKeyboard] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tab, setTab] = useState<Tab>("media");
-  const [size, setSize] = useState(() =>
-    islandSize(preferences.width, preferences.height),
-  );
+  const [size, setSize] = useState(() => ({
+    width: preferences.width,
+    height: 220,
+  }));
   const sizeRef = useRef(size);
   const [resizing, setResizing] = useState(false);
   const [resizeError, setResizeError] = useState("");
@@ -167,11 +179,11 @@ export default function Island({
   );
   useEffect(() => {
     if (!gesture.current) {
-      const next = islandSize(preferences.width, preferences.height);
+      const next = { ...sizeRef.current, width: preferences.width };
       sizeRef.current = next;
       setSize(next);
     }
-  }, [preferences.width, preferences.height]);
+  }, [preferences.width]);
   const applySize = (next: typeof size, edge: ResizeEdge) => {
     sizeRef.current = next;
     setSize(next);
@@ -197,7 +209,33 @@ export default function Island({
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
-  const expanded = hover || pinned || keyboard || menuOpen || resizing;
+  const expanded =
+    hover || pinned || keyboard || menuOpen || resizing || dragging;
+  const contentRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const [compactHeight, setCompactHeight] = useState(48);
+  const [dropActive, setDropActive] = useState(false);
+  const applyRef = useRef(applySize);
+  applyRef.current = applySize;
+  useEffect(() => {
+    const content = contentRef.current,
+      header = headerRef.current;
+    if (!content || !header) return;
+    const measure = () => {
+      const height = Math.ceil(48 + content.offsetHeight);
+      if (
+        height !== sizeRef.current.height ||
+        preferences.width !== sizeRef.current.width
+      )
+        applyRef.current({ width: sizeRef.current.width, height }, "se");
+      if (!expanded) setCompactHeight(Math.max(48, header.offsetHeight));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    observer.observe(header);
+    measure();
+    return () => observer.disconnect();
+  }, [expanded, preferences.width]);
   const focus = useFocus(preview);
   const sample = currentSample(snapshot, Date.now());
   const enabled = !!snapshot?.collection.settings.enabled;
@@ -368,10 +406,17 @@ export default function Island({
       }}
       className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}`}
       data-attachment={attachment ?? undefined}
+      data-glass={preferences.glass || undefined}
+      data-shader={preferences.shader || undefined}
+      data-drop-active={dropActive || undefined}
+      data-has-widgets={preferences.widgets.length > 0 || undefined}
+      data-widget-layout={preferences.widgetLayout}
       style={
         {
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
+          "--island-compact-height": `${compactHeight}px`,
+          "--island-compact-width": `${preferences.widgets.length ? Math.min(size.width, 104 + preferences.widgets.length * 84) : 104}px`,
           "--island-padding": `${preferences.padding}px`,
           ...(attachment
             ? {
@@ -388,6 +433,41 @@ export default function Island({
         } as CSSProperties
       }
       aria-label="Tracel 灵动岛"
+      onDragOver={(event) => {
+        if (onWidgetsChange && event.dataTransfer.types.includes(widgetMime)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+          setDropActive(true);
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node))
+          setDropActive(false);
+      }}
+      onDrop={(event) => {
+        const widget = parseWidgetId(event.dataTransfer.getData(widgetMime));
+        if (!widget || !onWidgetsChange) return;
+        event.preventDefault();
+        setDropActive(false);
+        const next = preferences.widgets.filter((id) => id !== widget);
+        const target = parseWidgetId(
+          (event.target as HTMLElement).closest<HTMLElement>("[data-widget]")
+            ?.dataset.widget,
+        );
+        const index = target ? next.indexOf(target) : -1;
+        next.splice(index < 0 ? next.length : index, 0, widget);
+        onWidgetsChange(next);
+      }}
+      onDragStart={(event) => {
+        const widget = parseWidgetId(
+          (event.target as HTMLElement).closest<HTMLElement>("[data-widget]")
+            ?.dataset.widget,
+        );
+        if (widget) {
+          event.dataTransfer.setData(widgetMime, widget);
+          event.dataTransfer.effectAllowed = "copyMove";
+        }
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenuOpen(true);
@@ -420,12 +500,14 @@ export default function Island({
         }
       }}
     >
+      <IslandBackdrop preferences={preferences} />
       <header
+        ref={headerRef}
         className="island-header"
         onPointerDown={(event) => {
           if (
             event.button === 0 &&
-            !(event.target as HTMLElement).closest("button")
+            !(event.target as HTMLElement).closest("button,[draggable=true]")
           ) {
             event.preventDefault();
             onDrag?.();
@@ -440,6 +522,13 @@ export default function Island({
           <span className="island-date">{date}</span>
           <span className="island-weekday">{weekday}</span>
         </div>
+        <div className="island-compact-widgets">
+          <WidgetStrip
+            preferences={preferences}
+            snapshot={snapshot}
+            editable={preview}
+          />
+        </div>
         <div className="island-header-actions">
           <button
             className="island-icon"
@@ -451,7 +540,7 @@ export default function Island({
               setKeyboard(false);
             }}
           >
-            <SolidIcon name="pin" size={16} filled={pinned} />
+            {pinned ? <PinOff size={15} /> : <Pin size={15} />}
           </button>
           <button
             className="island-icon"
@@ -459,11 +548,12 @@ export default function Island({
             title="设置"
             onClick={() => onOpenMain("island")}
           >
-            <SolidIcon name="gear" size={16} />
+            <Settings size={16} />
           </button>
         </div>
       </header>
       <div
+        ref={contentRef}
         className="island-expanded-content"
         inert={!expanded}
         aria-hidden={!expanded}
@@ -531,7 +621,7 @@ export default function Island({
           {resizeError}
         </span>
       )}
-      {(["n", "s", "e", "w", "ne", "nw", "se", "sw"] as const).map((edge) => (
+      {(["e", "w"] as const).map((edge) => (
         <div
           key={edge}
           className={`island-resize-handle resize-${edge}`}
@@ -559,23 +649,15 @@ export default function Island({
           onPointerMove={(event) => {
             const start = gesture.current;
             if (!start) return;
-            const dx = (event.screenX - start.x) / start.scale,
-              dy = (event.screenY - start.y) / start.scale;
+            const dx = (event.screenX - start.x) / start.scale;
             applySize(
-              islandSize(
-                start.width +
-                  (start.edge.includes("e")
-                    ? dx
-                    : start.edge.includes("w")
-                      ? -dx
-                      : 0),
-                start.height +
-                  (start.edge.includes("s")
-                    ? dy
-                    : start.edge.includes("n")
-                      ? -dy
-                      : 0),
-              ),
+              {
+                width: islandSize(
+                  start.width + (start.edge === "e" ? dx : -dx),
+                  320,
+                ).width,
+                height: sizeRef.current.height,
+              },
               start.edge,
             );
           }}
@@ -600,15 +682,12 @@ export default function Island({
                 : event.key === "ArrowLeft"
                   ? -10
                   : 0;
-            const dy =
-              event.key === "ArrowDown"
-                ? 10
-                : event.key === "ArrowUp"
-                  ? -10
-                  : 0;
-            if (dx || dy) {
+            if (dx) {
               event.preventDefault();
-              const next = islandSize(size.width + dx, size.height + dy);
+              const next = {
+                width: islandSize(size.width + dx, 320).width,
+                height: sizeRef.current.height,
+              };
               applySize(next, edge);
               onSizeChange?.(next);
             }

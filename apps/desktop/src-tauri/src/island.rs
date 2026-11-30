@@ -125,6 +125,7 @@ pub async fn island_open(
             .inner_size(width + 32.0, height + 24.0)
             .decorations(false)
             .transparent(true)
+            .disable_drag_drop_handler()
             // The OS region supplies the transparent exterior. Use the island's
             // surface as the WebView clear color so newly exposed pixels cannot flash white.
             .background_color(tauri::utils::config::Color(8, 8, 8, 255))
@@ -163,7 +164,8 @@ fn checked_size(width: f64, height: f64) -> Result<(f64, f64), String> {
     if !width.is_finite()
         || !height.is_finite()
         || !(340.0..=800.0).contains(&width)
-        || !(260.0..=600.0).contains(&height)
+        // Height is measured from content by the frontend, not a user-selected size.
+        || !(64.0..=1400.0).contains(&height)
     {
         return Err("Invalid island size".into());
     }
@@ -245,15 +247,50 @@ pub fn island_dock(window: WebviewWindow, dock: Dock) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn island_surface(window: WebviewWindow, theme: String) -> Result<(), String> {
+pub fn island_surface(
+    window: WebviewWindow,
+    theme: String,
+    glass: Option<bool>,
+) -> Result<(), String> {
     if window.label() != LABEL {
         return Err("Island window required".into());
     }
-    let color = match theme.as_str() {
-        "midnight" => tauri::utils::config::Color(8, 8, 8, 255),
-        "cream" => tauri::utils::config::Color(245, 245, 247, 255),
+    let (color, native_theme) = match theme.as_str() {
+        "midnight" => (
+            tauri::utils::config::Color(8, 8, 8, 255),
+            tauri::Theme::Dark,
+        ),
+        "cream" => (
+            tauri::utils::config::Color(245, 245, 247, 255),
+            tauri::Theme::Light,
+        ),
         _ => return Err("Unknown island theme".into()),
     };
+    #[cfg(windows)]
+    if glass.unwrap_or(false) {
+        use tauri::window::{Effect, EffectsBuilder};
+        // Acrylic blurs the desktop behind the HWND. CSS backdrop-filter alone
+        // cannot reach outside the WebView. The OS owns its blur radius.
+        window
+            .set_theme(Some(native_theme))
+            .map_err(|e| e.to_string())?;
+        let tint = tauri::utils::config::Color(color.0, color.1, color.2, 100);
+        window
+            .set_effects(
+                EffectsBuilder::new()
+                    .effect(Effect::Acrylic)
+                    .color(tint)
+                    .build(),
+            )
+            .map_err(|e| e.to_string())?;
+        return window
+            .set_background_color(Some(tauri::utils::config::Color(0, 0, 0, 0)))
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(windows)]
+    window.set_effects(None).map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    let _ = (glass, native_theme);
     window
         .set_background_color(Some(color))
         .map_err(|e| e.to_string())
@@ -605,8 +642,11 @@ mod tests {
     #[test]
     fn resize_values_stay_within_supported_dimensions() {
         assert!(checked_size(460.0, 320.0).is_ok());
+        assert!(checked_size(340.0, 112.0).is_ok());
+        assert!(checked_size(800.0, 1400.0).is_ok());
         assert!(checked_size(f64::NAN, 320.0).is_err());
         assert!(checked_size(100.0, 320.0).is_err());
-        assert!(checked_size(460.0, 900.0).is_err());
+        assert!(checked_size(460.0, 63.0).is_err());
+        assert!(checked_size(460.0, 1401.0).is_err());
     }
 }

@@ -8,15 +8,25 @@ export type IslandPreferences = {
   dock: "top" | "bottom";
   theme: "midnight" | "cream";
   width: number;
-  height: number;
   padding: number;
+  glass: boolean;
+  shader: boolean;
+  shaderBlur: number;
+  overlayBlur: number;
+  widgets: WidgetId[];
+  widgetLayout: "inline" | "stacked";
 };
 export const defaultPreferences: IslandPreferences = {
   dock: "top",
   theme: "midnight",
   width: 460,
-  height: 320,
   padding: 20,
+  glass: false,
+  shader: false,
+  shaderBlur: 8,
+  overlayBlur: 12,
+  widgets: [],
+  widgetLayout: "inline",
 };
 export const preferencesKey = "tracel.island.preferences.v1";
 export type IslandSnapshot = {
@@ -33,11 +43,28 @@ export function parsePreferences(raw: string | null): IslandPreferences {
     return {
       dock: value?.dock === "bottom" ? "bottom" : "top",
       theme: value?.theme === "cream" ? "cream" : "midnight",
-      ...islandSize(value?.width, value?.height),
+      width: islandSize(value?.width, undefined).width,
       padding:
         typeof value?.padding === "number" && Number.isFinite(value.padding)
           ? Math.round(Math.max(12, Math.min(32, value.padding)))
           : defaultPreferences.padding,
+      glass: value?.glass === true,
+      shader: value?.shader === true,
+      shaderBlur: boundedBlur(value?.shaderBlur, defaultPreferences.shaderBlur),
+      overlayBlur: boundedBlur(
+        value?.overlayBlur,
+        defaultPreferences.overlayBlur,
+      ),
+      widgets: Array.isArray(value?.widgets)
+        ? ([
+            ...new Set(
+              value.widgets.filter(
+                (id: unknown): id is WidgetId => parseWidgetId(id) !== null,
+              ),
+            ),
+          ] as WidgetId[])
+        : [],
+      widgetLayout: value?.widgetLayout === "stacked" ? "stacked" : "inline",
     };
   } catch {
     return { ...defaultPreferences };
@@ -53,11 +80,104 @@ export function islandSize(width: unknown, height: unknown) {
     height:
       typeof height === "number" && Number.isFinite(height)
         ? Math.round(Math.max(260, Math.min(600, height)))
-        : defaultPreferences.height,
+        : 320,
   };
 }
 
 export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+export const widgetIds = [
+  "cpu",
+  "gpu",
+  "memory",
+  "networkDown",
+  "networkUp",
+  "diskRead",
+  "diskWrite",
+] as const;
+export type WidgetId = (typeof widgetIds)[number];
+export const widgetMime = "application/x-tracel-island-widget";
+export const widgetLabels: Record<WidgetId, string> = {
+  cpu: "CPU",
+  gpu: "GPU",
+  memory: "内存",
+  networkDown: "网络下行",
+  networkUp: "网络上行",
+  diskRead: "磁盘读取",
+  diskWrite: "磁盘写入",
+};
+export function parseWidgetId(value: unknown): WidgetId | null {
+  return typeof value === "string" &&
+    (widgetIds as readonly string[]).includes(value)
+    ? (value as WidgetId)
+    : null;
+}
+function boundedBlur(value: unknown, fallback: number) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(Math.max(0, Math.min(32, value)))
+    : fallback;
+}
+
+export function widgetValue(
+  id: WidgetId,
+  snapshot: IslandSnapshot | null,
+  now: number,
+) {
+  const sample = currentSample(snapshot, now),
+    settings = snapshot?.collection.settings;
+  if (!sample || !settings) return "—";
+  switch (id) {
+    case "cpu":
+      return settings.cpu ? percent(sample.cpuPercent) : "—";
+    case "gpu": {
+      const values =
+        sample.gpus
+          ?.map((gpu) => gpu.utilizationPercent)
+          .filter(
+            (value): value is number =>
+              value != null &&
+              Number.isFinite(value) &&
+              value >= 0 &&
+              value <= 100,
+          ) ?? [];
+      return settings.gpu && values.length ? percent(Math.max(...values)) : "—";
+    }
+    case "memory":
+      return settings.ram &&
+        sample.memoryUsedBytes != null &&
+        Number.isFinite(sample.memoryUsedBytes) &&
+        sample.memoryUsedBytes >= 0 &&
+        sample.memoryTotalBytes != null &&
+        Number.isFinite(sample.memoryTotalBytes) &&
+        sample.memoryTotalBytes > 0
+        ? percent((100 * sample.memoryUsedBytes) / sample.memoryTotalBytes)
+        : "—";
+    case "networkDown":
+      return settings.network
+        ? byteRate(sample.networkReceiveBytesPerSecond)
+        : "—";
+    case "networkUp":
+      return settings.network
+        ? byteRate(sample.networkSendBytesPerSecond)
+        : "—";
+    case "diskRead":
+      return settings.disk ? byteRate(sample.diskReadBytesPerSecond) : "—";
+    case "diskWrite":
+      return settings.disk ? byteRate(sample.diskWriteBytesPerSecond) : "—";
+  }
+}
+
+export function reorderWidget(
+  widgets: WidgetId[],
+  id: WidgetId,
+  before: WidgetId,
+): WidgetId[] {
+  if (id === before || !widgets.includes(id) || !widgets.includes(before))
+    return widgets;
+  const next = widgets.filter((widget) => widget !== id);
+  next.splice(next.indexOf(before), 0, id);
+  return next;
+}
 
 export function currentSample(snapshot: IslandSnapshot | null, now: number) {
   const sample = snapshot?.collection.latest;

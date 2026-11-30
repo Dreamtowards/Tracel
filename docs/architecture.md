@@ -2,6 +2,14 @@
 
 ## Optional desktop island (0.2.40)
 
+### Materials, resident widgets and content sizing (0.2.46)
+
+The island's theme, native frosted material and optional generated background are independent preferences. `island_surface` applies/clears Tauri Windows Acrylic and switches the WebView between transparent and opaque theme clear colors. Shader and overlay blur are local rendering controls; they do not claim to change the OS-managed Acrylic radius. The optional `IslandBackdrop` WebGL renderer is capped at 24fps/1.5 DPR, stops on document hiding, honors reduced motion and keeps a CSS fallback. Effects stay below unblurred controls and are clipped to the same visible surface.
+
+The collapsed header hosts an ordered optional widget strip, configured through click/drag/drop and layout controls in settings. CPU/GPU/RAM/network/disk values reuse the existing fresh telemetry snapshot and source flags, never enable a collector and never replace unknown data with invented values. Windows WebView native file-drop interception is disabled for main/island to permit HTML drag/drop. Expanded header icons use Lucide and its time/date line is centered.
+
+Stored height and vertical resize controls are removed. A ResizeObserver measures natural content while the main preview follows that size; native backing height is reserved at a high-water mark to prevent clipping during shrinking animations, with the OS region still following only visible bounds. Horizontal resize remains bounded and persisted. Drag state holds expansion across blur/pointer leave until native mouse-release/snap completion. The 64–1400 native height bounds validate the internal measured size rather than exposing a height preference. No storage schema or collector boundary changes are required.
+
 ### Interactive layout and media page (0.2.45)
 
 The collapsed overlay shows only a clock; the expanded header adds date/weekday, a pin and settings gear. Time uses a slightly larger nominal size for optical balance with Chinese glyphs. Dragging its header invokes Tauri's native move operation. Eight pointer-captured edge/corner handles resize the capsule and its transparent backing window through a coalesced native command; west/north resizing preserves the opposite edge. Width (340–800 logical pixels), height (260–600) and content inset (12–32) are bounded and persist in first-party UI preferences. Selecting a docking position recenters the current window; free-dragged position lasts for the window session.
