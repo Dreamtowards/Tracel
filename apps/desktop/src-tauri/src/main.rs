@@ -57,8 +57,8 @@ fn autostart_status() -> Result<autostart::Status, String> {
 }
 
 #[tauri::command]
-fn set_autostart(enabled: bool) -> Result<autostart::Status, String> {
-    autostart::set(enabled)
+fn set_autostart(enabled: bool, replace_existing: Option<bool>) -> Result<autostart::Status, String> {
+    autostart::set(enabled, replace_existing.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -71,6 +71,13 @@ async fn open_database_folder(state: tauri::State<'_, telemetry::Telemetry>) -> 
     tauri::async_runtime::spawn_blocking(move || storage_tools::open_database_folder(&path))
         .await
         .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn quota_database_size(state: tauri::State<'_, quota::Monitor>) -> Result<Option<u64>, String> {
+    let path = state.path();
+    tauri::async_runtime::spawn_blocking(move || storage_tools::database_size_bytes(&path))
+        .await
+        .map_err(|e| e.to_string())
 }
 #[tauri::command]
 async fn media_sessions() -> Result<tracel_agent::MediaSessions, String> {
@@ -277,6 +284,7 @@ fn main() {
             app_info,
             autostart_status,
             set_autostart,
+            quota_database_size,
             application_icon,
             category_configuration,
             open_category_folder,

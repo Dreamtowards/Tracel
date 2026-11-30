@@ -16,7 +16,7 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
   language: Locale; onLanguage: (language: Locale) => void;
   zoom: number; onZoom: (zoom: number) => void; accent: string; onAccent: (accent: string) => void;
 }) {
-  const { openCategoryFolder, inspectForeground, openDatabaseFolder, readAutostart, setAutostart, nativeClient } = usePlatform();
+  const { openCategoryFolder, inspectForeground, openDatabaseFolder, readQuotaDatabaseSize, readAutostart, setAutostart, nativeClient } = usePlatform();
   const { t, locale } = useI18n();
   const unavailable = !nativeClient || !status?.supported;
   const [debug, setDebug] = useState<ForegroundInfo | null>(null);
@@ -26,6 +26,7 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
   const [folderError, setFolderError] = useState("");
   const [categoryFolderError, setCategoryFolderError] = useState("");
   const [openingFolder, setOpeningFolder] = useState(false);
+  const [quotaBytes, setQuotaBytes] = useState<number | null>(null);
   const [autostart, setAutostartStatus] = useState<AutostartStatus | null>(null);
   const [autostartError, setAutostartError] = useState("");
   const [autostartBusy, setAutostartBusy] = useState(false);
@@ -39,12 +40,33 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
     );
     return () => { active = false; };
   }, [nativeClient, readAutostart]);
-  const changeAutostart = async (enabled: boolean) => {
+  useEffect(() => {
+    if (!nativeClient) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const size = await readQuotaDatabaseSize().catch(() => null);
+      if (active) {
+        setQuotaBytes(size);
+        timer = setTimeout(refresh, 5000);
+      }
+    };
+    void refresh();
+    return () => { active = false; clearTimeout(timer); };
+  }, [nativeClient, readQuotaDatabaseSize]);
+  const activityBytes = status?.databaseSizeBytes ?? null;
+  const totalBytes = activityBytes === null || quotaBytes === null ? null : activityBytes + quotaBytes;
+  const sizeLabel = (bytes: number | null) => {
+    if (bytes === null) return "—";
+    const [divisor, unit]: [number, string] = bytes >= 1_000_000 ? [1_000_000, "MB"] : bytes >= 1000 ? [1000, "kB"] : [1, "B"];
+    return `${(bytes / divisor).toLocaleString(locale, { maximumFractionDigits: 2 })} ${unit}`;
+  };
+  const changeAutostart = async (enabled: boolean, replaceExisting = false) => {
     if (autostartRequest.current) return;
     autostartRequest.current = true;
     setAutostartBusy(true);
     setAutostartError("");
-    try { setAutostartStatus(await setAutostart(enabled)); }
+    try { setAutostartStatus(await setAutostart(enabled, replaceExisting)); }
     catch (reason) {
       setAutostartError(String(reason));
       try { setAutostartStatus(await readAutostart()); } catch { setAutostartStatus(null); }
@@ -72,16 +94,25 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
     <AppearanceSettings language={language} onLanguage={onLanguage} zoom={zoom} onZoom={onZoom} accent={accent} onAccent={onAccent} />
     <SettingsGroup title={t("Startup")}>
       <div className="settings-toggle"><label htmlFor="launch-at-sign-in"><strong>{t("Launch at Windows sign-in")}</strong><small>{t("Opens Tracel after you sign in. Collection follows your existing switches; closing Tracel stops collection.")}</small></label>
-        <Switch id="launch-at-sign-in" checked={autostart?.enabled ?? false} disabled={!nativeClient || !autostart || autostartBusy} onCheckedChange={(enabled) => { void changeAutostart(enabled); }} aria-label={t("Launch at Windows sign-in")} />
+        <Switch id="launch-at-sign-in" checked={autostart?.enabled ?? false}
+          disabled={!nativeClient || !autostart || autostartBusy || (autostart.needsRepair && !autostart.enabled)}
+          onCheckedChange={(enabled) => { void changeAutostart(enabled); }} aria-label={t("Launch at Windows sign-in")} />
       </div>
-      {autostart?.needsRepair && <div className="settings-startup-repair"><p>{t("Startup points to another Tracel executable. Update it if you moved or replaced the portable EXE.")}</p><small>{autostart.registeredPath}</small><Button disabled={autostartBusy} onClick={() => { void changeAutostart(true); }}>{t("Update startup path")}</Button></div>}
+      {autostart?.needsRepair && <div className="settings-startup-repair">
+        <p>{t("Windows has an existing Tracel startup entry. Replace it to launch this version at sign-in.")}</p>
+        <dl className="settings-startup-paths">
+          <div><dt>{t("Previous startup path")}</dt><dd>{autostart.registeredPath ?? t("Path unavailable")}</dd></div>
+          <div><dt>{t("Current executable")}</dt><dd>{autostart.executablePath}</dd></div>
+        </dl>
+        <Button variant="secondary" disabled={autostartBusy} onClick={() => { void changeAutostart(true, true); }}>{t("Replace startup entry")}</Button>
+      </div>}
       {!nativeClient && <p className="settings-footnote">{t("Available in the Windows client.")}</p>}
-      {autostartError && <p role="alert" className="settings-error">{t("Could not change startup setting.")} {autostartError}</p>}
+      {autostartError && <p role="alert" className="settings-error">{t("Could not change startup setting.")} {t(autostartError)}</p>}
     </SettingsGroup>
     <SettingsGroup title={t("Categories")}>
       <div className="settings-action"><div><strong>categories.json</strong><small>{t("Edit this file, then return to Tracel to reload categories.")}</small><small style={{ overflowWrap: "anywhere" }}>{categories.path || t("Browser preview uses the default categories.")}</small></div></div>
       {categories.error && <p role="alert" className="settings-error">{categories.error}</p>}
-      <div className="settings-card-actions"><Button disabled={!nativeClient} onClick={() => { setCategoryFolderError(""); void openCategoryFolder().catch(reason => setCategoryFolderError(String(reason))); }}><FolderOpen size={14} />{t("Open configuration folder")}</Button></div>
+      <div className="settings-card-actions"><Button className="settings-category-folder" disabled={!nativeClient} onClick={() => { setCategoryFolderError(""); void openCategoryFolder().catch(reason => setCategoryFolderError(String(reason))); }}><FolderOpen size={14} />{t("Open configuration folder")}</Button></div>
       {categoryFolderError && <p role="alert" className="settings-error">{categoryFolderError}</p>}
     </SettingsGroup>
     <SettingsGroup title={t("Collection")}>
@@ -89,10 +120,15 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
       <Button onClick={onTimeline}>{t("Open Timeline")}</Button></div>
     </SettingsGroup>
     <SettingsGroup title={t("Storage")}>
-      <div className="settings-action"><div><strong>SQLite</strong><small>{t("Saved observations")}: {status?.persistedCount?.toLocaleString(locale) ?? "—"}</small></div>
-        <div className="storage-size"><span>{status?.databaseSizeBytes == null ? "—" : `${(status.databaseSizeBytes / 1000000).toLocaleString(locale,{minimumFractionDigits:2,maximumFractionDigits:2})} MB`}</span><InfoTip label={t("About storage size")}>{t("Includes the database, WAL and shared-memory files.")}</InfoTip></div>
+      <div className="settings-action"><div><strong>{t("Total database size")}</strong></div>
+        <div className="storage-size"><span>{sizeLabel(totalBytes)}</span><InfoTip label={t("About storage size")}>{t("Includes the database, WAL and shared-memory files.")}</InfoTip></div>
         <Button disabled={unavailable || !status?.databasePath || openingFolder} onClick={() => { void openFolder(); }}><FolderOpen size={14}/>{t("Open folder")}</Button>
       </div>
+      <dl className="settings-database-sizes">
+        <div><dt>{t("Activity history")}<small>activity.sqlite3</small></dt><dd>{sizeLabel(activityBytes)}</dd></div>
+        <div><dt>{t("AI quota history")}<small>quota.sqlite3</small></dt><dd>{sizeLabel(quotaBytes)}</dd></div>
+      </dl>
+      <p className="settings-footnote">{t("Saved observations")}: {status?.persistedCount?.toLocaleString(locale) ?? "—"}</p>
       {folderError && <p role="alert" className="settings-error">{t("Could not open database folder.")} {folderError}</p>}
       {status?.databasePath && <p className="settings-storage-path">{status.databasePath}</p>}
       <p className="settings-footnote">{t("History survives restart. Close Tracel before copying the database for backup.")}</p>

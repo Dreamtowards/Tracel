@@ -10,6 +10,7 @@ import { placeMarkerLabels } from "./markerLabels";
 import { foregroundAppIntervals } from "./foreground";
 import { metricSamples } from "./metricIndex";
 import { frameQueue } from "./frameQueue";
+import { compactCalendarDate, overviewCalendarTicks } from "./overview";
 import { isTrackHidden, type TrackSource } from "./trackVisibility";
 import {
   Capture,
@@ -57,6 +58,9 @@ type Props = {
   onMetricFocus?: (key: MetricKey) => void;
   formatMetricSample?: (key: MetricKey, sample: MetricSample | null) => string;
   compactMarkerLabels?: boolean;
+  calendarAxis?: boolean;
+  showWeekDividers?: boolean;
+  showAxisWeekdays?: boolean;
   hiddenSources?: readonly TrackSource[];
   data: Capture;
   view: Range;
@@ -85,6 +89,9 @@ export function Timeline({
   onMetricFocus,
   formatMetricSample,
   compactMarkerLabels = false,
+  calendarAxis = false,
+  showWeekDividers = false,
+  showAxisWeekdays = false,
   hiddenSources = noHiddenSources,
   data,
   view,
@@ -99,8 +106,9 @@ export function Timeline({
   onSelect,
   onFocus,
 }: Props) {
-  const { t, duration } = useI18n();
+  const { t, duration, locale } = useI18n();
   const { clock, dateLabel } = useCaptureTime(data);
+  const shortWeekday = useMemo(() => calendarAxis ? new Intl.DateTimeFormat(locale, { weekday: "short" }) : null, [calendarAxis, locale]);
   const [labelWidth, setLabelWidth] = useState(initialLabelWidth);
   const labelDrag = useRef<{ x: number; width: number; scale: number } | null>(null);
   const [hostWidth, setHostWidth] = useState(900);
@@ -392,23 +400,49 @@ export function Timeline({
       ];
       const step = steps.find((s) => s >= span / (width / 95)) ?? Math.ceil(span / Math.max(1, width / 95) / DAY) * DAY;
       ctx.font = '10px "Segoe UI", "Microsoft YaHei UI", sans-serif';
-      for (
-        let t = Math.ceil(view.start / step) * step;
-        t < view.end;
-        t += step
-      ) {
-        const px = Math.round(x(t)) + 0.5;
-        ctx.strokeStyle = palette.grid;
+      const gridLine = (time: number, color = palette.grid, top = 25) => {
+        const px = Math.round(x(time)) + 0.5;
+        ctx.strokeStyle = color;
         ctx.beginPath();
-        ctx.moveTo(px, 25);
+        ctx.moveTo(px, top);
         ctx.lineTo(px, totalHeight);
         ctx.stroke();
-        ctx.fillStyle = palette.muted ?? "#869197";
-        ctx.fillText(
-          step >= DAY ? dateLabel(t) : clock(t, step < 60),
-          px + 6,
-          20,
-        );
+      };
+      const useDateTicks = calendarAxis && span >= 2 * DAY;
+      const calendar = useDateTicks || showWeekDividers ? overviewCalendarTicks(data.epoch, view, width) : null;
+      const epoch = Date.parse(data.epoch);
+      const calendarLabel = (time: number, includeWeekday: boolean) => {
+        const date = new Date(epoch + time * 1000);
+        return `${compactCalendarDate(date)}${includeWeekday && shortWeekday ? ` ${shortWeekday.format(date)}` : ""}`;
+      };
+      let previousLabelRight = -Infinity;
+      const labelTick = (time: number, label: string) => {
+        const pixel = Math.round(x(time));
+        let left = pixel + 6;
+        if (calendarAxis) {
+          const center = pixel + 0.5;
+          const halfLabel = ctx.measureText(label).width / 2;
+          left = center - halfLabel;
+          const right = center + halfLabel;
+          if (left < 0 || right > width || left < previousLabelRight + 8) return;
+          previousLabelRight = right;
+        }
+        ctx.fillText(label, left, 20);
+      };
+      ctx.fillStyle = palette.muted ?? "#869197";
+      if (useDateTicks && calendar) {
+        for (const tick of calendar.ticks) gridLine(tick.time);
+        for (const tick of calendar.labels) labelTick(tick.time, calendarLabel(tick.time, showAxisWeekdays));
+      } else {
+        for (let time = Math.ceil(view.start / step) * step; time < view.end; time += step) {
+          gridLine(time);
+          labelTick(time, step >= DAY ? dateLabel(time) : clock(time, step < 60));
+        }
+      }
+      if (showWeekDividers && calendar) {
+        for (const tick of calendar.ticks) {
+          if (tick.week) gridLine(tick.time, "#a1a1aa55", 21);
+        }
       }
       for (const row of tracks) {
         const { y, height } = row;
@@ -645,7 +679,7 @@ export function Timeline({
     return () => {
       window.removeEventListener("resize", draw);
     };
-  }, [data, view, tracks, width, totalHeight, focus, focusIds, appearance, palette, duration, dateLabel, presenceApps, foregroundApps, viewport, compactMarkerLabels]);
+  }, [data, view, tracks, width, totalHeight, focus, focusIds, appearance, palette, duration, dateLabel, presenceApps, foregroundApps, viewport, compactMarkerLabels, calendarAxis, showWeekDividers, showAxisWeekdays, shortWeekday]);
 
   useEffect(() => {
     const element = canvas.current!;
@@ -681,7 +715,8 @@ export function Timeline({
     if (cursor.current) {
       cursor.current.style.display = "block";
       cursor.current.style.left = `${LABEL + localX}px`;
-      cursor.current.dataset.time = `${dateLabel(time)} · ${clock(time, true)}`;
+      const day = shortWeekday ? ` ${shortWeekday.format(new Date(Date.parse(data.epoch) + time * 1000))}` : "";
+      cursor.current.dataset.time = `${dateLabel(time)}${day} · ${clock(time, true)}`;
     }
     if (tip.current && !drag.current && row && row.kind !== "group") {
       let title = row.appId ? row.name : t(row.name);

@@ -18,10 +18,10 @@
 .quota-toolbar-actions { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .quota-toolbar-actions > * { flex-shrink: 0; }
 .quota-root .tx-segmented button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; font-size: 13px; }
-.quota-root .quota-follow { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; min-height: 30px; white-space: nowrap; color: #a1a1aa; }
+.quota-root .quota-follow { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; min-height: 30px; white-space: nowrap; color: #a1a1aa; font: inherit !important; }
 .quota-root .quota-follow[aria-pressed="true"] { color: #e4e4e7; }
-.quota-follow-controls { display: flex; align-items: center; }
-.quota-freshness { padding-right: 8px; color: #93939f; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quota-follow-controls { display: flex; align-items: center; font: 12px/16px "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.quota-freshness { padding-right: 8px; color: #93939f; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .quota-root .quota-modes button { justify-content: center; min-width: 30px; padding: 5px 8px; }
 .quota-root .tx-date-controls { gap: 2px; }
 .quota-root .tx-overview { padding-top: 10px; padding-bottom: 10px; }
@@ -69,7 +69,8 @@
 .quota-lane-title { display: flex; min-width: 0; align-items: center; gap: 5px; }
 .quota-lane-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: #c4c4cf; }
 .quota-period-badge { color: #a9aab7; font-size: 10px; padding: 1px 5px; }
-.quota-context-menu .ui-context-item > svg { position: absolute; left: 8px; }
+.quota-account-menu .ui-context-item > svg { position: absolute; left: 8px; }
+.quota-fill-option-icon { flex: none; width: 14px; height: 14px; margin-inline-end: 8px; }
 .quota-lane-current { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
 .quota-lane-current > span { font-size: 13px; color: #a1a1aa; }
 .quota-lane-current strong { font-size: 13px; line-height: 18px; font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: 0; color: #e4e4eb; }
@@ -91,9 +92,11 @@
 .quota-rename-dialog label { color: #bdbdc7; font-size: 12px; }
 .quota-rename-dialog input { width: 100%; border: 1px solid #51515a; border-radius: 5px; background: #171719; color: inherit; padding: 7px 9px; }
 .quota-rename-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.quota-deadline-upcoming { background: #e3914820; border-color: #e391484d; color: #e5ad7b; }
-.quota-deadline-soon { background: #e2c35024; border-color: #e2c35050; color: #e7cf7b; }
-.quota-deadline-critical { background: #e8757529; border-color: #e8757560; color: #f19898; }
+.quota-credit-expiring {
+  background: hsl(var(--quota-credit-hue) 76% 54% / .15);
+  border-color: hsl(var(--quota-credit-hue) 75% 58% / .36);
+  color: hsl(var(--quota-credit-hue) 75% 75%);
+}
 .quota-inspector { display: flex; flex-direction: column; overflow: hidden; }
 .quota-inspector-actions { display: flex; align-items: center; gap: 4px; }
 .quota-inspector-scroll { flex: 1; overflow: auto; }

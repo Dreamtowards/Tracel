@@ -37,7 +37,7 @@ The CPU overview and cross-date Timeline change queries/presentation only. Colle
 
 ## Windows sign-in launch
 
-Settings offers an opt-in launch at Windows sign-in. The current user's `Run` registry value stores the quoted absolute path of the current EXE. Reading Settings checks the actual registry value; a moved portable EXE is shown as needing repair. Removing the switch deletes only that value. No administrator permission, scheduled task or service is used. The app prevents a second copy from starting within the same Windows session. Sign-in launch does not enable collection or keep collecting after the app closes.
+Settings offers an opt-in launch at Windows sign-in. The current user's `Run` registry value stores the quoted absolute path of the current EXE. Settings shows the previous executable path, when readable, and the current path if the existing entry points elsewhere. The explicit replacement action writes the running EXE to that entry. The ordinary switch can remove a recognized Tracel entry. No administrator permission, scheduled task or service is used. The app prevents a second copy from starting within the same Windows session. Sign-in launch does not enable collection or keep collecting after the app closes.
 
 ## Implemented in Desktop 0.2
 
@@ -117,7 +117,7 @@ Native toolbar separates one-hour/day range from Live, which returns to today an
 
 ## Help and storage controls
 
-Audio application-session explanations and file-usage caveats remain available in keyboard-focusable, hoverable help tooltips. Display timeout controls use one row when space permits and wrap on narrow/high-zoom layouts, preserving the same explicit save/refresh behavior. Settings displays the estimated logical size of the SQLite database plus existing WAL/SHM sidecars (decimal MB); missing/unreadable size is unavailable rather than zero. Metadata reads do not query SQLite or checkpoint it. Open folder is a click-only native command that opens the configured database directory, accepting no frontend path or shell arguments. Close the app before copying the archive for backup.
+Audio application-session explanations and file-usage caveats remain available in keyboard-focusable, hoverable help tooltips. Display timeout controls use one row when space permits and wrap on narrow/high-zoom layouts, preserving the same explicit save/refresh behavior. Settings shows logical sizes for the Activity and AI quota SQLite databases and their sum. Each size includes existing WAL and SHM sidecars. Missing or unreadable sizes display as unavailable. Settings refreshes quota size periodically while open. Metadata reads do not query SQLite or checkpoint it. Open folder is a click-only native command that opens the configured database directory, accepting no frontend path or shell arguments. Close the app before copying the archive for backup.
 
 ## Audio-page media sessions
 

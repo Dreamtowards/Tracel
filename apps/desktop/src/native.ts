@@ -7,7 +7,9 @@ import type { RangeExport } from "@tracel/timeline";
 
 export const nativeClient = isTauri();
 export const readAutostart = () => invoke<AutostartStatus>("autostart_status");
-export const setAutostart = (enabled: boolean) => invoke<AutostartStatus>("set_autostart", { enabled });
+export const setAutostart = (enabled: boolean, replaceExisting = false) =>
+  invoke<AutostartStatus>("set_autostart", { enabled, replaceExisting });
+export const readQuotaDatabaseSize = () => invoke<number | null>("quota_database_size");
 export const openCategoryFolder = () => invoke<void>("open_category_folder");
 export const detectQuotaTools = () => invoke<Record<string, boolean>>("quota_detect_tools");
 export const openQuotaToolDocs = (provider: string) => invoke<void>("quota_open_tool_docs", { provider });

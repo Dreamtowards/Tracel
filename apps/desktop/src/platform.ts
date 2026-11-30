@@ -8,6 +8,7 @@ export const desktopPlatform: PlatformServices = {
   nativeClient: native.nativeClient,
   readAutostart: native.readAutostart,
   setAutostart: native.setAutostart,
+  readQuotaDatabaseSize: native.readQuotaDatabaseSize,
   inspectFileUsers: native.inspectFileUsers,
   readDisplayTimeout: native.readDisplayTimeout,
   setDisplayTimeout: native.setDisplayTimeout,

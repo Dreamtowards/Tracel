@@ -34,7 +34,7 @@
 .source-error { line-height: 1.6; }
 .source-card footer { margin-top: auto; border-top: 1px solid #ffffff0b; padding-top: 12px; font-size: 12px; flex-wrap: wrap; }
 .source-card footer label { display: flex; align-items: center; gap: 6px; color: #b6b6c2; }
-.source-card footer .source-schedule { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
+.source-card footer .source-schedule { justify-content: flex-start; align-items: center; gap: 8px; white-space: nowrap; }
 .source-countdown { display: inline-flex; align-items: center; gap: 5px; color: #a6acbd; font-size: 11px; font-variant-numeric: tabular-nums; }
 .source-card input { accent-color: var(--primary); }
 .source-storage { overflow-wrap: anywhere; margin-top: 16px; }

@@ -12,7 +12,8 @@ export type QuotaAccount = {
 };
 export type QuotaTrack = {
   id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits";
-  max: number; color: string; capacity?: number; capacityUnit?: string; cycleMs?: number; periodLabel?: string;
+  max: number; color: string; capacity?: number; capacityUnit?: string; cycleMs?: number;
+  periodLabel?: string;
 };
 export type QuotaDataset = {
   mode: "demo" | "connected"; label: string;
@@ -42,7 +43,27 @@ const quotaPlanLabels = new Map([
 ]);
 export const quotaPlanName = (plan: string) => quotaPlanLabels.get(plan.trim().toLowerCase()) ?? plan.trim();
 export const quotaAccountName = (account: QuotaAccount) => [account.name, quotaPlanName(account.plan)].filter(Boolean).join(" ");
-export const quotaTrackName = (track: Pick<QuotaTrack, "name" | "periodLabel">) => [track.name, track.periodLabel].filter(Boolean).join(" · ");
+type TrackTitle = Pick<QuotaTrack, "name" | "periodLabel">;
+export function quotaTrackTitle({ name, periodLabel }: TrackTitle): { name: string; badge?: string } {
+  const period = periodLabel?.trim();
+  if (!period) return { name };
+  const pattern = period.split(/\s+/)
+    .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("\\s*");
+  const embeddedPeriod = new RegExp(`${/^\d/.test(period) ? "(?<!\\d)" : ""}${pattern}`, "g");
+  const withoutPeriod = name.replace(embeddedPeriod, "");
+  if (withoutPeriod === name) return { name, badge: period };
+  const title = withoutPeriod
+    .replace(/[(（]\s*[)）]/g, "")
+    .replace(/(?:\s*[·|/]\s*){2,}/g, " · ")
+    .replace(/^[\s·|/:：–—-]+|[\s·|/:：–—-]+$/g, "")
+    .replace(/\s{2,}/g, " ");
+  return title ? { name: title, badge: period } : { name: period };
+}
+export function quotaTrackName(track: TrackTitle) {
+  const { name, badge } = quotaTrackTitle(track);
+  return badge ? `${name} · ${badge}` : name;
+}
 /** One compact duration convention for both cycle resets and Reset-credit expiry. */
 export function quotaTimeLeft(at: number, now: number) {
   const remaining = Math.max(0, at - now);
@@ -51,10 +72,9 @@ export function quotaTimeLeft(at: number, now: number) {
   if (hours >= 1) return `${hours.toFixed(1)}小时`;
   return `${Math.ceil(remaining / 60000)}分钟`;
 }
-export function quotaDeadlineTone(at: number | undefined, now: number) {
-  if (at === undefined) return "muted";
-  const hours = (at - now) / 3600000;
-  return hours <= 5 ? "critical" : hours <= 24 ? "soon" : hours <= 48 ? "upcoming" : "muted";
+export function quotaCreditExpiryHue(at: number, now: number) {
+  const days = (at - now) / 86400000;
+  return 5 + 39 * Math.max(0, Math.min(1, (days - 1) / 6));
 }
 /** Use the final 40% of the source's cycle, regardless of its duration. */
 export function quotaResetUrgency(at: number, now: number, cycleMs: number | undefined) {

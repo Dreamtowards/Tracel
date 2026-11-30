@@ -1,6 +1,26 @@
-import type { Capture, MetricSample } from "@tracel/timeline/model";
+import type { OverviewMarker } from "@tracel/timeline";
+import type { Capture, MetricKey, MetricSample } from "@tracel/timeline/model";
 import {quotaKey, type QuotaDataset} from "./model";
 export type QuotaInterpolation="step"|"linear"|"smooth";
+
+const dayMs = 86_400_000;
+export function quotaOverviewMarkers(dataset: QuotaDataset, display: Capture, metric: MetricKey): OverviewMarker[] {
+  const tracksByMetric = new Map(dataset.tracks.map(track => [quotaKey(track.id), track]));
+  const markers = new Map<string, OverviewMarker>();
+  const now = (dataset.endMs - Date.parse(display.epoch)) / 1000;
+  for (const marker of display.metricMarkers ?? []) {
+    if (marker.icon === "card" && marker.key === metric) markers.set(marker.id, marker);
+    if (marker.icon !== "rotate" || marker.kind !== "projected" || marker.time < now) continue;
+    const track = tracksByMetric.get(marker.key);
+    const monthly = track?.periodLabel === "每月" || track?.periodLabel === "30 天" || track?.cycleMs === 30 * dayMs;
+    const weekly = track?.periodLabel === "每周" || track?.periodLabel === "7 天" || track?.cycleMs === 7 * dayMs;
+    if (!monthly && !weekly) continue;
+    const id = `overview-reset:${monthly ? "month" : "week"}:${marker.time}`;
+    markers.set(id, { id, time: marker.time, label: monthly ? "每月自动重置" : "每周自动重置",
+      color: monthly ? "#b1b8f4" : "#a1d0c5", dashArray: monthly ? null : "4 3" });
+  }
+  return [...markers.values()];
+}
 
 /** A view projection only: real capture, statistics and database records stay untouched. */
 export function quotaDisplayCapture(dataset: QuotaDataset, capture: Capture, future: boolean, connect: boolean, method:QuotaInterpolation="linear"): Capture {

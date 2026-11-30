@@ -29,15 +29,34 @@ fn registered_path(value: &str) -> Option<&str> {
         .then_some(path)
 }
 
+fn display_path(value: &str) -> Option<&str> {
+    let value = value.trim();
+    if let Some(quoted) = value.strip_prefix('"') {
+        return quoted
+            .split_once('"')
+            .map(|(path, _)| path)
+            .filter(|path| !path.is_empty());
+    }
+    let lower = value.to_ascii_lowercase();
+    lower.match_indices(".exe").find_map(|(index, suffix)| {
+        let end = index + suffix.len();
+        (value[end..].is_empty() || value[end..].starts_with(char::is_whitespace))
+            .then_some(&value[..end])
+    })
+}
+
 #[cfg(windows)]
 mod registry {
-    use super::{command, executable_path, registered_path, Status, RUN_KEY, VALUE_NAME};
+    use super::{
+        command, display_path, executable_path, registered_path, Status, RUN_KEY, VALUE_NAME,
+    };
     use std::{ptr, sync::Mutex};
     use windows_sys::Win32::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS},
         System::Registry::{
             RegCloseKey, RegCreateKeyW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-            RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
+            RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_EXPAND_SZ,
+            REG_SZ,
         },
     };
 
@@ -81,7 +100,12 @@ mod registry {
         }
         Ok(Some(Key(key)))
     }
-    fn read(key: &Key, value_name: &str) -> Result<Option<String>, String> {
+    enum Entry {
+        Text { value: String, literal: bool },
+        Other,
+    }
+
+    fn read(key: &Key, value_name: &str) -> Result<Option<Entry>, String> {
         let name = wide(value_name);
         let mut kind = 0;
         let mut bytes = 0;
@@ -101,11 +125,9 @@ mod registry {
         if code != ERROR_SUCCESS {
             return Err(failure("read", code));
         }
-        if kind != REG_SZ || bytes > 32_768 || bytes % 2 != 0 || bytes < 2 {
-            return Err(
-                "The existing Tracel startup entry has an unexpected format. No changes were made."
-                    .into(),
-            );
+        if !matches!(kind, REG_SZ | REG_EXPAND_SZ) || bytes > 32_768 || bytes % 2 != 0 || bytes < 2
+        {
+            return Ok(Some(Entry::Other));
         }
         let mut data = vec![0u16; bytes as usize / 2];
         let code = unsafe {
@@ -121,7 +143,10 @@ mod registry {
         if code != ERROR_SUCCESS {
             return Err(failure("read", code));
         }
-        if kind != REG_SZ || bytes as usize > data.len() * 2 || bytes % 2 != 0 {
+        if !matches!(kind, REG_SZ | REG_EXPAND_SZ)
+            || bytes as usize > data.len() * 2
+            || bytes % 2 != 0
+        {
             return Err(
                 "The Tracel startup entry changed while it was being read. Try again.".into(),
             );
@@ -130,25 +155,27 @@ mod registry {
         if data.last() == Some(&0) {
             data.pop();
         }
-        String::from_utf16(&data)
-            .map(Some)
-            .map_err(|_| "The Tracel startup entry contains invalid text.".into())
+        Ok(Some(match String::from_utf16(&data) {
+            Ok(value) => Entry::Text {
+                value,
+                literal: kind == REG_SZ,
+            },
+            Err(_) => Entry::Other,
+        }))
     }
     fn status_for(key: Option<&Key>, value_name: &str, current: String) -> Result<Status, String> {
         let value = key.map(|key| read(key, value_name)).transpose()?.flatten();
-        let registered = value
-            .as_deref()
-            .map(|raw| {
-                registered_path(raw).ok_or(
-                    "A different startup command uses the Tracel entry name. No changes were made.",
-                )
-            })
-            .transpose()?;
-        let enabled = registered.is_some();
-        let needs_repair = registered.is_some_and(|path| !path.eq_ignore_ascii_case(&current));
+        let (enabled, matches_current, registered) = match value.as_ref() {
+            Some(Entry::Text { value, literal }) => {
+                let matches_current = *literal && value.eq_ignore_ascii_case(&command(&current));
+                let owned = matches_current || (*literal && registered_path(value).is_some());
+                (owned, matches_current, display_path(value))
+            }
+            _ => (false, false, None),
+        };
         Ok(Status {
             enabled,
-            needs_repair,
+            needs_repair: value.is_some() && !matches_current,
             executable_path: current,
             registered_path: registered.map(str::to_owned),
         })
@@ -162,10 +189,14 @@ mod registry {
         value_name: &str,
         current: String,
         enabled: bool,
+        replace_existing: bool,
     ) -> Result<Status, String> {
         let _guard = MUTATION.lock().map_err(|error| error.to_string())?;
         let key = open(path, enabled, true)?;
-        let _previous = status_for(key.as_ref(), value_name, current.clone())?;
+        let previous = status_for(key.as_ref(), value_name, current.clone())?;
+        if previous.needs_repair && !previous.enabled && !(enabled && replace_existing) {
+            return Err("Windows already has a startup entry for Tracel. Use Replace startup entry to update it.".into());
+        }
         if let Some(key) = key.as_ref() {
             let name = wide(value_name);
             let code = if enabled {
@@ -192,8 +223,14 @@ mod registry {
     pub fn status() -> Result<Status, String> {
         status_at(RUN_KEY, VALUE_NAME, executable_path()?)
     }
-    pub fn set(enabled: bool) -> Result<Status, String> {
-        set_at(RUN_KEY, VALUE_NAME, executable_path()?, enabled)
+    pub fn set(enabled: bool, replace_existing: bool) -> Result<Status, String> {
+        set_at(
+            RUN_KEY,
+            VALUE_NAME,
+            executable_path()?,
+            enabled,
+            replace_existing,
+        )
     }
 
     #[cfg(test)]
@@ -215,15 +252,45 @@ mod registry {
             let second = r"C:\Tracel new\Tracel.exe".to_string();
             assert!(!status_at(&path, VALUE_NAME, first.clone()).unwrap().enabled);
             assert!(
-                set_at(&path, VALUE_NAME, first.clone(), true)
+                set_at(&path, VALUE_NAME, first.clone(), true, false)
                     .unwrap()
                     .enabled
             );
             let moved = status_at(&path, VALUE_NAME, second.clone()).unwrap();
             assert!(moved.enabled && moved.needs_repair);
-            let repaired = set_at(&path, VALUE_NAME, second, true).unwrap();
+            let repaired = set_at(&path, VALUE_NAME, second, true, true).unwrap();
             assert!(repaired.enabled && !repaired.needs_repair);
-            assert!(!set_at(&path, VALUE_NAME, first, false).unwrap().enabled);
+            assert!(
+                !set_at(&path, VALUE_NAME, first.clone(), false, false)
+                    .unwrap()
+                    .enabled
+            );
+            let key = open(&path, false, true).unwrap().unwrap();
+            let legacy = wide(r#"C:\Old install\Tracel.exe --startup"#);
+            assert_eq!(
+                unsafe {
+                    RegSetValueExW(
+                        key.0,
+                        wide(VALUE_NAME).as_ptr(),
+                        0,
+                        REG_EXPAND_SZ,
+                        legacy.as_ptr().cast(),
+                        (legacy.len() * 2) as u32,
+                    )
+                },
+                ERROR_SUCCESS
+            );
+            let conflict = status_at(&path, VALUE_NAME, first.clone()).unwrap();
+            assert!(!conflict.enabled && conflict.needs_repair);
+            assert_eq!(
+                conflict.registered_path.as_deref(),
+                Some(r"C:\Old install\Tracel.exe")
+            );
+            assert!(set_at(&path, VALUE_NAME, first.clone(), true, false).is_err());
+            assert!(set_at(&path, VALUE_NAME, first.clone(), false, false).is_err());
+            let replaced = set_at(&path, VALUE_NAME, first, true, true).unwrap();
+            assert!(replaced.enabled && !replaced.needs_repair);
+            drop(key);
             assert_eq!(
                 unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, wide(&path).as_ptr()) },
                 ERROR_SUCCESS
@@ -240,7 +307,7 @@ pub fn status() -> Result<Status, String> {
     Err("Requires Windows".into())
 }
 #[cfg(not(windows))]
-pub fn set(_: bool) -> Result<Status, String> {
+pub fn set(_: bool, _: bool) -> Result<Status, String> {
     Err("Requires Windows".into())
 }
 
@@ -259,5 +326,13 @@ mod tests {
         );
         assert!(registered_path(r#""C:\Other\other.exe""#).is_none());
         assert!(registered_path(r#""C:\Tracel\Tracel.exe" --other"#).is_none());
+        assert_eq!(
+            display_path(r#""C:\Old app\Other.EXE" --argument"#),
+            Some(r"C:\Old app\Other.EXE")
+        );
+        assert_eq!(
+            display_path(r"C:\Old app\Other.EXE --argument"),
+            Some(r"C:\Old app\Other.EXE")
+        );
     }
 }

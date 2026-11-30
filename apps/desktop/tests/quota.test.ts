@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {localQuotaDataset,localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
-import {quotaCapture,quotaKey,quotaResetUrgency} from "@tracel/quota/model";
+import {quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackName,quotaTrackTitle} from "@tracel/quota/model";
 import {metricSampleAt} from "@tracel/timeline/model";
-import {quotaDisplayCapture} from "../../../packages/quota/src/display";
+import {quotaDisplayCapture,quotaOverviewMarkers} from "../../../packages/quota/src/display";
 import {quotaStatistics} from "@tracel/quota/statistics";
 
 const at=Date.UTC(2026,10,29,10);
@@ -36,6 +36,8 @@ test("account identity is separate from default labels and legacy Codex cycles r
   assert.equal(dataset.accounts[0].name, "Codex");
   assert.equal(dataset.accounts[0].identity, "a@example.invalid");
   assert.equal(dataset.tracks[0].name, "5 小时");
+  assert.equal(dataset.tracks[0].periodLabel, "5 小时");
+  assert.equal(quotaTrackName(dataset.tracks[0]), "5 小时");
   assert.equal(dataset.tracks[0].cycleMs, 18_000_000);
   assert.ok(!quotaCapture(dataset).metricGroups![0].name.includes("@"));
 });
@@ -44,7 +46,31 @@ test("Antigravity tracks shorten repeated service wording and surface a distinct
   const window = reading("a", 50).reading!.windows[0];
   assert.equal(localQuotaWindowName("antigravity", {...window, name:"Gemini Models · Gemini Models Weekly Limited Limited Remaining"}), "Gemini 模型 · 每周");
   assert.equal(localQuotaWindowName("antigravity", {...window, name:"Gemini Models · Claude Models Five Hours Remaining"}), "Claude 模型 · 5 小时");
-  assert.equal(localQuotaWindowName("cursor", {...window, name:"套餐总额度"}), "套餐总额度");
+  const row = {...reading("a", 50), provider: "antigravity"};
+  row.reading!.windows[0].name = "Gemini Models · 5 Hours Remaining";
+  assert.equal(quotaTrackTitle(localQuotaDataset([row], at + 1).tracks[0]).badge, "5 小时");
+  assert.equal(localQuotaWindowName("cursor", {...window, name:"套餐总额度"}), "套餐总额度 · 每月");
+});
+
+test("Cursor reports a monthly cycle and reset-card expiry changes monotonically from gold to red", () => {
+  const cursor = {...reading("a", 50), provider: "cursor"};
+  const [track] = localQuotaDataset([cursor], at + 1).tracks;
+  assert.equal(track.periodLabel, "每月");
+  assert.deepEqual(quotaTrackTitle(track), {name: track.name, badge: "每月"});
+  const day = 86_400_000;
+  const hues = [10, 7, 5, 2, 1, 0].map(days => quotaCreditExpiryHue(at + days * day, at));
+  assert.equal(hues[0], hues[1]);
+  assert.ok(hues[1] > hues[2] && hues[2] > hues[3] && hues[3] > hues[4]);
+  assert.equal(hues[4], hues[5]);
+});
+
+test("quota headers display the cycle once, regardless of the tool", () => {
+  assert.deepEqual(quotaTrackTitle({name:"每周", periodLabel:"每周"}), {name:"每周"});
+  assert.deepEqual(quotaTrackTitle({name:"5小时", periodLabel:"5 小时"}), {name:"5 小时"});
+  assert.deepEqual(quotaTrackTitle({name:"Gemini 模型（5小时）", periodLabel:"5 小时"}), {name:"Gemini 模型", badge:"5 小时"});
+  assert.deepEqual(quotaTrackTitle({name:"模型 · 每周 · Pro", periodLabel:"每周"}), {name:"模型 · Pro", badge:"每周"});
+  assert.deepEqual(quotaTrackTitle({name:"套餐总额度", periodLabel:"每月"}), {name:"套餐总额度", badge:"每月"});
+  assert.deepEqual(quotaTrackTitle({name:"15 小时模型", periodLabel:"5 小时"}), {name:"15 小时模型", badge:"5 小时"});
 });
 
 test("reset urgency starts in the final 40 percent of each cycle", () => {
@@ -77,6 +103,28 @@ test("future display includes reported resets and individual credit expirations,
   const futureOnly=quotaStatistics(raw,key,{start:raw.bounds.end+1,end:raw.bounds.end+3600});
   assert.equal(futureOnly.elapsedSeconds,0);
   assert.equal(futureOnly.first,null);
+});
+
+test("quota overview includes weekly and monthly resets once even when a short window is selected", () => {
+  const codex = reading("codex-account", 50);
+  const cursor = {...reading("cursor-account", 80), provider: "cursor"};
+  const day = 86_400_000;
+  codex.reading!.windows = [
+    {id:"codex:300", name:"Codex · 5 小时", remaining:50, resetsAt:at + 3600000},
+    {id:"codex:10080", name:"Codex · 每周", remaining:70, resetsAt:at + 2 * day},
+  ];
+  cursor.reading!.windows = [
+    {id:"plan", name:"套餐总额度", remaining:80, resetsAt:at + 3 * day},
+    {id:"api", name:"API 模型", remaining:60, resetsAt:at + 3 * day},
+  ];
+  const dataset = localQuotaDataset([codex, cursor], at + 1);
+  const raw = quotaCapture(dataset);
+  const selected = quotaKey(dataset.tracks[0].id);
+  const markers = quotaOverviewMarkers(dataset, quotaDisplayCapture(dataset, raw, true, false), selected);
+  assert.deepEqual(markers.map(marker => [marker.label, marker.dashArray]), [
+    ["每周自动重置", "4 3"], ["每月自动重置", null], ["重置卡到期", undefined],
+  ]);
+  assert.deepEqual(quotaOverviewMarkers(dataset, quotaDisplayCapture(dataset, raw, false, false), selected), []);
 });
 
 test("gap interpolation is display-only, stops at real endpoints and never crosses resets or account switches",()=>{

@@ -6,11 +6,11 @@ import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRa
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
-import { accountStatus, quotaCapture, quotaDeadlineTone, quotaKey, quotaPlanName, quotaResetUrgency, quotaTimeLeft, quotaTrackName, quotaValue, type QuotaAccount, type QuotaDataset, type QuotaTrack } from "./model";
+import { accountStatus, quotaCapture, quotaCreditExpiryHue, quotaKey, quotaPlanName, quotaResetUrgency, quotaTimeLeft, quotaTrackName, quotaTrackTitle, quotaValue, type QuotaAccount, type QuotaDataset, type QuotaTrack } from "./model";
 import { quotaStatistics } from "./statistics";
 import { quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
-import {quotaDisplayCapture,type QuotaInterpolation} from "./display";
+import {quotaDisplayCapture,quotaOverviewMarkers,type QuotaInterpolation} from "./display";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
 import "./quota.css";
@@ -76,7 +76,10 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   const fullName = (account: QuotaAccount) => [displayName(account), quotaPlanName(account.plan)].filter(Boolean).join(" ");
   const [showFuture,setShowFuture]=useDisplayOption("quota.show-future-resets",true);
   const [connectGaps,setConnectGaps]=useDisplayOption("quota.connect-gaps",false);
-  const [interpolation,setInterpolation]=useState<QuotaInterpolation>(()=>{try{const saved=localStorage.getItem("quota.interpolation");return saved==="linear"||saved==="smooth"?saved:"step";}catch{return "step";}});
+  const [showPeriodBadges, setShowPeriodBadges] = useDisplayOption("quota.show-track-period-badges", true);
+  const [showWeekDividers, setShowWeekDividers] = useDisplayOption("quota.show-week-dividers", true);
+  const [showAxisWeekdays, setShowAxisWeekdays] = useDisplayOption("quota.show-axis-weekdays", false);
+  const [interpolation,setInterpolation]=useState<QuotaInterpolation>(()=>{try{const saved=localStorage.getItem("quota.interpolation");return saved==="step"||saved==="smooth"?saved:"linear";}catch{return "linear";}});
   useEffect(()=>{try{localStorage.setItem("quota.interpolation",interpolation);}catch{/* Optional preference storage. */}},[interpolation]);
   const timelineData=useMemo(()=>quotaDisplayCapture(dataset,capture,showFuture,connectGaps,interpolation),[dataset,capture,showFuture,connectGaps,interpolation]);
   const bounds=timelineData.bounds;
@@ -87,6 +90,7 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   const [inspector, setInspector] = useState(false);
   const [selection, setSelection] = useState<Range | null>(null);
   const [metric, setMetric] = useState<MetricKey>(quotaKey(dataset.tracks[0].id));
+  const overviewMarkers = useMemo(() => quotaOverviewMarkers(dataset, timelineData, metric), [dataset, timelineData, metric]);
   const [mode, setMode] = useState<"select" | "pan">("pan");
   const [fillDirection, setFillDirection] = useState<"horizontal" | "vertical">(() => {
     try { return localStorage.getItem(fillDirectionKey) === "vertical" ? "vertical" : "horizontal"; }
@@ -164,7 +168,9 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
     const expiresAt = item.resetsRemaining > 0 ? item.resetExpiresAtMs : undefined;
     const remaining = expiresAt === undefined ? null : expiresAt > now ? quotaTimeLeft(expiresAt, now) : "已过期";
     const description = `当前可用 Reset ${item.resetsRemaining} 次${expiresAt !== undefined ? ` · 最早过期 ${date((expiresAt - dataset.startMs) / 1000)} · ${remaining}` : item.resetsRemaining > 0 ? " · 未提供过期时间" : ""}`;
-    return <span className={`quota-badge quota-reset-count quota-deadline-${quotaDeadlineTone(expiresAt, now)}`} title={description} aria-label={description}><CreditCard size={10} />{item.resetsRemaining}{remaining && <span className="quota-expiry-time">· {remaining}</span>}</span>;
+    return <span className={`quota-badge quota-reset-count ${expiresAt === undefined ? "quota-deadline-muted" : "quota-credit-expiring"}`}
+      style={expiresAt === undefined ? undefined : { "--quota-credit-hue": quotaCreditExpiryHue(expiresAt, now) } as CSSProperties}
+      title={description} aria-label={description}><CreditCard size={10} />{item.resetsRemaining}{remaining && <span className="quota-expiry-time">· {remaining}</span>}</span>;
   };
   const statusBadge = (item: QuotaAccount) => item.status === "enabled" ? null
     : <span className={`quota-badge quota-status quota-status-${item.status}`}>{accountStatus[item.status]}</span>;
@@ -205,12 +211,12 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
         </header>
         <section className="tx-overview" aria-label="额度总览">
           <div className="tx-overview-heading"><label className="quota-overview-select">总览<select aria-label="总览额度轨道" value={metric} onChange={event => setMetric(event.target.value as MetricKey)}>{dataset.tracks.map(item => <option key={item.id} value={quotaKey(item.id)}>{fullName(dataset.accounts.find(account => account.id === item.accountId)!)} · {quotaTrackName(item)}</option>)}</select><ChevronDown size={13} /></label><span data-quota-overview-range>{quotaRangeLabel(capture.epoch, overviewBounds)}<b>{quotaDuration(overviewBounds.end - overviewBounds.start)}</b></span></div>
-          <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setOverviewRange} view={view} onView={changeView} calendar />
+          <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setOverviewRange} view={view} onView={changeView} markers={overviewMarkers} calendar />
         </section>
         <div className="tx-content">
           <ContextMenu><ContextMenuTrigger asChild><section className="tx-timeline-panel" aria-label="额度主时间轴">
             <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
-            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next) setFollowing(false); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} initialLabelWidth={280}
+            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next) setFollowing(false); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} initialLabelWidth={280}
               renderTrackLabel={row => {
                 const item = row.kind === "group" ? dataset.accounts.find(item => `account:${item.id}` === row.id) : undefined;
                 if (item) {
@@ -221,7 +227,7 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                     {plan && <span className="quota-badge quota-plan-badge" title={plan}>{plan}</span>}
                     {statusBadge(item)}{resetCreditsBadge(item)}
                   </span></ContextMenuTrigger>
-                  <ContextMenuContent className="quota-context-menu">
+                  <ContextMenuContent className="quota-context-menu quota-account-menu" onClick={event => event.stopPropagation()}>
                     <ContextMenuItem onSelect={() => {
                       setDraftName(accountDisplay.get(item.id)?.name ?? item.name);
                       setRenameAccount(item);
@@ -234,11 +240,12 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                 const reading = currentReadings.get(row.id);
                 const value = reading?.values?.[quotaKey(row.id)] ?? null;
                 const fill = value !== null && lane.unit === "%" ? Math.max(0, Math.min(100, value)) : 0;
+                const title = showPeriodBadges ? quotaTrackTitle(lane) : { name: quotaTrackName(lane), badge: undefined };
                 return <span className="quota-lane-label">
                   {fill > 0 && <span className={`quota-lane-fill quota-lane-fill-${fillDirection}`} aria-hidden="true" style={{ "--quota-fill": `${fill}%`, backgroundColor: lane.color } as CSSProperties} />}
                   <span className="quota-lane-title" title={quotaTrackName(lane)}>
-                    <span className="quota-lane-name">{lane.name}</span>
-                    {lane.periodLabel && <span className="quota-badge quota-period-badge">{lane.periodLabel}</span>}
+                    <span className="quota-lane-name">{title.name}</span>
+                    {title.badge && <span className="quota-badge quota-period-badge">{title.badge}</span>}
                   </span>{resetBadge(lane)}
                   <span className={`quota-lane-current${value === null ? " quota-lane-missing" : ""}`} title={value === null ? "暂无有效读数" : `剩余 ${quotaValue(value, lane)} · 采样于 ${date(reading!.time)}`}>
                     <span>剩余</span>
@@ -250,6 +257,9 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
             <ContextMenuContent aria-label="额度时间轴设置" className="quota-context-menu">
               <ContextMenuLabel className="ui-context-label">时间轴显示</ContextMenuLabel>
               <ContextMenuCheckboxItem checked={showFuture} onCheckedChange={value=>setShowFuture(value===true)}>显示未来重置</ContextMenuCheckboxItem>
+              <ContextMenuCheckboxItem checked={showWeekDividers} onCheckedChange={setShowWeekDividers}>显示周一分隔线</ContextMenuCheckboxItem>
+              <ContextMenuCheckboxItem checked={showAxisWeekdays} onCheckedChange={setShowAxisWeekdays}>在日期刻度上显示星期</ContextMenuCheckboxItem>
+              <ContextMenuCheckboxItem checked={showPeriodBadges} onCheckedChange={setShowPeriodBadges}>显示周期徽章</ContextMenuCheckboxItem>
               <ContextMenuCheckboxItem checked={connectGaps} onCheckedChange={value=>setConnectGaps(value===true)}>连接缺采区间（估算）</ContextMenuCheckboxItem>
               <ContextMenuLabel className="ui-context-label">全部轨道 · 读数连接</ContextMenuLabel>
               <ContextMenuRadioGroup value={interpolation} onValueChange={value=>{if(value==="step"||value==="linear"||value==="smooth")setInterpolation(value);}}>
@@ -260,8 +270,8 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
               <ContextMenuSeparator className="ui-context-separator" />
               <ContextMenuLabel className="ui-context-label">全部轨道 · 余额背景</ContextMenuLabel>
               <ContextMenuRadioGroup value={fillDirection} onValueChange={value=>{if(value==="horizontal"||value==="vertical")setFillDirection(value);}}>
-                <ContextMenuRadioItem value="horizontal"><ArrowRight style={{marginRight:8}}/>横向填充</ContextMenuRadioItem>
-                <ContextMenuRadioItem value="vertical"><ArrowUp style={{marginRight:8}}/>竖向填充</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="horizontal"><ArrowRight className="quota-fill-option-icon" aria-hidden="true"/>横向填充</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="vertical"><ArrowUp className="quota-fill-option-icon" aria-hidden="true"/>竖向填充</ContextMenuRadioItem>
               </ContextMenuRadioGroup>
             </ContextMenuContent>
           </ContextMenu>

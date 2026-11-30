@@ -105,6 +105,8 @@ export function constrainOverviewRange(context: Range, view: Range, bounds: Rang
   return context.start === result.start && context.end === result.end ? context : result;
 }
 
+export const compactCalendarDate = (date: Date) => `${date.getMonth() + 1}.${date.getDate()}`;
+
 /** Local calendar boundaries follow the same wall clock as the main timeline. */
 export function overviewCalendarTicks(epoch: string, bounds: Range, width: number) {
   const ticks: { time: number; position: number; week: boolean }[] = [];

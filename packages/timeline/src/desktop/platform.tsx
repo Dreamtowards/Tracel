@@ -5,7 +5,8 @@ import type { AutostartStatus, DisplayTimeout, EnvironmentReport, FileUsage, For
 export type PlatformServices = {
   nativeClient: boolean;
   readAutostart: () => Promise<AutostartStatus>;
-  setAutostart: (enabled: boolean) => Promise<AutostartStatus>;
+  setAutostart: (enabled: boolean, replaceExisting?: boolean) => Promise<AutostartStatus>;
+  readQuotaDatabaseSize: () => Promise<number | null>;
   chooseFile: (title: string) => Promise<string | null>;
   inspectFileUsers: (path: string) => Promise<FileUsage>;
   readDisplayTimeout: () => Promise<DisplayTimeout>;
@@ -21,7 +22,7 @@ export type PlatformServices = {
 };
 const unsupported = async (): Promise<never> => { throw new Error("This operation requires the Windows client."); };
 export const browserPlatform: PlatformServices = Object.freeze({
-  nativeClient: false, readAutostart: unsupported, setAutostart: unsupported,
+  nativeClient: false, readAutostart: unsupported, setAutostart: unsupported, readQuotaDatabaseSize: unsupported,
   chooseFile: unsupported, inspectFileUsers: unsupported,
   readDisplayTimeout: unsupported, setDisplayTimeout: unsupported,
   inspectEnvironment: unsupported, updatePolicy: unsupported, openSystemShortcut: unsupported,

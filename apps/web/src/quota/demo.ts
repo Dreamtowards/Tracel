@@ -21,8 +21,8 @@ export function createQuotaDemo(now = Date.now(), seed = 42): QuotaDataset {
   const specs: { track: QuotaTrack; period: number; phase: number }[] = [];
   const add = (id: string, accountId: string, name: string, period: number, phase: number, color: string, extra: Partial<QuotaTrack> = {}) =>
     specs.push({ track: { id, accountId, name, unit: "%", max: 100, color, cycleMs: period ? period * 1000 : undefined, ...extra }, period, phase });
-  add("codex-1-week", "gpt-1", "每周", 7 * DAY, 2 * DAY, colors[0], { capacity: 2000000, capacityUnit: "tokens" });
-  add("codex-2-week", "gpt-2", "每周", 7 * DAY, 4 * DAY, colors[1]);
+  add("codex-1-week", "gpt-1", "每周", 7 * DAY, 2 * DAY, colors[0], { periodLabel: "每周", capacity: 2000000, capacityUnit: "tokens" });
+  add("codex-2-week", "gpt-2", "每周", 7 * DAY, 4 * DAY, colors[1], { periodLabel: "每周" });
   add("kimi-5h", "kimi-1", "5 小时", 18000, 7200, colors[2]);
   add("kimi-week", "kimi-1", "每周", 7 * DAY, DAY, colors[2]);
   add("glm-5h", "glm-1", "模型", 18000, 0, colors[3], { periodLabel: "5 小时" });

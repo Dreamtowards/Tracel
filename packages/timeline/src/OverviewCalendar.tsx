@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { frameQueue } from "./frameQueue";
-import { overviewCalendarTicks } from "./overview";
+import { compactCalendarDate, overviewCalendarTicks } from "./overview";
 import { useI18n } from "./i18n";
 import type { Range } from "./model";
 
@@ -52,7 +52,7 @@ export function OverviewCalendar({ epoch, bounds, children }: { epoch: string; b
     {children}
     <div className="tx-overview-calendar-labels" aria-hidden="true">{labels.map(label => {
       const value = date(label.time);
-      return <time key={label.time} dateTime={value.toISOString()} title={fullDate(label.time)} style={{ left: `${label.position * 100}%`, transform: label.position * width < 24 ? "none" : label.position * width > width - 24 ? "translateX(-100%)" : undefined }}>{value.getMonth() + 1}.{value.getDate()}</time>;
+      return <time key={label.time} dateTime={value.toISOString()} title={fullDate(label.time)} style={{ left: `${label.position * 100}%`, transform: label.position * width < 24 ? "none" : label.position * width > width - 24 ? "translateX(-100%)" : undefined }}>{compactCalendarDate(value)}</time>;
     })}</div>
     {hover !== null && hoverTime !== null && <div className="tx-overview-calendar-hover" style={{ left: `${hover * 100}%` }}>
       <span ref={tooltip} role="tooltip" style={{ left: Math.max(0, Math.min(width - tooltipWidth, hover * width - tooltipWidth / 2)) - hover * width }}>{hoverLabel}</span>

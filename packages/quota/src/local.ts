@@ -39,8 +39,9 @@ function windowAppearance(provider: string, window: NonNullable<QuotaSnapshot["r
     if (separator !== -1) {
       const family = window.name.slice(0, separator).trim();
       const periodLabel = window.name.slice(separator + 3).trim();
-      return family.toLowerCase() === "codex" ? { name: periodLabel } : { name: family, periodLabel };
+      return { name: family.toLowerCase() === "codex" ? periodLabel : family, periodLabel };
     }
+    if (windowPeriods.some(period => period.label === window.name)) return { name: window.name, periodLabel: window.name };
   }
   if (provider === "antigravity") {
     const [group, ...parts] = window.name.split(" · ");
@@ -53,11 +54,11 @@ function windowAppearance(provider: string, window: NonNullable<QuotaSnapshot["r
     const bucket = shorten(raw);
     const distinctBucket = bucket && !family.toLowerCase().includes(bucket.toLowerCase());
     const name = distinctBucket ? bucket : family || period?.label || "模型额度";
-    return { name, periodLabel: name === period?.label ? undefined : period?.label,
+    return { name, periodLabel: period?.label,
       cycleMs: period?.label === "每月" ? monthlyCycleMs(window.resetsAt) : period?.cycleMs };
   }
   // Cursor's legacy individual usage buckets renew with its monthly allowance.
-  if (provider === "cursor") return { name: window.name, cycleMs: monthlyCycleMs(window.resetsAt) };
+  if (provider === "cursor") return { name: window.name, periodLabel: "每月", cycleMs: monthlyCycleMs(window.resetsAt) };
   return { name: window.name };
 }
 
