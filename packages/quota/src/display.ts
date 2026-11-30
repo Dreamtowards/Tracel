@@ -2,6 +2,7 @@ import type { OverviewMarker } from "@tracel/timeline";
 import { sampleEnd, type Capture, type MetricKey, type MetricSample } from "@tracel/timeline/model";
 import {quotaKey, type QuotaDataset} from "./model";
 export type QuotaInterpolation="step"|"linear"|"smooth";
+export type QuotaEstimateCount = 0 | 1 | 6;
 
 const dayMs = 86_400_000;
 const fiveHours = 5 * 3600;
@@ -25,15 +26,15 @@ export function quotaOverviewMarkers(dataset: QuotaDataset, display: Capture, me
 
 /** A view projection only: real capture, statistics and database records stay untouched. */
 export function quotaDisplayCapture(dataset: QuotaDataset, capture: Capture, future: boolean, connect: boolean, method:QuotaInterpolation="linear"): Capture {
-  return quotaDisplayFrame(dataset, capture, future, quotaDisplayMetrics(dataset, capture, connect, method), true);
+  return quotaDisplayFrame(dataset, capture, future, quotaDisplayMetrics(dataset, capture, connect, method), 6);
 }
 
 export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, future: boolean,
-  plot: Pick<Capture, "metrics" | "maxSampleSpan">, showEstimates: boolean): Capture {
+  plot: Pick<Capture, "metrics" | "maxSampleSpan">, estimateCount: QuotaEstimateCount): Capture {
   const epoch=Date.parse(capture.epoch), now=capture.bounds.end;
   const nowMs = epoch + now * 1000;
   const markers=(capture.metricMarkers??[]).filter(m=>m.kind==="projected" && (future || m.time<=now));
-  if (future && showEstimates) {
+  if (future && estimateCount > 0) {
     const tracksByKey = new Map(dataset.tracks.map(track => [quotaKey(track.id), track]));
     const anchors = new Map<MetricKey, (typeof markers)[number]>();
     for (const marker of markers) {
@@ -50,14 +51,14 @@ export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, futur
       const weekly = account?.provider === "codex" && dataset.tracks.find(item => item.accountId === track.accountId
         && (item.periodLabel === "每周" || item.cycleMs === 7 * dayMs) && item.id.replace(/:10080$/, "") === family);
       const weeklyReset = weekly && markers.find(item => item.key === quotaKey(weekly.id) && item.time >= now)?.time;
-      for (let step = 1; step <= 6; step++) {
+      for (let step = 1; step <= estimateCount; step++) {
         const time = anchor.time + step * fiveHours;
         const weeklyScenario = weeklyReset
           ? time < weeklyReset ? ` · 若每窗满载约占周额度 16%，累计约 ${step * 16}%`
             : " · 已跨过本周重置"
           : "";
         markers.push({ id: `estimate:${anchor.id}:${step}`, key: anchor.key, time, kind: "estimated",
-          label: `五小时推估 ${step}/6 · 已知重置后 ${step * 5} 小时${weeklyScenario}` });
+          label: `五小时推估${estimateCount > 1 ? ` ${step}/${estimateCount}` : ""} · 已知重置后 ${step * 5} 小时${weeklyScenario}` });
       }
     }
   }

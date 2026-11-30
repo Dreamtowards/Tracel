@@ -20,7 +20,7 @@ test("estimated five-hour slots extend the known reset without appearing in the 
   ];
   const data = localQuotaDataset([row], at + 1000);
   const raw = quotaCapture(data), plot = quotaDisplayMetrics(data, raw, false, "linear");
-  const display = quotaDisplayFrame(data, raw, true, plot, true);
+  const display = quotaDisplayFrame(data, raw, true, plot, 6);
   const markers = display.metricMarkers!.filter(marker => marker.kind === "estimated");
   const anchor = (at + 3_600_000) / 1000;
   assert.deepEqual(markers.map(marker => (marker.time - anchor) / 3600), [5, 10, 15, 20, 25, 30]);
@@ -29,14 +29,16 @@ test("estimated five-hour slots extend the known reset without appearing in the 
   assert.ok(display.bounds.end > markers.at(-1)!.time);
   assert.ok(!quotaOverviewMarkers(data, display, quotaKey(data.tracks[0].id)).some(marker => marker.label.includes("推估")));
   assert.ok(!quotaCsv([row], at, at+1)?.includes("推估"));
-  assert.equal(quotaDisplayFrame(data,raw,true,plot,false).metricMarkers!.filter(marker=>marker.kind==="estimated").length, 0);
+  assert.equal(quotaDisplayFrame(data,raw,true,plot,0).metricMarkers!.filter(marker=>marker.kind==="estimated").length, 0);
+  const single = quotaDisplayFrame(data,raw,true,plot,1).metricMarkers!.filter(marker=>marker.kind==="estimated");
+  assert.deepEqual(single.map(marker=>marker.time), [anchor + 5 * 3600]);
 });
 
 test("clock-only frames reuse the curve and index while clipping metrics at each live boundary", () => {
   const data = localQuotaDataset([reading("a", 60)], at + 1000);
   const raw = quotaCapture(data), plot = quotaDisplayMetrics(data, raw, false, "linear");
-  const first = quotaDisplayFrame(data, raw, true, plot, true);
-  const second = quotaDisplayFrame(data, {...raw, bounds:{...raw.bounds, end:raw.bounds.end + 30}}, true, plot, true);
+  const first = quotaDisplayFrame(data, raw, true, plot, 6);
+  const second = quotaDisplayFrame(data, {...raw, bounds:{...raw.bounds, end:raw.bounds.end + 30}}, true, plot, 6);
   const key = quotaKey(data.tracks[0].id);
   assert.equal(first.metrics, second.metrics);
   for (const frame of [first, second]) {

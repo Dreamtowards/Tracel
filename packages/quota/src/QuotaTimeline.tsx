@@ -10,7 +10,7 @@ import { accountStatus, quotaBalanceLabel, quotaCapture, quotaCreditExpiryHue, q
 import { quotaStatistics } from "./statistics";
 import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
-import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,type QuotaInterpolation} from "./display";
+import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
 import "./quota.css";
@@ -85,7 +85,18 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   const historical = Boolean(historyControls?.day);
   const [futurePreference,setShowFuture]=useDisplayOption("quota.show-future-resets",true);
   const showFuture = futurePreference && !historical;
-  const [showEstimates, setShowEstimates] = useDisplayOption("quota.show-five-hour-estimates", true);
+  const [estimateCount, setEstimateCount] = useState<QuotaEstimateCount>(() => {
+    try {
+      const saved = localStorage.getItem("quota.five-hour-estimate-count");
+      if (saved === "0" || (saved === null && localStorage.getItem("quota.show-five-hour-estimates") === "false")) return 0;
+      if (saved === "1") return 1;
+    } catch { /* Available for this session when storage fails. */ }
+    return 6;
+  });
+  useEffect(() => {
+    try { localStorage.setItem("quota.five-hour-estimate-count", String(estimateCount)); }
+    catch { /* Available for this session when storage fails. */ }
+  }, [estimateCount]);
   const [connectGaps,setConnectGaps]=useDisplayOption("quota.connect-gaps",false);
   const [showPeriodBadges, setShowPeriodBadges] = useDisplayOption("quota.show-track-period-badges", true);
   const [showWeekDividers, setShowWeekDividers] = useDisplayOption("quota.show-week-dividers", true);
@@ -93,7 +104,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   const [interpolation,setInterpolation]=useState<QuotaInterpolation>(()=>{try{const saved=localStorage.getItem("quota.interpolation");return saved==="step"||saved==="smooth"?saved:"linear";}catch{return "linear";}});
   useEffect(()=>{try{localStorage.setItem("quota.interpolation",interpolation);}catch{/* Optional preference storage. */}},[interpolation]);
   const plot = useMemo(() => quotaDisplayMetrics(dataset, recorded, connectGaps, interpolation), [dataset, recorded, connectGaps, interpolation]);
-  const timelineData = useMemo(() => quotaDisplayFrame(dataset, capture, showFuture, plot, showEstimates), [dataset, capture, showFuture, plot, showEstimates]);
+  const timelineData = useMemo(() => quotaDisplayFrame(dataset, capture, showFuture, plot, estimateCount), [dataset, capture, showFuture, plot, estimateCount]);
   const bounds=timelineData.bounds;
   const [view, setView] = useState(historical ? capture.bounds : capture.initialView ?? capture.bounds);
   const [overviewRange, setOverviewRange] = useState(bounds);
@@ -221,7 +232,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       <p>“跟随”使时间轴停留在最新记录；手动浏览历史时暂停。</p>
       <p>循环箭头标记自动重置，卡片标记重置卡到期。悬停查看具体时间。</p>
       <p>留空表示缺采。{sourceSampledAt === undefined ? "暂无采样" : `最近采样于 ${date((sourceSampledAt - originMs) / 1000)}`}。</p>
-      <p>浅色短虚线从已知五小时重置起，每隔五小时标出一个推估点，共六个。周额度推估按每窗满载约占 16% 的假设计算，未扣除已用额度。</p>
+      <p>浅色短虚线从已知五小时重置起，每隔五小时标出一个推估点，右键可切换数量。周额度推估按每窗满载约占 16% 的假设计算，未扣除已用额度。</p>
       <p>插值仅用于显示，悬停标注估算；不改变剩余余额、范围统计或数据库。</p>
     </div>
   </div>;
@@ -303,12 +314,19 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
             <ContextMenuContent aria-label="额度时间轴设置" className="quota-context-menu">
               <ContextMenuLabel className="ui-context-label">时间轴显示</ContextMenuLabel>
               <ContextMenuCheckboxItem checked={showFuture} disabled={historical} onCheckedChange={value=>setShowFuture(value===true)}>显示未来重置</ContextMenuCheckboxItem>
-              <ContextMenuCheckboxItem checked={showEstimates} disabled={!showFuture} onCheckedChange={setShowEstimates}>显示六个五小时推估点</ContextMenuCheckboxItem>
               {exportSelected && <ContextMenuItem onSelect={exportSelected}><Download size={14} />导出选区 CSV</ContextMenuItem>}
               <ContextMenuCheckboxItem checked={showWeekDividers} onCheckedChange={setShowWeekDividers}>显示周一分隔线</ContextMenuCheckboxItem>
               <ContextMenuCheckboxItem checked={showAxisWeekdays} onCheckedChange={setShowAxisWeekdays}>在日期刻度上显示星期</ContextMenuCheckboxItem>
               <ContextMenuCheckboxItem checked={showPeriodBadges} onCheckedChange={setShowPeriodBadges}>显示周期徽章</ContextMenuCheckboxItem>
               <ContextMenuCheckboxItem checked={connectGaps} onCheckedChange={value=>setConnectGaps(value===true)}>连接缺采区间（估算）</ContextMenuCheckboxItem>
+              <ContextMenuLabel className="ui-context-label">五小时重置推估</ContextMenuLabel>
+              <ContextMenuRadioGroup value={String(estimateCount)} onValueChange={value => {
+                if (value === "0" || value === "1" || value === "6") setEstimateCount(value === "0" ? 0 : value === "1" ? 1 : 6);
+              }}>
+                <ContextMenuRadioItem value="0" disabled={!showFuture}>仅显示已知重置</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="1" disabled={!showFuture}>再加 1 条推估线</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="6" disabled={!showFuture}>再加 6 条推估线</ContextMenuRadioItem>
+              </ContextMenuRadioGroup>
               <ContextMenuLabel className="ui-context-label">全部轨道 · 读数连接</ContextMenuLabel>
               <ContextMenuRadioGroup value={interpolation} onValueChange={value=>{if(value==="step"||value==="linear"||value==="smooth")setInterpolation(value);}}>
                 <ContextMenuRadioItem value="step">阶梯（直接变化）</ContextMenuRadioItem>
