@@ -1,4 +1,21 @@
 import { clampRange, type Range } from "@tracel/timeline/model";
+import type { QuotaAccount } from "./model";
+
+export function quotaSampleAge(at: number, now: number) {
+  const seconds = Math.max(0, Math.floor((now - at) / 1000));
+  if (seconds < 60) return `${seconds}秒前`;
+  if (seconds < 3_600) return `${Math.floor(seconds / 60)}分钟前`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}小时前`;
+  return `${Math.floor(seconds / 86_400)}天前`;
+}
+
+export function quotaAccountNotice(account: QuotaAccount, samplePeriodSeconds: number, now: number) {
+  const at = account.lastSuccessfulAtMs;
+  if (at === undefined) return null;
+  const failed = account.lastFailedAtMs !== undefined && account.lastFailedAtMs >= at;
+  if (!failed && now - at < 2 * samplePeriodSeconds * 1_000) return null;
+  return { at, failed, label: quotaSampleAge(at, now) };
+}
 
 export function quotaDateKey(milliseconds: number) {
   const date = new Date(milliseconds);

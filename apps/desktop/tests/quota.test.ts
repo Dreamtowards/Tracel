@@ -5,6 +5,7 @@ import {quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackN
 import {metricSampleAt} from "@tracel/timeline/model";
 import {quotaDisplayCapture,quotaOverviewMarkers} from "../../../packages/quota/src/display";
 import {quotaStatistics} from "@tracel/quota/statistics";
+import {quotaAccountNotice} from "@tracel/quota/time";
 
 const at=Date.UTC(2026,10,29,10);
 const reading=(accountId:string,remaining:number):QuotaSnapshot=>({provider:"codex",at,durationMs:1,executable:"codex.exe",error:null,errorCode:null,reading:{accountId,accountName:accountId,plan:"pro",windows:[{id:"weekly",name:"每周",remaining,resetsAt:at+86400000}],resetCredits:[{expiresAt:at+172800000}]}});
@@ -27,6 +28,29 @@ test("old balances expire instead of advancing to every UI refresh",()=>{
   const capture=quotaCapture(dataset);
   assert.equal(dataset.latestSuccessMs,at);
   assert.equal(metricSampleAt(capture,capture.bounds.end-.001,quotaKey(dataset.tracks[0].id)),null);
+});
+
+test("freshness and last balances stay separate for each provider, account and window", () => {
+  const first = reading("a", 0);
+  const failure = {...first, at: at + 60_000, reading: null, error: "Timeout"};
+  const cursor = {...reading("a", 80), provider: "cursor", at: at + 120_000};
+  const dataset = localQuotaDataset([first, failure, cursor], cursor.at + 1);
+  const codexAccount = dataset.accounts.find(account => account.provider === "codex")!;
+  const cursorAccount = dataset.accounts.find(account => account.provider === "cursor")!;
+  assert.equal(dataset.latestSuccessMs, cursor.at);
+  assert.deepEqual(quotaAccountNotice(codexAccount, 300, cursor.at), {at, failed:true, label:"2分钟前"});
+  assert.equal(quotaAccountNotice(cursorAccount, 300, cursor.at + 599_999), null);
+  assert.deepEqual(quotaAccountNotice(cursorAccount, 300, cursor.at + 600_000), {at:cursor.at, failed:false, label:"10分钟前"});
+  const codexWindow = dataset.tracks.find(track => track.accountId === codexAccount.id)!;
+  assert.deepEqual(codexWindow.lastReading, { at, remaining: 0 });
+  assert.equal(metricSampleAt(quotaCapture(dataset), (at + 61_000) / 1_000, quotaKey(codexWindow.id)), null);
+
+  const switched = {...reading("b", 70), at: at + 180_000};
+  const sameAccountAgain = {...reading("a", 20), at: at + 240_000};
+  const recovered = localQuotaDataset([first, failure, cursor, switched, sameAccountAgain], sameAccountAgain.at + 1);
+  assert.equal(quotaAccountNotice(recovered.accounts.find(account => account.id === "codex:a")!, 300, recovered.endMs), null);
+  assert.deepEqual(recovered.tracks.find(track => track.id === codexWindow.id)!.lastReading, { at:sameAccountAgain.at, remaining:20 });
+  assert.equal(recovered.accounts.find(account => account.id === "codex:b")!.lastSuccessfulAtMs, switched.at);
 });
 test("account identity is separate from default labels and legacy Codex cycles retain their duration", () => {
   const row = reading("a@example.invalid", 50);

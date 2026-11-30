@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, CreditCard, Eraser, Focus, Hand, Info, Maximize2, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Radio, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Eraser, Focus, Hand, Info, Maximize2, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Radio, RotateCcw, TriangleAlert, X, ZoomIn, ZoomOut } from "lucide-react";
 import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, followRange, metricSampleAt, zoomRange, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
 import { accountStatus, quotaCapture, quotaCreditExpiryHue, quotaKey, quotaPlanName, quotaResetUrgency, quotaTimeLeft, quotaTrackName, quotaTrackTitle, quotaValue, type QuotaAccount, type QuotaDataset, type QuotaTrack } from "./model";
 import { quotaStatistics } from "./statistics";
-import { quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
+import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
 import {quotaDisplayCapture,quotaOverviewMarkers,type QuotaInterpolation} from "./display";
 import "@tracel/timeline/styles.css";
@@ -89,7 +89,9 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   useEffect(() => { setOverviewRange(overviewBounds); }, [overviewBounds]);
   const [inspector, setInspector] = useState(false);
   const [selection, setSelection] = useState<Range | null>(null);
-  const [metric, setMetric] = useState<MetricKey>(quotaKey(dataset.tracks[0].id));
+  const [selectedMetric, setMetric] = useState<MetricKey>(quotaKey(dataset.tracks[0].id));
+  const track = dataset.tracks.find(item => quotaKey(item.id) === selectedMetric) ?? dataset.tracks[0];
+  const metric = quotaKey(track.id);
   const overviewMarkers = useMemo(() => quotaOverviewMarkers(dataset, timelineData, metric), [dataset, timelineData, metric]);
   const [mode, setMode] = useState<"select" | "pan">("pan");
   const [fillDirection, setFillDirection] = useState<"horizontal" | "vertical">(() => {
@@ -112,7 +114,6 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   const historyDays = Math.round((capture.bounds.end - capture.bounds.start) / 86400);
   const sourceSampledAt = useMemo(() => dataset.latestSuccessMs ?? dataset.samples.reduce<number | undefined>((latest, sample) =>
     Number.isFinite(sample.at) && (latest === undefined || sample.at > latest) ? sample.at : latest, undefined), [dataset.samples, dataset.latestSuccessMs]);
-  const track = dataset.tracks.find(item => quotaKey(item.id) === metric)!;
   const account = dataset.accounts.find(item => item.id === track.accountId)!;
   const range = selection ?? view;
   // Settle statistics separately so drawing stays responsive during continuous zoom.
@@ -174,6 +175,16 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
   };
   const statusBadge = (item: QuotaAccount) => item.status === "enabled" ? null
     : <span className={`quota-badge quota-status quota-status-${item.status}`}>{accountStatus[item.status]}</span>;
+  const freshnessBadge = (item: QuotaAccount) => {
+    const notice = quotaAccountNotice(item, dataset.samplePeriodSeconds, Math.max(now, dataset.endMs));
+    if (!notice) return null;
+    const timestamp = new Date(notice.at);
+    const title = `${notice.failed ? "最近一次检测失败" : "额度采样已过期"} · 上次采样 ${timestamp.toLocaleString("zh-CN", { hourCycle: "h23" })}`;
+    const Icon = notice.failed ? TriangleAlert : Clock3;
+    return <time className="quota-badge quota-account-age" dateTime={timestamp.toISOString()} title={title} aria-label={title}>
+      <Icon size={10} aria-hidden="true" />{notice.label}
+    </time>;
+  };
   const informationTip = <div className="quota-info">
     <button className="tx-icon-button" aria-label="页面信息" aria-describedby="quota-info-content"><Info size={15} /></button>
     <div className="quota-info-content" id="quota-info-content" role="tooltip">
@@ -225,7 +236,7 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                     <span className="quota-provider-icon" data-provider={item.provider.toLowerCase()} aria-hidden="true" />
                     <span className="quota-account-name" title={displayName(item)}>{displayName(item)}</span>
                     {plan && <span className="quota-badge quota-plan-badge" title={plan}>{plan}</span>}
-                    {statusBadge(item)}{resetCreditsBadge(item)}
+                    {statusBadge(item)}{freshnessBadge(item)}{resetCreditsBadge(item)}
                   </span></ContextMenuTrigger>
                   <ContextMenuContent className="quota-context-menu quota-account-menu" onClick={event => event.stopPropagation()}>
                     <ContextMenuItem onSelect={() => {
@@ -238,8 +249,12 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                 }
                 const lane = dataset.tracks.find(item => item.id === row.id)!;
                 const reading = currentReadings.get(row.id);
-                const value = reading?.values?.[quotaKey(row.id)] ?? null;
-                const fill = value !== null && lane.unit === "%" ? Math.max(0, Math.min(100, value)) : 0;
+                const recent = reading?.values?.[quotaKey(row.id)] ?? null;
+                const previous = recent === null ? lane.lastReading : undefined;
+                const value = previous?.remaining ?? recent;
+                const fill = recent !== null && lane.unit === "%" ? Math.max(0, Math.min(100, recent)) : 0;
+                const readingTitle = previous ? `上次剩余 ${quotaValue(value, lane)} · 采样于 ${date((previous.at - originMs) / 1000)}`
+                  : value === null ? "暂无有效读数" : `剩余 ${quotaValue(value, lane)} · 采样于 ${date(reading!.time)}`;
                 const title = showPeriodBadges ? quotaTrackTitle(lane) : { name: quotaTrackName(lane), badge: undefined };
                 return <span className="quota-lane-label">
                   {fill > 0 && <span className={`quota-lane-fill quota-lane-fill-${fillDirection}`} aria-hidden="true" style={{ "--quota-fill": `${fill}%`, backgroundColor: lane.color } as CSSProperties} />}
@@ -247,8 +262,8 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                     <span className="quota-lane-name">{title.name}</span>
                     {title.badge && <span className="quota-badge quota-period-badge">{title.badge}</span>}
                   </span>{resetBadge(lane)}
-                  <span className={`quota-lane-current${value === null ? " quota-lane-missing" : ""}`} title={value === null ? "暂无有效读数" : `剩余 ${quotaValue(value, lane)} · 采样于 ${date(reading!.time)}`}>
-                    <span>剩余</span>
+                  <span className={`quota-lane-current${recent === null ? " quota-lane-missing" : ""}`} title={readingTitle}>
+                    <span>{previous ? "上次剩余" : "剩余"}</span>
                     <strong>{value === null ? "暂无读数" : <>{lane.unit === "%" ? value.toFixed(1) : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}<span className="quota-lane-unit">{lane.unit}</span></>}</strong>
                   </span>
                 </span>;

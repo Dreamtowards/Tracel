@@ -90,6 +90,7 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
       latestSuccessMs = snapshot.at;
       const expiries = reading.resetCredits?.every(c=>c.expiresAt !== null) ? reading.resetCredits.map(c=>c.expiresAt!) : undefined;
       accounts.set(id, {id, name: quotaProviderName(snapshot.provider), identity: reading.accountName, provider: snapshot.provider, plan: reading.plan, status: "enabled",
+        lastSuccessfulAtMs: snapshot.at,
         resetExpiriesMs: reading.resetCredits?.flatMap(c=>c.expiresAt === null ? [] : [c.expiresAt]),
         resetsRemaining: reading.resetCredits?.length, resetExpiresAtMs: expiries?.length ? Math.min(...expiries) : undefined});
       for (const window of reading.windows) {
@@ -99,11 +100,15 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
         const appearance = windowAppearance(snapshot.provider, window);
         const cycleMs = window.cycleMs ?? (Number.isSafeInteger(legacyMinutes * 60_000) && legacyMinutes > 0
           ? legacyMinutes * 60_000 : appearance.cycleMs ?? tracks.get(key)?.cycleMs);
-        tracks.set(key, {id:key,accountId:id,...appearance,unit:"%",max:100,color:colors[snapshot.provider] ?? "#b6aecb",cycleMs});
+        tracks.set(key, {id:key,accountId:id,...appearance,unit:"%",max:100,color:colors[snapshot.provider] ?? "#b6aecb",cycleMs,
+          lastReading: { at: snapshot.at, remaining: window.remaining } });
         values[key] = window.remaining;
         if (window.resetsAt !== null) resets.set(key, {id:`reset:${key}`,trackId:key,at:window.resetsAt,kind:"projected"});
         else resets.delete(key);
       }
+    } else {
+      const account = accounts.get(id);
+      if (account) account.lastFailedAtMs = snapshot.at;
     }
     const sample = {at:snapshot.at,endAt:snapshot.at+300000,values,
       // An account switch is a hard boundary, including a later switch back.

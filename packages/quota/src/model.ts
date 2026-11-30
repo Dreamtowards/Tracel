@@ -4,6 +4,8 @@ export type QuotaAccount = {
   id: string; name: string; provider: string; plan: string;
   identity?: string;
   status: "enabled" | "draining" | "disabled";
+  lastSuccessfulAtMs?: number;
+  lastFailedAtMs?: number;
   resetsRemaining?: number;
   /** Earliest expiry among currently available Reset credits, in UTC milliseconds. */
   resetExpiresAtMs?: number;
@@ -14,6 +16,7 @@ export type QuotaTrack = {
   id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits";
   max: number; color: string; capacity?: number; capacityUnit?: string; cycleMs?: number;
   periodLabel?: string;
+  lastReading?: { at: number; remaining: number };
 };
 export type QuotaDataset = {
   mode: "demo" | "connected"; label: string;
