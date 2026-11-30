@@ -10,7 +10,7 @@ export type QuotaSnapshot = {
   };
 };
 export type QuotaStatus = {
-  databasePath: string; enabled: string[]; busy: string[]; latest: QuotaSnapshot[];
+  databasePath: string; enabled: string[]; busy: string[]; queued: string[]; latest: QuotaSnapshot[];
   previousReadings: Record<string, { at: number; reading: NonNullable<QuotaSnapshot["reading"]> }>;
   storageError: string | null; revision: number; historyCursor: number; nextCheckAt: Record<string, number>;
 };

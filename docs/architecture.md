@@ -177,7 +177,7 @@ Desktop defaults to simplified GPU names (remove GeForce and a trailing Graphics
 
 With more providers, move discovery, local prerequisites, credential-source type, and collection capability into a native provider registry that also feeds the Data Sources UI. Each adapter should return stable account and window identities, declared cadence, optional reset times, and normalized failure codes. This would allow account credits, spend, and request allowances to have separate measurement rules while the timeline keeps a common normalized scale.
 
-Split periodic work and manual requests into per-provider jobs with a bounded concurrency limit, a shared cancellation path, jitter, and retry backoff. Build on the separate latest-attempt and last-success state so one source's failures never delay healthy sources. Keep the native scheduling and archive fixtures independent of installed accounts.
+Periodic work and manual requests now run in per-provider jobs with a two-job concurrency limit, shared shutdown cancellation, and per-provider retry backoff. A single supervisory thread owns scheduling and SQLite writes. Keep the native scheduling and archive fixtures independent of installed accounts.
 
 The store already pages by row ID. If larger archives make projection or rendering the next bottleneck, move normalization and range selection off the UI thread and build views incrementally by provider and time window. Validate projections against full scans, including account switches, gaps, and samples recorded while the view is refreshing. Keep provider totals and rounding rules with the measurement so historical amounts remain accurate when a plan changes.
 

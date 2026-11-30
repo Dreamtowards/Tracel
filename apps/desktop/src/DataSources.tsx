@@ -10,19 +10,19 @@ import "./quota.css";
 const errorLabels:Record<string,string>={cli_not_found:"未找到 CLI",not_found:"未找到工具",configuration_required:"待配置",unsupported:"暂未适配",adapter_required:"暂未适配"};
 const date=(at:number)=>new Date(at).toLocaleString(undefined,{hour12:false});
 
-function DetectionCountdown({ at, busy }: {at?: number; busy: boolean}) {
+function DetectionCountdown({ at, retry }: {at?: number; retry: boolean}) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (!at || busy) return;
+    if (!at) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [at, busy]);
+  }, [at]);
   const seconds = at === undefined ? 0 : Math.max(0, Math.ceil((at - now) / 1000));
   const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return <span className="source-countdown" title={at ? date(at) : undefined}>
     <Clock3 size={13} aria-hidden="true" />
-    {busy ? "检测中" : seconds > 0 ? `下次检测 ${elapsed}` : "等待检测"}
+    {seconds > 0 ? `下次${retry ? "重试" : "检测"} ${elapsed}` : "等待检测"}
   </span>;
 }
 
@@ -58,12 +58,13 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
         const previous = quota.status?.previousReadings?.[id];
         const reading = latest?.reading ?? previous?.reading;
         const busy=quota.status?.busy.includes(tool.id)??false;
+        const queued=quota.status?.queued?.includes(id)??false;
         const enabled=quota.status?.enabled.includes(tool.id)??false;
-        const Icon=busy?LoaderCircle:latest?.reading?CheckCircle2:latest?.error?TriangleAlert:CircleHelp;
+        const Icon=queued?Clock3:busy?LoaderCircle:latest?.reading?CheckCircle2:latest?.error?TriangleAlert:CircleHelp;
         const found = installed?.[id];
         const installStatus = found === true ? (id === "antigravity" ? "已找到 CLI" : "已找到工具")
           : found === false ? (id === "antigravity" ? "未找到 CLI" : "未找到安装") : "未检测";
-        const stateLabel=busy?"检测中":latest?.reading?"可获取":latest?.error?(errorLabels[latest.errorCode??""]??"查询失败"):supported?"未验证":"仅检测安装";
+        const stateLabel=queued?"等待检测":busy?"检测中":latest?.reading?"可获取":latest?.error?(errorLabels[latest.errorCode??""]??"查询失败"):supported?"未验证":"仅检测安装";
         const showDocs = !supported || ["antigravity", "qoder", "opencode-go"].includes(id) || found === false || latest?.errorCode === "not_found";
         const links = [
           ...(showDocs ? [{ url: tool.docsUrl, label: id === "opencode-go" ? "接入说明" : "安装与配置", usage: false }] : []),
@@ -71,7 +72,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
         ];
         return <article className="source-card" key={tool.id} aria-label={`${name} 数据源`}>
           <div className="source-heading"><div>{id === "workbuddy" ? <BriefcaseBusiness size={17} aria-hidden="true" /> :
-            <span className="quota-provider-icon" data-provider={id} aria-hidden="true"/>}<h2>{name}</h2></div><span role="status" className={`source-state ${busy?"busy":latest?.reading?"connected":latest?.error?"failed":""}`}><Icon size={13} aria-hidden="true"/>{stateLabel}</span></div>
+            <span className="quota-provider-icon" data-provider={id} aria-hidden="true"/>}<h2>{name}</h2></div><span role="status" className={`source-state ${queued?"":busy?"busy":latest?.reading?"connected":latest?.error?"failed":""}`}><Icon size={13} aria-hidden="true"/>{stateLabel}</span></div>
           <p className="source-description">{tool.description}{id !== "opencode-go" && <> · {installStatus}</>}</p>
           {links.length > 0 && <div className="source-links">{links.map(({url, label, usage}) => <a key={url} className="source-docs" href={url} target="_blank" rel="noopener noreferrer" onClick={event=>{
             if(nativeClient){event.preventDefault();void openQuotaToolDocs(id, usage).catch(()=>setCopyState(`无法打开浏览器，请复制链接 ${url}`));}
@@ -92,10 +93,10 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
             {latest.errorCode&&<div><dt>错误代码</dt><dd>{latest.errorCode}</dd></div>}
           </dl></details>}
           {supported && <footer>
-            <div className="source-schedule"><label><input type="checkbox" checked={enabled} disabled={!nativeClient||busy} onChange={e=>void quota.enable(id,e.target.checked)}/>每五分钟采集</label>
-              {enabled && <DetectionCountdown at={quota.status?.nextCheckAt?.[id]} busy={busy}/>}
+            <div className="source-schedule"><label><input type="checkbox" checked={enabled} disabled={!nativeClient} onChange={e=>void quota.enable(id,e.target.checked)}/>每五分钟采集</label>
+              {enabled && !busy && <DetectionCountdown at={quota.status?.nextCheckAt?.[id]} retry={Boolean(latest?.error)}/>}
             </div>
-            <div><button className="tx-icon-button" aria-label={`复制 ${name} 诊断`} disabled={!latest} onClick={()=>{ if(latest) void copy(latest); }}><Copy size={14}/></button><button className="tx-button" disabled={!nativeClient||busy} onClick={()=>void quota.check(id)}><RefreshCw size={13}/>{busy?"检测中…":"立即检测"}</button></div>
+            <div><button className="tx-icon-button" aria-label={`复制 ${name} 诊断`} disabled={!latest} onClick={()=>{ if(latest) void copy(latest); }}><Copy size={14}/></button><button className="tx-button" disabled={!nativeClient||busy} onClick={()=>void quota.check(id)}><RefreshCw size={13}/>{queued?"等待检测":busy?"检测中…":"立即检测"}</button></div>
           </footer>}
         </article>;
       })}</div>

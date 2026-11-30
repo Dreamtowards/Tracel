@@ -12,6 +12,8 @@ Use **立即检测** to query and archive one snapshot. The **每五分钟采集
 
 After a failed check, the card keeps the previous successful balance with its timestamp and separately shows the latest error. On restart, the worker restores both from the local archive. The timeline continues to treat the failed attempt as a gap.
 
+The scheduler runs up to two providers at once and writes results through one SQLite connection. Manual checks join the queue ahead of overdue automatic checks, with only one queued or running attempt per provider. A successful check schedules the next collection in five minutes. Consecutive failures retry after 5, 10, 20, then 30 minutes. Manual checks remain available during backoff. Turning off automatic collection removes its next scheduled check. A running check can finish and save its result.
+
 ## Antigravity diagnostics (0.2.29)
 
 Windows CLI discovery additionally checks the official LOCALAPPDATA/agy/bin installation directory. A fixed documentation link is available on the Antigravity card. The current collector still uses agy only: the installed desktop App's authenticated local quota interface is not yet integrated. No browser login, new OAuth grant, credential read or quota endpoint was added by this UI refinement.

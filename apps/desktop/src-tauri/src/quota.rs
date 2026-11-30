@@ -9,7 +9,10 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use tracel_quota::{HistoryPage, Reading, Snapshot, Store, PERIOD_MS, PROVIDERS};
+use tracel_quota::{HistoryPage, Reading, Snapshot, Store, PROVIDERS};
+
+mod scheduler;
+use scheduler::Action;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,6 +27,7 @@ pub struct Status {
     database_path: String,
     enabled: Vec<String>,
     busy: Vec<String>,
+    queued: Vec<String>,
     latest: Vec<Snapshot>,
     previous_readings: HashMap<String, PreviousReading>,
     storage_error: Option<String>,
@@ -56,11 +60,6 @@ impl Status {
         self.latest.push(snapshot);
     }
 }
-enum Action {
-    Check(String),
-    Enable(String, bool, mpsc::Sender<Result<(), String>>),
-    Stop,
-}
 pub struct Monitor {
     shared: Arc<Mutex<Status>>,
     actions: mpsc::Sender<Action>,
@@ -74,13 +73,14 @@ impl Monitor {
     }
     fn with_probe(
         path: PathBuf,
-        query: fn(&str, Arc<AtomicBool>) -> Snapshot,
+        query: impl Fn(&str, Arc<AtomicBool>) -> Snapshot + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let store = Store::open(&path);
         let mut status = Status {
             database_path: path.to_string_lossy().into(),
             enabled: vec![],
             busy: vec![],
+            queued: vec![],
             latest: vec![],
             previous_readings: HashMap::new(),
             storage_error: None,
@@ -124,92 +124,16 @@ impl Monitor {
             status.storage_error = store.as_ref().err().cloned();
         }
         let shared = Arc::new(Mutex::new(status));
-        let current = shared.clone();
         let cancelled = Arc::new(AtomicBool::new(false));
-        let cancellation = cancelled.clone();
         let (actions, receive) = mpsc::channel();
-        let worker = std::thread::Builder::new()
-            .name("tracel-quota".into())
-            .spawn(move || {
-                let mut due: HashMap<String, Instant> = HashMap::new();
-                loop {
-                    if cancellation.load(Ordering::Relaxed) {
-                        break;
-                    }
-                    let enabled = current.lock().unwrap().enabled.clone();
-                    let pending = enabled
-                        .iter()
-                        .find(|p| due.get(*p).is_none_or(|at| *at <= Instant::now()))
-                        .cloned();
-                    let action = match receive.recv_timeout(if pending.is_some() {
-                        Duration::ZERO
-                    } else {
-                        Duration::from_millis(500)
-                    }) {
-                        Ok(action) => Some(action),
-                        Err(mpsc::RecvTimeoutError::Timeout) => pending.map(Action::Check),
-                        Err(_) => break,
-                    };
-                    match action {
-                        Some(Action::Stop) => break,
-                        Some(Action::Enable(provider, enabled, reply)) => {
-                            let result = store
-                                .as_ref()
-                                .map_err(Clone::clone)
-                                .and_then(|db| db.set_enabled(&provider, enabled));
-                            if result.is_ok() {
-                                let mut state = current.lock().unwrap();
-                                state.enabled.retain(|p| p != &provider);
-                                state.next_check_at.remove(&provider);
-                                due.remove(&provider);
-                                if enabled {
-                                    state.enabled.push(provider.clone());
-                                }
-                                state.revision += 1;
-                            }
-                            let _ = reply.send(result);
-                        }
-                        Some(Action::Check(provider)) => {
-                            {
-                                let mut s = current.lock().unwrap();
-                                if !s.busy.contains(&provider) {
-                                    s.busy.push(provider.clone());
-                                }
-                            }
-                            let snapshot = query(&provider, cancellation.clone());
-                            if cancellation.load(Ordering::Relaxed) {
-                                break;
-                            }
-                            let stored = store
-                                .as_ref()
-                                .map_err(Clone::clone)
-                                .and_then(|db| db.append(&snapshot));
-                            let mut s = current.lock().unwrap();
-                            match stored {
-                                Ok(id) => {
-                                    s.history_cursor = id;
-                                    s.storage_error = None;
-                                }
-                                Err(error) => s.storage_error = Some(error),
-                            }
-                            s.busy.retain(|p| p != &provider);
-                            s.record_attempt(snapshot);
-                            s.revision += 1;
-                            if s.enabled.contains(&provider) {
-                                due.insert(
-                                    provider.clone(),
-                                    Instant::now() + Duration::from_millis(PERIOD_MS),
-                                );
-                                s.next_check_at.insert(
-                                    provider,
-                                    super::telemetry::now_ms().saturating_add(PERIOD_MS),
-                                );
-                            }
-                        }
-                        None => {}
-                    }
-                }
-            })?;
+        let worker = scheduler::start(
+            store,
+            shared.clone(),
+            cancelled.clone(),
+            query,
+            actions.clone(),
+            receive,
+        )?;
         Ok(Self {
             shared,
             actions,
@@ -220,23 +144,6 @@ impl Monitor {
     }
     pub fn status(&self) -> Status {
         self.shared.lock().unwrap().clone()
-    }
-    pub fn check(&self, provider: String) -> Result<Status, String> {
-        if !PROVIDERS.contains(&provider.as_str()) {
-            return Err("未知的额度来源".into());
-        }
-        {
-            let mut s = self.shared.lock().unwrap();
-            if s.busy.contains(&provider) {
-                return Ok(s.clone());
-            }
-            s.busy.push(provider.clone());
-        }
-        if self.actions.send(Action::Check(provider.clone())).is_err() {
-            self.shared.lock().unwrap().busy.retain(|p| p != &provider);
-            return Err("额度采集器已停止".into());
-        }
-        Ok(self.status())
     }
     pub fn path(&self) -> PathBuf {
         self.path.clone()
@@ -383,8 +290,30 @@ pub fn quota_open_tool_docs(provider: String, usage: Option<bool>) -> Result<(),
     }
 }
 #[tauri::command]
-pub fn quota_check(provider: String, state: tauri::State<'_, Monitor>) -> Result<Status, String> {
-    state.check(provider)
+pub async fn quota_check(
+    provider: String,
+    state: tauri::State<'_, Monitor>,
+) -> Result<Status, String> {
+    let (actions, current) = (state.actions.clone(), state.shared.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        request_check(&actions, provider)?;
+        Ok(current.lock().unwrap().clone())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn request_check(actions: &mpsc::Sender<Action>, provider: String) -> Result<(), String> {
+    if !PROVIDERS.contains(&provider.as_str()) {
+        return Err("未知的额度来源".into());
+    }
+    let (reply, received) = mpsc::channel();
+    actions
+        .send(Action::Check(provider, reply))
+        .map_err(|_| "额度采集器已停止")?;
+    received
+        .recv_timeout(Duration::from_secs(10))
+        .map_err(|_| "排队额度查询超时或采集器已停止".into())
 }
 #[tauri::command]
 pub async fn quota_enable(
@@ -488,7 +417,7 @@ mod tests {
             let fallback = &status.previous_readings["opencode-go"];
             assert_eq!(fallback.at, 1);
             assert_eq!(fallback.reading.windows[0].remaining, 34.);
-            monitor.check("opencode-go".into()).unwrap();
+            request_check(&monitor.actions, "opencode-go".into()).unwrap();
             let deadline = Instant::now() + Duration::from_secs(2);
             while !monitor.status().busy.is_empty() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(10));
@@ -518,6 +447,80 @@ mod tests {
     }
 
     #[test]
+    fn slow_probes_do_not_block_controls_and_queued_manual_checks_run_once() {
+        let path = std::env::temp_dir().join(format!(
+            "tracel-quota-scheduler-{}-{}.sqlite3",
+            std::process::id(),
+            super::super::telemetry::now_ms()
+        ));
+        let codex_gate = Arc::new(AtomicBool::new(false));
+        let qoder_gate = Arc::new(AtomicBool::new(false));
+        let (started, starts) = mpsc::channel();
+        let monitor = Monitor::with_probe(path.clone(), {
+            let codex_gate = codex_gate.clone();
+            let qoder_gate = qoder_gate.clone();
+            move |provider, cancelled| {
+                started.send(provider.to_string()).unwrap();
+                let gate = match provider {
+                    "codex" => Some(&codex_gate),
+                    "qoder" => Some(&qoder_gate),
+                    _ => None,
+                };
+                while gate.is_some_and(|gate| !gate.load(Ordering::Relaxed))
+                    && !cancelled.load(Ordering::Relaxed)
+                {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Snapshot {
+                    provider: provider.into(),
+                    at: super::super::telemetry::now_ms(),
+                    duration_ms: 0,
+                    executable: None,
+                    reading: None,
+                    error_code: Some("fixture".into()),
+                    error: Some("fixture".into()),
+                }
+            }
+        })
+        .unwrap();
+        let timeout = Duration::from_secs(3);
+        request_check(&monitor.actions, "codex".into()).unwrap();
+        assert_eq!(starts.recv_timeout(timeout).unwrap(), "codex");
+        request_check(&monitor.actions, "qoder".into()).unwrap();
+        assert_eq!(starts.recv_timeout(timeout).unwrap(), "qoder");
+        request_check(&monitor.actions, "codex".into()).unwrap();
+        for _ in 0..2 {
+            request_check(&monitor.actions, "cursor".into()).unwrap();
+        }
+        let (reply, received) = mpsc::channel();
+        monitor
+            .actions
+            .send(Action::Enable("antigravity".into(), true, reply))
+            .unwrap();
+        received.recv_timeout(timeout).unwrap().unwrap();
+        assert_eq!(monitor.status().queued, ["cursor"]);
+        assert!(starts.try_recv().is_err());
+
+        codex_gate.store(true, Ordering::Relaxed);
+        assert_eq!(starts.recv_timeout(timeout).unwrap(), "cursor");
+        assert_eq!(starts.recv_timeout(timeout).unwrap(), "antigravity");
+        assert!(monitor.status().busy.contains(&"qoder".into()));
+        qoder_gate.store(true, Ordering::Relaxed);
+        let deadline = Instant::now() + timeout;
+        while !monitor.status().busy.is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let status = monitor.status();
+        assert!(status.busy.is_empty());
+        assert_eq!(status.history_cursor, 4);
+        assert_eq!(status.enabled, ["antigravity"]);
+        assert!(status.next_check_at.contains_key("antigravity"));
+        assert!(starts.try_recv().is_err());
+        drop(monitor);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn idle_monitor_never_queries_and_manual_diagnostics_preserve_activity_archive() {
         let folder = std::env::temp_dir().join(format!(
             "tracel-quota-test-{}-{}",
@@ -541,8 +544,8 @@ mod tests {
         std::thread::sleep(Duration::from_millis(30));
         assert!(monitor.status().latest.is_empty());
         assert!(monitor.status().enabled.is_empty());
-        assert!(monitor.check("unknown".into()).is_err());
-        monitor.check("antigravity".into()).unwrap();
+        assert!(request_check(&monitor.actions, "unknown".into()).is_err());
+        request_check(&monitor.actions, "antigravity".into()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         while !monitor.status().busy.is_empty() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
