@@ -6,7 +6,7 @@ import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRa
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
-import { accountStatus, quotaCapture, quotaCreditExpiryHue, quotaKey, quotaPlanName, quotaResetUrgency, quotaTimeLeft, quotaTrackName, quotaTrackTitle, quotaValue, type QuotaAccount, type QuotaDataset, type QuotaTrack } from "./model";
+import { accountStatus, quotaBalanceLabel, quotaCapture, quotaCreditExpiryHue, quotaKey, quotaPlanName, quotaResetUrgency, quotaTimeLeft, quotaTrackName, quotaTrackTitle, quotaValue, type QuotaAccount, type QuotaDataset, type QuotaTrack } from "./model";
 import { quotaStatistics } from "./statistics";
 import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
@@ -252,6 +252,8 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                 const recent = reading?.values?.[quotaKey(row.id)] ?? null;
                 const previous = recent === null ? lane.lastReading : undefined;
                 const value = previous?.remaining ?? recent;
+                const sampledAt = reading ? Math.round(originMs + reading.time * 1_000) : undefined;
+                const amount = previous?.balance ?? (lane.lastReading?.at === sampledAt ? lane.lastReading?.balance : undefined);
                 const fill = recent !== null && lane.unit === "%" ? Math.max(0, Math.min(100, recent)) : 0;
                 const readingTitle = previous ? `上次剩余 ${quotaValue(value, lane)} · 采样于 ${date((previous.at - originMs) / 1000)}`
                   : value === null ? "暂无有效读数" : `剩余 ${quotaValue(value, lane)} · 采样于 ${date(reading!.time)}`;
@@ -262,9 +264,10 @@ function QuotaExplorer({ dataset, capture, embedded = false }: { dataset: QuotaD
                     <span className="quota-lane-name">{title.name}</span>
                     {title.badge && <span className="quota-badge quota-period-badge">{title.badge}</span>}
                   </span>{resetBadge(lane)}
-                  <span className={`quota-lane-current${recent === null ? " quota-lane-missing" : ""}`} title={readingTitle}>
+                  <span className={`quota-lane-current${recent === null ? " quota-lane-missing" : ""}`} title={amount ? `${readingTitle} · ${quotaBalanceLabel(amount, "withLimit")}` : readingTitle}>
                     <span>{previous ? "上次剩余" : "剩余"}</span>
                     <strong>{value === null ? "暂无读数" : <>{lane.unit === "%" ? value.toFixed(1) : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}<span className="quota-lane-unit">{lane.unit}</span></>}</strong>
+                    {amount && <span className="quota-credit-amount">· {quotaBalanceLabel(amount)}</span>}
                   </span>
                 </span>;
               }} />

@@ -2,7 +2,7 @@
 
 ## Qoder and OpenCode Go
 
-Qoder uses the official Qoder Agent SDK and reuses a signed-in native Qoder CLI session via `qodercliAuth()`. The query runs in an empty workspace, skips filesystem settings and session persistence, and supplies no prompt. It records remaining percentages for the reported plan, add-on, and available organization quotas. The SDK usage result currently has no documented reset timestamps for these buckets.
+Qoder uses the official Qoder Agent SDK and reuses a signed-in native Qoder CLI session via `qodercliAuth()`. The query runs in an empty workspace, skips filesystem settings and session persistence, and supplies no prompt. It records measured credit amounts and remaining percentages for the reported plan, add-on, and available organization quotas. The SDK usage result currently has no documented reset timestamps for these buckets.
 
 On Windows, log in through Qoder CLI, install Node.js 18 or later, and install the TypeScript SDK with `npm install -g @qoder-ai/qoder-agent-sdk@1.0.61`. With a custom npm prefix, set `TRACEL_QODER_SDK_PATH` to the installed SDK package directory. Set `TRACEL_QODER_CLI_PATH` if the native CLI is outside PATH. Restart Tracel once configuration is in place. [Qoder SDK usage](https://docs.qoder.com/cli/sdk/cost-usage)
 

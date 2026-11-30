@@ -1,5 +1,5 @@
 //! OpenCode Go's public, read-only usage endpoint.
-use crate::{Reading, Window};
+use crate::{Reading, Window, WindowCadence};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{io::Read, time::Duration};
@@ -58,10 +58,20 @@ fn query(key: &str) -> Result<Reading, String> {
 
 fn parse(value: &Value, key: &str) -> Result<Reading, String> {
     let mut windows = Vec::new();
-    for (id, name, cycle_ms) in [
-        ("rolling", "5 小时", Some(5 * HOUR_MS)),
-        ("weekly", "每周", Some(7 * 24 * HOUR_MS)),
-        ("monthly", "每月", None),
+    for (id, name, cycle_ms, cadence) in [
+        (
+            "rolling",
+            "5 小时",
+            Some(5 * HOUR_MS),
+            WindowCadence::FiveHours,
+        ),
+        (
+            "weekly",
+            "每周",
+            Some(7 * 24 * HOUR_MS),
+            WindowCadence::Weekly,
+        ),
+        ("monthly", "每月", None, WindowCadence::Monthly),
     ] {
         let meter = &value["usage"][id];
         let Some(used) = meter["percent"]
@@ -82,6 +92,8 @@ fn parse(value: &Value, key: &str) -> Result<Reading, String> {
             remaining: 100. - used,
             resets_at,
             cycle_ms,
+            cadence: Some(cadence),
+            balance: None,
         });
     }
     if windows.is_empty() {
@@ -130,6 +142,7 @@ mod tests {
         assert_eq!(reading.windows[0].remaining, 100.);
         assert_eq!(reading.windows[0].resets_at, Some(1_796_083_200_000));
         assert_eq!(reading.windows[1].remaining, 0.);
+        assert_eq!(reading.windows[1].cadence, Some(WindowCadence::Weekly));
         assert_ne!(
             reading.account_id,
             parse(&value, "another-key").unwrap().account_id

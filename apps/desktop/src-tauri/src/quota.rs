@@ -390,6 +390,8 @@ mod tests {
                     remaining,
                     resets_at: None,
                     cycle_ms: None,
+                    cadence: None,
+                    balance: None,
                 }],
                 reset_credits: None,
             }

@@ -75,6 +75,7 @@
 .quota-lane-current { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 7px; white-space: nowrap; }
 .quota-lane-current > span { font-size: 13px; color: #a1a1aa; }
 .quota-lane-current strong { font-size: 13px; line-height: 18px; font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: 0; color: #e4e4eb; }
+.quota-lane-current > .quota-credit-amount { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
 .quota-lane-unit { margin-left: 3px; font-size: inherit; font-weight: 400; letter-spacing: 0; color: inherit; }
 .quota-lane-missing strong { color: #aaaab7; }
 .quota-reset-badge { font-size: 10px; padding: 2px 6px; }

@@ -39,6 +39,7 @@ export function useQuota(active: boolean, loadHistory: boolean) {
           }
           cursor.current = after;
           setSnapshots(previous => [...previous, ...snapshots].filter(row => row.at >= since));
+          setNow(Date.now());
         }
         if (version === requestVersion.current) setError("");
         setNow(previous => Date.now() - previous >= 30_000 ? Date.now() : previous);

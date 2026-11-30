@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useState,type ReactNode} from "react";
 import {BriefcaseBusiness, CheckCircle2, CircleHelp, Clock3, Copy, ExternalLink, LoaderCircle, RefreshCw, TriangleAlert} from "lucide-react";
-import {quotaPlanName} from "@tracel/quota/model";
+import {quotaBalanceLabel, quotaPlanName} from "@tracel/quota/model";
 import {localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
 import {detectQuotaTools,nativeClient,openQuotaToolDocs,type QuotaToolDetection} from "./native";
 import type {useQuota} from "./useQuota";
@@ -85,7 +85,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
         {previous && <p className="source-previous-reading"><Clock3 size={13} aria-hidden="true" />上次成功 · {date(previous.at)}</p>}
         <dl aria-label={previous ? "上次成功读取的额度" : undefined}>
           {reading.plan && <div><dt>套餐</dt><dd>{quotaPlanName(reading.plan)}</dd></div>}
-          {reading.windows.map(window => <div key={window.id}><dt>{localQuotaWindowName(id, window)}</dt><dd>{window.remaining.toFixed(1)}%{window.resetsAt && !previous ? ` · ${date(window.resetsAt)} 重置` : ""}</dd></div>)}
+          {reading.windows.map(window => <div key={window.id}><dt>{localQuotaWindowName(id, window)}</dt><dd>{window.balance && <>{quotaBalanceLabel(window.balance, "withLimit")} · </>}{window.remaining.toFixed(1)}%{window.resetsAt && !previous ? ` · ${date(window.resetsAt)} 重置` : ""}</dd></div>)}
           {reading.resetCredits !== null && <div><dt>重置卡</dt><dd>{reading.resetCredits.length} 张</dd></div>}
         </dl>
       </>}

@@ -209,6 +209,8 @@ pub fn parse(me: &Value, summary: &Value) -> Result<Reading, String> {
                 remaining: (100. - used).clamp(0., 100.),
                 resets_at: reset,
                 cycle_ms,
+                cadence: Some(crate::WindowCadence::Monthly),
+                balance: None,
             });
         }
     }

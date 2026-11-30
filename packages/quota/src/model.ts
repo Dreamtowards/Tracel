@@ -12,11 +12,13 @@ export type QuotaAccount = {
   /** Individually reported expirations; unknown dates are omitted, never inferred. */
   resetExpiriesMs?: number[];
 };
+export type QuotaCadence = "fiveHours" | "daily" | "weekly" | "monthly" | "thirtyDays";
+export type QuotaBalance = { unit: "credits"; remaining: number; limit: number };
 export type QuotaTrack = {
   id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits";
   max: number; color: string; capacity?: number; capacityUnit?: string; cycleMs?: number;
   periodLabel?: string;
-  lastReading?: { at: number; remaining: number };
+  lastReading?: { at: number; remaining: number; balance?: QuotaBalance };
 };
 export type QuotaDataset = {
   mode: "demo" | "connected"; label: string;
@@ -89,6 +91,12 @@ export function quotaResetUrgency(at: number, now: number, cycleMs: number | und
 export const quotaValue = (value: number | null, track: QuotaTrack) => value === null ? "暂无读数"
   : track.unit === "%" ? `${value.toFixed(1)}%`
   : `${value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} ${track.unit}`;
+
+const creditNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+export function quotaBalanceLabel(balance: QuotaBalance, format: "remaining" | "withLimit" = "remaining") {
+  const remaining = creditNumber.format(balance.remaining);
+  return `${remaining}${format === "withLimit" ? ` / ${creditNumber.format(balance.limit)}` : ""} 积分`;
+}
 
 /** The source adapter is the only boundary between quota records and shared Timeline. */
 export function quotaCapture(dataset: QuotaDataset): Capture {

@@ -175,7 +175,7 @@ Desktop defaults to simplified GPU names (remove GeForce and a trailing Graphics
 
 ## Quota collection roadmap
 
-With more providers, move discovery, local prerequisites, credential-source type, and collection capability into a native provider registry that also feeds the Data Sources UI. Each adapter should return stable account and window identities, declared cadence, optional reset times, and normalized failure codes. This would allow account credits, spend, and request allowances to have separate measurement rules while the timeline keeps a common normalized scale.
+With more providers, move discovery, local prerequisites, credential-source type, and collection capability into a native provider registry that also feeds the Data Sources UI. Adapters can already provide structured cadence, optional reset times and measured credit amounts. Extend the same representation to other units when an adapter exposes trustworthy raw amounts.
 
 Periodic work and manual requests now run in per-provider jobs with a two-job concurrency limit, shared shutdown cancellation, and per-provider retry backoff. A single supervisory thread owns scheduling and SQLite writes. Keep the native scheduling and archive fixtures independent of installed accounts.
 

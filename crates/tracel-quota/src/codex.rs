@@ -72,6 +72,14 @@ pub fn parse(account: &Value, rates: &Value) -> Result<Reading, String> {
                 remaining: 100. - used,
                 resets_at,
                 cycle_ms: minutes.checked_mul(60_000),
+                cadence: match minutes {
+                    300 => Some(crate::WindowCadence::FiveHours),
+                    1440 => Some(crate::WindowCadence::Daily),
+                    10080 => Some(crate::WindowCadence::Weekly),
+                    43200 => Some(crate::WindowCadence::ThirtyDays),
+                    _ => None,
+                },
+                balance: None,
             });
         }
     }

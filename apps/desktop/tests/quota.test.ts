@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {localQuotaDataset,localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
-import {quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackName,quotaTrackTitle} from "@tracel/quota/model";
+import {quotaBalanceLabel,quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackName,quotaTrackTitle} from "@tracel/quota/model";
 import {metricSampleAt} from "@tracel/timeline/model";
 import {quotaDisplayCapture,quotaOverviewMarkers} from "../../../packages/quota/src/display";
 import {quotaStatistics} from "@tracel/quota/statistics";
@@ -95,6 +95,26 @@ test("quota headers display the cycle once, regardless of the tool", () => {
   assert.deepEqual(quotaTrackTitle({name:"模型 · 每周 · Pro", periodLabel:"每周"}), {name:"模型 · Pro", badge:"每周"});
   assert.deepEqual(quotaTrackTitle({name:"套餐总额度", periodLabel:"每月"}), {name:"套餐总额度", badge:"每月"});
   assert.deepEqual(quotaTrackTitle({name:"15 小时模型", periodLabel:"5 小时"}), {name:"15 小时模型", badge:"5 小时"});
+});
+
+test("typed windows retain measured credits and explicit cadence without changing their percentage series", () => {
+  const qoder = {...reading("qoder", 25), provider: "qoder"};
+  const original = {unit:"credits", remaining:25, limit:100} as const;
+  qoder.reading!.windows = [{id:"plan", name:"套餐积分", remaining:25, resetsAt:null, balance:original}];
+  const changed = {...qoder, at:at + 120_000, reading:{...qoder.reading!, windows:[
+    {...qoder.reading!.windows[0], remaining:12.5, balance:{unit:"credits" as const, remaining:31.25, limit:250}},
+  ]}};
+  const go = {...reading("go", 80), provider: "opencode-go"};
+  go.reading!.windows = [{id:"weekly", name:"套餐", cadence:"weekly", remaining:80, resetsAt:at+86400000}];
+  const dataset = localQuotaDataset([qoder, changed, go], changed.at + 1);
+  const creditTrack = dataset.tracks.find(track => track.id.endsWith(":plan"))!;
+  const goTrack = dataset.tracks.find(track => track.id.startsWith("opencode-go:"))!;
+  const amount = creditTrack.lastReading!.balance!;
+  assert.equal(quotaBalanceLabel(amount, "withLimit"), "31.25 / 250 积分");
+  assert.equal(quotaBalanceLabel(original), "25 积分");
+  assert.equal(goTrack.periodLabel, "每周");
+  assert.equal(goTrack.cycleMs, 7 * 86_400_000);
+  assert.deepEqual(dataset.samples.flatMap(sample => sample.values[creditTrack.id] ?? []), [25, 12.5]);
 });
 
 test("reset urgency starts in the final 40 percent of each cycle", () => {

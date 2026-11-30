@@ -96,6 +96,8 @@ fn parse(value: &Value) -> Result<Reading, String> {
                 remaining: remaining * 100.0,
                 resets_at,
                 cycle_ms: None,
+                cadence: None,
+                balance: None,
             });
         }
     }

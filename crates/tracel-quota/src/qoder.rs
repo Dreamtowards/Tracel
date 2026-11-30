@@ -1,5 +1,5 @@
 //! Runs the official Agent SDK in an empty workspace, using the CLI's local login.
-use crate::{process, Reading, Window};
+use crate::{process, Reading, Window, WindowBalance};
 use serde_json::Value;
 use std::{
     path::{Path, PathBuf},
@@ -128,6 +128,11 @@ fn parse(value: &Value) -> Result<Reading, String> {
             remaining: remaining / total * 100.,
             resets_at: None,
             cycle_ms: None,
+            cadence: None,
+            balance: Some(WindowBalance::Credits {
+                remaining,
+                limit: total,
+            }),
         });
     }
     if windows.is_empty() {
@@ -168,6 +173,18 @@ mod tests {
         assert_eq!(reading.windows.len(), 2);
         assert_eq!(reading.windows[0].remaining, 25.);
         assert_eq!(reading.windows[1].remaining, 0.);
+        assert_eq!(
+            reading.windows[1].balance,
+            Some(WindowBalance::Credits {
+                remaining: 0.,
+                limit: 30.
+            })
+        );
+        let wire = serde_json::to_value(&reading).unwrap();
+        assert_eq!(
+            wire["windows"][0]["balance"],
+            json!({"unit": "credits", "remaining": 125.0, "limit": 500.0})
+        );
         assert!(reading
             .windows
             .iter()

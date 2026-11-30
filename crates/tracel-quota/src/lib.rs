@@ -13,6 +13,22 @@ pub const PERIOD_MS: u64 = 300_000;
 pub const PROVIDERS: [&str; 5] = ["codex", "cursor", "antigravity", "qoder", "opencode-go"];
 const HISTORY_PAGE_SIZE: i64 = 4096;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowCadence {
+    FiveHours,
+    Daily,
+    Weekly,
+    Monthly,
+    ThirtyDays,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "unit", rename_all = "camelCase")]
+pub enum WindowBalance {
+    Credits { remaining: f64, limit: f64 },
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Window {
@@ -22,6 +38,10 @@ pub struct Window {
     pub resets_at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cycle_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cadence: Option<WindowCadence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub balance: Option<WindowBalance>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -224,6 +244,8 @@ mod tests {
                     remaining: 0.,
                     resets_at: Some(999),
                     cycle_ms: None,
+                    cadence: None,
+                    balance: None,
                 }],
                 reset_credits: Some(vec![ResetCredit {
                     expires_at: Some(888),
