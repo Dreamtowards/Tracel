@@ -3,13 +3,19 @@ mod native;
 mod source;
 
 use gpui::{prelude::*, *};
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 struct Island {
     source: source::Source,
     expanded: bool,
     glass: bool,
     _tick: Task<()>,
+    transition: Option<Task<()>>,
+    radius: f32,
+    rendered: bool,
 }
 
 impl Island {
@@ -25,7 +31,42 @@ impl Island {
             expanded: false,
             glass: true,
             _tick: tick,
+            transition: None,
+            radius: 32.0,
+            rendered: false,
         }
+    }
+
+    fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.expanded = !self.expanded;
+        let start = f32::from(window.viewport_size().height);
+        let target = if self.expanded { 340.0 } else { 72.0 };
+        let from_radius = self.radius;
+        let to_radius = if self.expanded { 24.0 } else { 32.0 };
+        self.transition = Some(cx.spawn_in(window, async move |view, cx| {
+            let began = Instant::now();
+            loop {
+                let t = (began.elapsed().as_secs_f32() / 0.22).min(1.0);
+                let eased = 1.0 - (1.0 - t).powi(3);
+                if view
+                    .update_in(cx, |this, window, cx| {
+                        this.radius = from_radius + (to_radius - from_radius) * eased;
+                        window.resize(size(px(380.), px(start + (target - start) * eased)));
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+                if t >= 1.0 {
+                    break;
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+            }
+        }));
+        cx.notify();
     }
 }
 
@@ -43,6 +84,7 @@ fn button(id: &'static str, label: &str) -> Stateful<Div> {
 
 impl Render for Island {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.rendered = true;
         let snapshot = self.source.snapshot.lock().unwrap();
         let sample = snapshot.sample.as_ref().filter(|s| {
             source::now_ms()
@@ -74,7 +116,7 @@ impl Render for Island {
             .child(
                 div()
                     .size_full()
-                    .rounded(px(if self.expanded { 24.0 } else { 32.0 }))
+                    .rounded(px(self.radius))
                     .overflow_hidden()
                     .bg(if self.glass {
                         rgba(0x18181cdd)
@@ -88,6 +130,7 @@ impl Render for Island {
                     .child(
                         div()
                             .h(px(56.))
+                            .flex_shrink_0()
                             .px_4()
                             .flex()
                             .items_center()
@@ -105,13 +148,7 @@ impl Render for Island {
                             .child(
                                 button("expand", if self.expanded { "收起" } else { "展开" })
                                     .on_click(cx.listener(|this, _, window, cx| {
-                                        this.expanded = !this.expanded;
-                                        window.resize(size(
-                                            px(380.),
-                                            px(if this.expanded { 292. } else { 72. }),
-                                        ));
-                                        native::shape(window, this.expanded);
-                                        cx.notify();
+                                        this.toggle(window, cx);
                                     })),
                             )
                             .child(button("quit", "×").on_click(|_, _, cx| cx.quit())),
@@ -174,7 +211,8 @@ impl Render for Island {
 
 fn main() {
     let path = std::env::args_os()
-        .nth(1)
+        .skip(1)
+        .find(|arg| arg != "--smoke-test")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
@@ -183,29 +221,55 @@ fn main() {
         });
     Application::new().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(380.), px(72.)), cx);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: None,
-                kind: WindowKind::PopUp,
-                focus: false,
-                is_resizable: false,
-                is_minimizable: false,
-                window_background: WindowBackgroundAppearance::Transparent,
-                app_id: Some("com.tracel.gpui-experiment".into()),
-                ..Default::default()
-            },
-            move |window, cx| {
-                native::shape(window, false);
-                cx.new(|cx| {
-                    cx.observe_window_bounds(window, |this: &mut Island, window, _| {
-                        native::shape(window, this.expanded);
+        let handle = cx
+            .open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: None,
+                    kind: WindowKind::PopUp,
+                    focus: false,
+                    is_resizable: false,
+                    is_minimizable: false,
+                    window_background: WindowBackgroundAppearance::Transparent,
+                    app_id: Some("com.tracel.gpui-experiment".into()),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    window.set_window_title("Tracel GPUI · 实验版");
+                    native::shape(window, 32.0, cx);
+                    cx.new(|cx| {
+                        cx.observe_window_bounds(window, |this: &mut Island, window, cx| {
+                            native::shape(window, this.radius, cx);
+                        })
+                        .detach();
+                        Island::new(path, cx)
                     })
-                    .detach();
-                    Island::new(path, cx)
-                })
-            },
-        )
-        .expect("Open GPUI island");
+                },
+            )
+            .expect("Open GPUI island");
+        if std::env::args_os().any(|arg| arg == "--smoke-test") {
+            cx.spawn(async move |cx| {
+                for _ in 0..4 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(600))
+                        .await;
+                    handle
+                        .update(cx, |this, window, cx| this.toggle(window, cx))
+                        .expect("Smoke window update");
+                }
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                handle.update(cx, |this, window, _| {
+                    assert!(this.rendered, "Window must render before smoke success");
+                    assert!(!this.expanded);
+                    assert!((f32::from(window.viewport_size().height) - 72.0).abs() < 2.0,
+                        "Collapse animation must reach the native target size");
+                    eprintln!("GPUI smoke passed: rendered, expanded/collapsed twice, native size restored");
+                }).expect("Smoke final window state");
+                cx.update(|cx| cx.quit()).expect("Smoke shutdown");
+            })
+            .detach();
+        }
     });
 }
