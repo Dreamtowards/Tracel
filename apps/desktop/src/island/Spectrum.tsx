@@ -44,13 +44,8 @@ export function useSpectrum(active: boolean) {
   }, [active]);
   return frame;
 }
-export default function Spectrum({
-  frame,
-  active,
-}: {
-  frame: Frame | null;
-  active: boolean;
-}) {
+export default function Spectrum({ active }: { active: boolean }) {
+  const frame = useSpectrum(active);
   const age = frame ? Date.now() - frame.capturedAtMs : Infinity;
   const fresh = active && frame && age >= 0 && age < 500;
   const bands = fresh && frame.bands?.length === 8 ? frame.bands : null;

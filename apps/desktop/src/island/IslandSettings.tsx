@@ -12,6 +12,8 @@ import {
   MemoryStick,
   Network,
   HardDrive,
+  Battery,
+  Gauge,
 } from "lucide-react";
 import {
   parseWidgetId,
@@ -33,6 +35,8 @@ const palette = [
   { id: "cpu", label: "CPU", Icon: Cpu },
   { id: "gpu", label: "GPU", Icon: Cpu },
   { id: "memory", label: "RAM", Icon: MemoryStick },
+  { id: "battery", label: "电量", Icon: Battery },
+  { id: "quota", label: "Quota 用量", Icon: Gauge },
   { id: "networkUp", label: "网络", Icon: Network },
   { id: "diskWrite", label: "磁盘", Icon: HardDrive },
 ] as const;

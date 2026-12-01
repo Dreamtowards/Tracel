@@ -1,6 +1,16 @@
-import { ArrowDown, ArrowUp, HardDrive, Network } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  HardDrive,
+  Network,
+  Battery,
+  BatteryCharging,
+  Gauge,
+} from "lucide-react";
 import {
   groupedWidgets,
+  batteryStatus,
+  quotaSummary,
   widgetLabels,
   widgetValue,
   widgetMime,
@@ -55,12 +65,31 @@ export function WidgetStrip({
               event.dataTransfer.effectAllowed = "move";
             }}
             key={group.id}
-            title={group.id === "gpu" ? "GPU 占用（最高适配器）" : label}
+            title={
+              group.id === "quota"
+                ? (() => {
+                    const q = quotaSummary(snapshot?.quota, Date.now());
+                    return q
+                      ? `${q.provider} · ${q.name} · ${q.stale ? "上次读数" : "当前读数"} · 剩余 ${q.remaining}%`
+                      : "暂无额度读数";
+                  })()
+                : group.id === "gpu"
+                  ? "GPU 占用（最高适配器）"
+                  : label
+            }
             aria-label={values
               .map(({ id, value }) => `${widgetLabels[id]} ${value}`)
               .join("，")}
           >
-            {group.id === "network" ? (
+            {group.id === "battery" ? (
+              batteryStatus(snapshot, Date.now())?.charging ? (
+                <BatteryCharging size={17} aria-hidden="true" />
+              ) : (
+                <Battery size={17} aria-hidden="true" />
+              )
+            ) : group.id === "quota" ? (
+              <Gauge size={16} aria-hidden="true" />
+            ) : group.id === "network" ? (
               <Network
                 className="island-widget-symbol"
                 size={17}

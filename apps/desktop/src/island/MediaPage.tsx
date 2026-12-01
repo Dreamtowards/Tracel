@@ -1,5 +1,5 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import Spectrum, { useSpectrum } from "./Spectrum";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import Spectrum from "./Spectrum";
 import { useArtwork } from "./useArtwork";
 import Lyrics from "./LyricsPanel";
 import SolidIcon from "./SolidIcon";
@@ -11,15 +11,14 @@ import { mediaPosition, mediaTime } from "./mediaModel";
 export default function MediaPage({
   active,
   media,
-  spectrum,
 }: {
   active: boolean;
   media: ReturnType<typeof useMedia>;
-  spectrum: ReturnType<typeof useSpectrum>;
 }) {
   const track = media.snapshot?.track;
   const [now, setNow] = useState(Date.now);
   const artwork = useArtwork(track?.artwork);
+  const seekTrack = useRef<string | null>(null);
   const [seek, setSeek] = useState<number | null>(null);
   const [volume, setVolume] = useState<number | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -43,12 +42,22 @@ export default function MediaPage({
     );
   const disabled = !islandNative || media.busy || !!media.error;
   const commitSeek = (value: string) => {
-    setSeek(null);
-    void media.control("seek", Number(value));
+    const expected = seekTrack.current;
+    seekTrack.current = null;
+    if (disabled || (expected !== null && expected !== track?.key)) {
+      setSeek(null);
+      return;
+    }
+    setSeek(Number(value));
+    void media.control("seek", Number(value)).finally(() => setSeek(null));
   };
   const commitVolume = (value: string) => {
-    setVolume(null);
-    void media.control("volume", Number(value));
+    if (disabled) {
+      setVolume(null);
+      return;
+    }
+    setVolume(Number(value));
+    void media.control("volume", Number(value)).finally(() => setVolume(null));
   };
   const sliderKey = (key: string) =>
     [
@@ -77,7 +86,7 @@ export default function MediaPage({
             <span>{track?.artist || track?.source || ""}</span>
             {track?.album && <small>{track.album}</small>}
           </div>
-          {track?.playing && <Spectrum frame={spectrum} active={active} />}
+          {track?.playing && <Spectrum active={active} />}
         </div>
         <div className="island-player-progress">
           <input
@@ -93,12 +102,22 @@ export default function MediaPage({
               } as CSSProperties
             }
             disabled={disabled || !track?.canSeek || track.durationMs == null}
+            onPointerDown={() => {
+              seekTrack.current = track?.key ?? null;
+            }}
+            onKeyDown={(event) => {
+              if (sliderKey(event.key) && seekTrack.current === null)
+                seekTrack.current = track?.key ?? null;
+            }}
             onChange={(event) => setSeek(Number(event.target.value))}
             onPointerUp={(event) => commitSeek(event.currentTarget.value)}
             onKeyUp={(event) => {
               if (sliderKey(event.key)) commitSeek(event.currentTarget.value);
             }}
-            onPointerCancel={() => setSeek(null)}
+            onPointerCancel={() => {
+              seekTrack.current = null;
+              setSeek(null);
+            }}
           />
           <div>
             <span>{mediaTime(position)}</span>

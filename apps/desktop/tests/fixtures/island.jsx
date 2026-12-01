@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/island/island.css";
 // Development-only fake IPC. This HTML is not a production build entry.
@@ -67,6 +67,31 @@ function Fixture() {
     ...defaultPreferences,
     glass: true,
   });
+  const [telemetry, setTelemetry] = useState({
+    capturedAtMs: Date.now(),
+    cpuPercent: 12,
+    memoryUsedBytes: 3 * 1024 ** 3,
+    memoryTotalBytes: 8 * 1024 ** 3,
+    battery: { present: true, percent: 15, pluggedIn: false, charging: false },
+    networkReceiveBytesPerSecond: 1536 * 1024,
+    networkSendBytesPerSecond: 128 * 1024,
+    diskReadBytesPerSecond: 4 * 1024 ** 2,
+    diskWriteBytesPerSecond: 640 * 1024,
+  });
+  useEffect(() => {
+    let index = 0;
+    const values = [12, 28, 65, 35, 46, 22, 18, 30];
+    const timer = setInterval(
+      () =>
+        setTelemetry((old) => ({
+          ...old,
+          capturedAtMs: Date.now(),
+          cpuPercent: values[index++ % values.length],
+        })),
+      2000,
+    );
+    return () => clearInterval(timer);
+  }, []);
   const [mic, setMic] = useState(true);
   const [attached, setAttached] = useState(null);
   return (
@@ -111,6 +136,8 @@ function Fixture() {
                     "networkUp",
                     "diskRead",
                     "diskWrite",
+                    "battery",
+                    "quota",
                   ],
             }))
           }
@@ -138,8 +165,38 @@ function Fixture() {
           preferences={preferences}
           attachment={attached}
           snapshot={{
-            collection: { settings: { enabled: false }, latest: null },
-            quota: {},
+            collection: {
+              settings: {
+                enabled: true,
+                cpu: true,
+                ram: true,
+                battery: true,
+                network: true,
+                disk: true,
+              },
+              latest: telemetry,
+            },
+            quota: {
+              enabled: ["codex"],
+              latest: [
+                {
+                  provider: "codex",
+                  at: telemetry.capturedAtMs,
+                  error: null,
+                  reading: {
+                    windows: [
+                      {
+                        id: "5h",
+                        name: "5 小时",
+                        remaining: 5,
+                        resetsAt: null,
+                      },
+                    ],
+                  },
+                },
+              ],
+              previousReadings: {},
+            },
             microphone: {
               available: true,
               apps: mic ? ["OBS Studio", "VoiceRecorder.exe"] : [],

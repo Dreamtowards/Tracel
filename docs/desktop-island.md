@@ -1,5 +1,14 @@
 # Desktop island
 
+## Live summaries and recent system trends (0.2.52)
+
+State now shows battery/charging status, a named quota window's used percentage and a two-minute CPU/RAM trace. Quota selects the smallest remaining percentage among fresh enabled windows (all windows are considered); older retained data is explicitly labeled and never triggers a low-quota notice. The Quota page exposes used and remaining values with a bounded scrolling list. Battery and Quota are also optional resident widgets in Island settings. Adding widgets never enables collection.
+
+Low battery (20% or less, confirmed running on battery) and low quota (10% remaining or less, fresh data only) create a small side indicator inside the capsule and actionable status chips when expanded. These navigate to the State/Quota pages; they are not OS toasts or extra windows. Unknown power state, disabled sources and stale readings do not produce alerts.
+
+Trend history holds at most 120 transient points over two minutes, deduplicates source timestamps, preserves measured zeros and source flags, and breaks lines at missing observations or gaps over six seconds. No history is invented or loaded from the database, and unmounting clears the trace. Spectrum polling now lives in the visible spectrum component so its 15 fps updates do not rerender the entire island. Range gestures hold the island open; seek gestures retain their original track identity and cannot seek a newly selected track. Pending controls keep their selected values until native completion.
+
+
 ## Top navigation and measured output spectrum (0.2.51)
 
 Expanded pagination is now centered in the header; the two-line clock/date sits on the left. Tabs retain keyboard navigation and are inert while collapsed. The former bottom navigation space is removed. Network and disk use a left icon and an explicit two-row value grid on the right (upload/download and read/write), even for older preferences that saved only one member of a pair. Missing collection data remains unknown.

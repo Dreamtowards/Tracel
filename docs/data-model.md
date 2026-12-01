@@ -1,5 +1,9 @@
 # Data model
 
+## Island live summaries (0.2.52)
+
+`battery` and `quota` extend the optional resident widget IDs. CPU/RAM trend points are bounded UI memory containing source UTC timestamps and nullable original percentages, with explicit missing-data gaps. Battery values respect source enablement and freshness; quota usage is 100 minus the selected window's measured remaining percentage. No database schema or collection settings change.
+
 ## Output spectrum presentation (0.2.51)
 
 `output_spectrum` returns a transient `{ capturedAtMs, bands, error }` frame. Eight finite normalized bands represent measured system-output FFT peaks; null means unavailable and zero means silence. Samples remain in bounded native ring buffers and are not serialized. No database or collection schema changes.

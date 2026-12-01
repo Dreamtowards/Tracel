@@ -25,6 +25,7 @@ import {
   focusRemaining,
   percent,
   quotaCards,
+  islandNotices,
   timerLabel,
   type IslandPreferences,
   type IslandSnapshot,
@@ -38,8 +39,8 @@ import {
   reorderWidgetGroup,
 } from "./model";
 import { useMedia } from "./useMedia";
-import { useSpectrum } from "./Spectrum";
 import CompactActivity from "./CompactActivity";
+import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
 import MediaPage from "./MediaPage";
 import IslandBackdrop from "./IslandBackdrop";
 import { WidgetStrip } from "./Widgets";
@@ -149,9 +150,21 @@ export default function Island({
   onSizeChange,
 }: Props) {
   const media = useMedia(true);
-  const spectrum = useSpectrum(
-    !!media.snapshot?.track?.playing && !media.error,
-  );
+  const history = useSystemHistory(snapshot);
+  const notices = islandNotices(snapshot, Date.now());
+  const [rangeDragging, setRangeDragging] = useState(false);
+  useEffect(() => {
+    const release = () => setRangeDragging(false);
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
+
   const [hover, setHover] = useState(false);
   const localFrame = useRef<HTMLElement | null>(null);
   const [bounds, setBounds] = useState({ width: 104, height: 48 });
@@ -220,7 +233,13 @@ export default function Island({
     undefined,
   );
   const expanded =
-    hover || pinned || keyboard || menuOpen || resizing || dragging;
+    hover ||
+    pinned ||
+    keyboard ||
+    menuOpen ||
+    resizing ||
+    dragging ||
+    rangeDragging;
   const contentRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const [compactHeight, setCompactHeight] = useState(48);
@@ -250,12 +269,13 @@ export default function Island({
   const sample = currentSample(snapshot, Date.now());
   const enabled = !!snapshot?.collection.settings.enabled;
   const memory =
+    snapshot?.collection.settings.ram &&
     sample?.memoryUsedBytes != null &&
     sample.memoryTotalBytes != null &&
     sample.memoryTotalBytes > 0
       ? (sample.memoryUsedBytes / sample.memoryTotalBytes) * 100
       : null;
-  const cards = quotaCards(snapshot?.quota, Date.now());
+  const cards = quotaCards(snapshot?.quota, Date.now(), 64);
   const time = new Date(focus.now);
   const clock = time.toLocaleTimeString("zh-CN", {
     hour: "2-digit",
@@ -290,14 +310,26 @@ export default function Island({
               <Cpu size={13} />
               CPU
             </span>
-            <strong>{percent(sample?.cpuPercent)}</strong>
+            <strong>
+              {percent(
+                snapshot?.collection.settings.cpu ? sample?.cpuPercent : null,
+              )}
+            </strong>
             <i>
               <b
                 style={{
                   width:
-                    percent(sample?.cpuPercent) === "—"
+                    percent(
+                      snapshot?.collection.settings.cpu
+                        ? sample?.cpuPercent
+                        : null,
+                    ) === "—"
                       ? "0%"
-                      : percent(sample?.cpuPercent),
+                      : percent(
+                          snapshot?.collection.settings.cpu
+                            ? sample?.cpuPercent
+                            : null,
+                        ),
                 }}
               />
             </i>
@@ -320,14 +352,28 @@ export default function Island({
             <span>网络</span>
             <strong>
               <ArrowDown size={12} />
-              {byteRate(sample?.networkReceiveBytesPerSecond)}
+              {byteRate(
+                snapshot?.collection.settings.network
+                  ? sample?.networkReceiveBytesPerSecond
+                  : null,
+              )}
             </strong>
             <small>
               <ArrowUp size={12} />
-              {byteRate(sample?.networkSendBytesPerSecond)}
+              {byteRate(
+                snapshot?.collection.settings.network
+                  ? sample?.networkSendBytesPerSecond
+                  : null,
+              )}
             </small>
           </div>
         </div>
+        <LiveSummary
+          snapshot={snapshot}
+          onQuota={() => setTab("quota")}
+          onSources={() => onOpenMain("metrics")}
+        />
+        <SystemTrends points={history} now={Date.now()} />
         {status && (
           <p className="island-status" role="status">
             {status}
@@ -347,14 +393,15 @@ export default function Island({
                     {card.stale ? " · 上次读数" : ""}
                   </small>
                 </span>
-                <strong>{percent(card.remaining)}</strong>
+                <strong>已用 {percent(100 - card.remaining)}</strong>
+                <small>剩余 {percent(card.remaining)}</small>
                 <i>
                   <b
                     style={{
                       width:
                         percent(card.remaining) === "—"
                           ? "0%"
-                          : percent(card.remaining),
+                          : percent(100 - card.remaining),
                     }}
                   />
                 </i>
@@ -425,7 +472,7 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${!media.error && media.snapshot?.track ? Math.min(size.width, 300 + groupedWidgets(preferences.widgets).length * 55) : preferences.widgets.length ? Math.min(size.width, 104 + groupedWidgets(preferences.widgets).length * 70) : 104}px`,
+          "--island-compact-width": `${Math.min(size.width, (!media.error && media.snapshot?.track ? 300 + groupedWidgets(preferences.widgets).length * 55 : 104 + groupedWidgets(preferences.widgets).length * 70) + (notices.length ? 26 : 0))}px`,
           "--island-padding": `${preferences.padding}px`,
           ...(attachment
             ? {
@@ -442,6 +489,10 @@ export default function Island({
         } as CSSProperties
       }
       aria-label="Tracel 灵动岛"
+      onPointerDownCapture={(event) => {
+        if ((event.target as HTMLElement).matches('input[type="range"]'))
+          setRangeDragging(true);
+      }}
       onDragOver={(event) => {
         if (onWidgetsChange && event.dataTransfer.types.includes(widgetMime)) {
           event.preventDefault();
@@ -535,7 +586,6 @@ export default function Island({
           media={media.error ? null : media.snapshot}
           microphone={snapshot?.microphone}
           expanded={expanded}
-          spectrum={spectrum}
         />
         <div className="island-compact-widgets">
           <WidgetStrip
@@ -595,6 +645,19 @@ export default function Island({
             </button>
           ))}
         </nav>
+        {!!notices.length && (
+          <button
+            className="island-notice-badge"
+            title={notices.map((n) => n.text).join("；")}
+            aria-label={notices.map((n) => n.text).join("；")}
+            onClick={() => {
+              setTab(notices[0].page);
+              setPinned(true);
+            }}
+          >
+            <span aria-hidden="true">!</span>
+          </button>
+        )}
         <div className="island-header-actions">
           <button
             className="island-icon"
@@ -624,6 +687,16 @@ export default function Island({
         inert={!expanded}
         aria-hidden={!expanded}
       >
+        {!!notices.length && (
+          <div className="island-notice-list">
+            {notices.map((notice) => (
+              <button key={notice.id} onClick={() => setTab(notice.page)}>
+                {notice.text}
+                <ArrowUpRight size={11} />
+              </button>
+            ))}
+          </div>
+        )}
         {!!snapshot?.microphone?.apps.length && (
           <div
             className="island-recording-status"
@@ -642,11 +715,7 @@ export default function Island({
           className="island-tabpanel"
         >
           <div hidden={tab !== "media"}>
-            <MediaPage
-              active={expanded && tab === "media"}
-              media={media}
-              spectrum={spectrum}
-            />
+            <MediaPage active={expanded && tab === "media"} media={media} />
           </div>
           {content}
         </div>

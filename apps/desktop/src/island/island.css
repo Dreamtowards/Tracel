@@ -1572,3 +1572,153 @@
     transition: none;
   }
 }
+
+.island-live-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+.island-live-summary > div,
+.island-live-summary > button {
+  min-width: 0;
+  text-align: left;
+  border-radius: 12px;
+  background: var(--island-card);
+  padding: 10px;
+}
+.island-live-summary span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--island-muted);
+  font-size: 10px;
+}
+.island-live-summary strong {
+  display: block;
+  margin: 4px 0 2px;
+  font-size: 18px;
+  font-weight: 600;
+}
+.island-live-summary small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 9px;
+  color: var(--island-muted);
+}
+.island-trends {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--island-card);
+}
+.island-trends > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: var(--island-muted);
+}
+.island-trends span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.island-trends i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-left: 5px;
+}
+.island-trends i.cpu {
+  background: #8bc8ed;
+}
+.island-trends i.ram {
+  background: #c2a2e6;
+}
+.island-trends small {
+  font-size: 9px;
+}
+.island-trends p {
+  font-size: 10px;
+  color: var(--island-muted);
+  padding: 12px 0;
+  margin: 0;
+  text-align: center;
+}
+.island-trends svg {
+  display: block;
+  width: 100%;
+  height: 55px;
+  margin-top: 5px;
+  overflow: visible;
+}
+.island-trends path {
+  fill: none;
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.island-trends path.cpu {
+  stroke: #8bc8ed;
+}
+.island-trends path.ram {
+  stroke: #c2a2e6;
+}
+.island-trends path.grid {
+  stroke: var(--island-line);
+  stroke-width: 0.5;
+}
+.cream .island-trends path.cpu {
+  stroke: #2474a6;
+}
+.cream .island-trends path.ram {
+  stroke: #7954aa;
+}
+.tracel-island .island-notice-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex: none;
+  color: #ffbd75;
+  background: #b96b1a25;
+  font-size: 10px;
+  margin-left: 6px;
+}
+.is-expanded .island-notice-badge {
+  position: absolute;
+  right: calc(var(--island-inset) + 82px);
+  margin: 0;
+}
+.island-notice-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 var(--island-inset) 8px;
+}
+.island-notice-list button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 10px;
+  border-radius: 8px;
+  background: #b96b1a18;
+  color: #e9ae69;
+}
+.cream .island-notice-list button,
+.cream .island-notice-badge {
+  color: #88500c;
+}
+.island-quota-grid {
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}

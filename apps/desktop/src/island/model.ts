@@ -95,6 +95,8 @@ export const widgetIds = [
   "networkUp",
   "diskRead",
   "diskWrite",
+  "battery",
+  "quota",
 ] as const;
 export type WidgetId = (typeof widgetIds)[number];
 export const widgetMime = "application/x-tracel-island-widget";
@@ -106,9 +108,18 @@ export const widgetLabels: Record<WidgetId, string> = {
   networkUp: "网络上行",
   diskRead: "磁盘读取",
   diskWrite: "磁盘写入",
+  battery: "电量",
+  quota: "Quota",
 };
 
-export type WidgetGroupId = "cpu" | "gpu" | "memory" | "network" | "disk";
+export type WidgetGroupId =
+  | "cpu"
+  | "gpu"
+  | "memory"
+  | "network"
+  | "disk"
+  | "battery"
+  | "quota";
 export type WidgetGroup = {
   id: WidgetGroupId;
   widgets: WidgetId[];
@@ -176,6 +187,20 @@ export function widgetValue(
   snapshot: IslandSnapshot | null,
   now: number,
 ) {
+  if (id === "quota") {
+    const summary = quotaSummary(snapshot?.quota, now);
+    return summary
+      ? `${summary.stale ? "上次 " : ""}已用 ${percent(100 - summary.remaining)}`
+      : "—";
+  }
+  if (id === "battery") {
+    const battery = batteryStatus(snapshot, now);
+    return battery
+      ? battery.present === false
+        ? "无电池"
+        : `${battery.charging ? "充电 " : battery.pluggedIn ? "接电 " : ""}${percent(battery.percent)}`
+      : "—";
+  }
   const sample = currentSample(snapshot, now),
     settings = snapshot?.collection.settings;
   if (!sample || !settings) return "—";
@@ -267,7 +292,11 @@ export function timerLabel(seconds: number) {
     .padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 }
 
-export function quotaCards(status: QuotaStatus | undefined, now: number) {
+export function quotaCards(
+  status: QuotaStatus | undefined,
+  now: number,
+  limit = 4,
+) {
   return (status?.latest ?? [])
     .filter((item) => status?.enabled.includes(item.provider))
     .flatMap((item) => {
@@ -281,8 +310,54 @@ export function quotaCards(status: QuotaStatus | undefined, now: number) {
         provider: item.provider,
         name: window.name,
         remaining: window.remaining,
-        stale: !!item.error || at == null || now - at > 600_000,
+        stale:
+          !!item.error ||
+          at == null ||
+          !Number.isFinite(at) ||
+          at > now ||
+          now - at > 600_000,
       }));
     })
-    .slice(0, 4);
+    .slice(0, limit);
+}
+
+export function batteryStatus(snapshot: IslandSnapshot | null, now: number) {
+  if (!snapshot?.collection.settings.battery) return null;
+  return currentSample(snapshot, now)?.battery ?? null;
+}
+export function quotaSummary(status: QuotaStatus | undefined, now: number) {
+  const candidates = quotaCards(status, now, Infinity).filter(
+    (card) => percent(card.remaining) !== "—",
+  );
+  const live = candidates.filter((card) => !card.stale);
+  return (
+    (live.length ? live : candidates).sort(
+      (a, b) => a.remaining - b.remaining,
+    )[0] ?? null
+  );
+}
+export function islandNotices(snapshot: IslandSnapshot | null, now: number) {
+  const notices: { id: string; text: string; page: "overview" | "quota" }[] =
+    [];
+  const battery = batteryStatus(snapshot, now);
+  if (
+    battery?.present === true &&
+    battery.pluggedIn === false &&
+    battery.charging !== true &&
+    percent(battery.percent) !== "—" &&
+    battery.percent! <= 20
+  )
+    notices.push({
+      id: "battery",
+      text: `电量 ${percent(battery.percent)}`,
+      page: "overview",
+    });
+  const quota = quotaSummary(snapshot?.quota, now);
+  if (quota && !quota.stale && quota.remaining <= 10)
+    notices.push({
+      id: "quota",
+      text: `${quota.provider} · ${quota.name} 剩余 ${percent(quota.remaining)}`,
+      page: "quota",
+    });
+  return notices;
 }
