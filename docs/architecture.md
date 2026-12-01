@@ -3,10 +3,14 @@
 ## GPUI experiment
 
 `apps/desktop-gpui` is an isolated Windows Rust application with its own Cargo
-workspace/lockfile, excluded from production root builds. It implements a compact
-clock and expandable CPU/RAM island using GPUI, reusing `tracel-core` and the existing
-read-only `tracel-storage` query boundary. It polls only the preceding six seconds
-of committed observations on a joined worker. Tauri remains the sole collector
+workspace/lockfile, excluded from production root builds. Its default main window
+provides a GPU-painted Activity timeline with range navigation, raw interval hover,
+selection, live following and scrollable application-presence tracks. One joined
+reader worker coalesces pending requests and discards superseded replies. It reuses
+`tracel-core` and the existing bounded read-only `tracel-storage::query_timeline`
+boundary (at most 24 hours), with display-only numeric bins cached off the UI thread.
+The separate compact clock and expandable CPU/RAM island polls only the preceding
+six seconds of committed observations on its joined worker. Tauri remains the sole collector
 and archive writer; missing/stale values remain unknown. No production UI or
 database schema changes. See [experiment usage and limitations](../apps/desktop-gpui/README.md).
 

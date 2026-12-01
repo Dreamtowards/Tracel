@@ -1,5 +1,17 @@
 # Data model
 
+## GPUI Activity projection
+
+The experimental main window consumes existing read-only archive DTOs without
+schema changes. CPU support is its confirmed preceding interval (at most six
+seconds); RAM support ends at the next observation or six seconds. Both are clipped
+to the selected range, retain zeros and leave missing periods unsupported. Numeric
+support overlaps are clipped before calculating cached weighted means/coverage.
+Up to 1,200 display bins retain weighted means and extrema; hover reads supported
+source intervals. Foreground, AFK, media and app-presence bars use stored intervals,
+with no invented continuity or per-app CPU attribution. Presentation selection,
+viewport and live-follow state are transient; the GPUI client writes no archive.
+
 ## Automatic island presentation and placement (0.2.54)
 
 Island UI preferences add default-on `automatic`, `eventHints` and `avoidFullscreen` booleans. Layout undo captures automatic mode; older saved layouts migrate as fixed layouts. Short event baselines/cards are transient and bounded to one visible card. Interactive media snapshots optionally include `outputDevice: { id, name }`, never archived. The native config file `island-placement.json` holds only monitor name, normalized horizontal center/vertical top and an optional edge; reads reject files over 8 KiB and invalid fractions. Foreground full-screen checks are transient geometry decisions with no database/schema changes.

@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod dashboard;
+mod history;
 mod native;
+mod smoke;
 mod source;
 
 use gpui::{prelude::*, *};
@@ -210,45 +213,64 @@ impl Render for Island {
 }
 
 fn main() {
-    let path = std::env::args_os()
-        .skip(1)
-        .find(|arg| arg != "--smoke-test")
-        .map(PathBuf::from)
+    let fixture = std::env::args_os()
+        .any(|arg| arg == "--smoke-fixture")
+        .then(smoke::Fixture::new);
+    let path = fixture
+        .as_ref()
+        .map(|f| f.0.clone())
+        .or_else(|| {
+            std::env::args_os()
+                .skip(1)
+                .find(|arg| arg != "--smoke-test" && arg != "--island" && arg != "--smoke-fixture")
+                .map(PathBuf::from)
+        })
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
                 .join("com.tracel.activity")
                 .join("activity.sqlite3")
         });
+    let smoke = std::env::args_os().any(|arg| arg == "--smoke-test");
+    let island = std::env::args_os().any(|arg| arg == "--island");
     Application::new().run(move |cx: &mut App| {
-        let bounds = Bounds::centered(None, size(px(380.), px(72.)), cx);
-        let handle = cx
-            .open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    titlebar: None,
-                    kind: WindowKind::PopUp,
-                    focus: false,
-                    is_resizable: false,
-                    is_minimizable: false,
-                    window_background: WindowBackgroundAppearance::Transparent,
-                    app_id: Some("com.tracel.gpui-experiment".into()),
-                    ..Default::default()
-                },
-                move |window, cx| {
-                    window.set_window_title("Tracel GPUI · 实验版");
-                    native::shape(window, 32.0, cx);
-                    cx.new(|cx| {
-                        cx.observe_window_bounds(window, |this: &mut Island, window, cx| {
-                            native::shape(window, this.radius, cx);
-                        })
-                        .detach();
-                        Island::new(path, cx)
+        if island {
+            open_island(path, cx, smoke);
+        } else {
+            dashboard::open(path, cx, smoke);
+        }
+    });
+}
+
+fn open_island(path: PathBuf, cx: &mut App, smoke: bool) {
+    let bounds = Bounds::centered(None, size(px(380.), px(72.)), cx);
+    let handle = cx
+        .open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: None,
+                kind: WindowKind::PopUp,
+                focus: false,
+                is_resizable: false,
+                is_minimizable: false,
+                window_background: WindowBackgroundAppearance::Transparent,
+                app_id: Some("com.tracel.gpui-experiment".into()),
+                ..Default::default()
+            },
+            move |window, cx| {
+                window.set_window_title("Tracel GPUI · 实验版");
+                native::shape(window, 32.0, cx);
+                cx.new(|cx| {
+                    cx.observe_window_bounds(window, |this: &mut Island, window, cx| {
+                        native::shape(window, this.radius, cx);
                     })
-                },
-            )
-            .expect("Open GPUI island");
-        if std::env::args_os().any(|arg| arg == "--smoke-test") {
-            cx.spawn(async move |cx| {
+                    .detach();
+                    Island::new(path, cx)
+                })
+            },
+        )
+        .expect("Open GPUI island");
+    if smoke {
+        cx.spawn(async move |cx| {
                 for _ in 0..4 {
                     cx.background_executor()
                         .timer(Duration::from_millis(600))
@@ -270,6 +292,5 @@ fn main() {
                 cx.update(|cx| cx.quit()).expect("Smoke shutdown");
             })
             .detach();
-        }
-    });
+    }
 }
