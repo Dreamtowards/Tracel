@@ -12,6 +12,10 @@
     "packages/quota"
   ],
   "scripts": {
+    "dev:desktop:gpui": "cargo run --manifest-path apps/desktop-gpui/Cargo.toml --",
+    "check:gpui": "cargo check --locked --manifest-path apps/desktop-gpui/Cargo.toml",
+    "test:gpui": "cargo test --locked --manifest-path apps/desktop-gpui/Cargo.toml",
+    "build:desktop:gpui": "cargo build --locked --release --manifest-path apps/desktop-gpui/Cargo.toml",
     "dev": "npm run dev --workspace @tracel/web --",
     "build": "npm run build:web && npm run build:desktop && npm run build --workspace @tracel/radar-worker",
     "dev:web": "npm run dev --workspace @tracel/web --",

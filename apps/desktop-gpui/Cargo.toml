@@ -1,0 +1,18 @@
+[package]
+name = "tracel-desktop-gpui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Keep the experiment's dependency graph out of production Desktop builds.
+[workspace]
+
+[dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
+chrono = "0.4"
+raw-window-handle = "0.6"
+tracel-core = { path = "../../crates/tracel-core" }
+tracel-storage = { path = "../../crates/tracel-storage" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }

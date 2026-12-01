@@ -1,5 +1,15 @@
 # Architecture
 
+## GPUI experiment
+
+`apps/desktop-gpui` is an isolated Windows Rust application with its own Cargo
+workspace/lockfile, excluded from production root builds. It implements a compact
+clock and expandable CPU/RAM island using GPUI, reusing `tracel-core` and the existing
+read-only `tracel-storage` query boundary. It polls only the preceding six seconds
+of committed observations on a joined worker. Tauri remains the sole collector
+and archive writer; missing/stale values remain unknown. No production UI or
+database schema changes. See [experiment usage and limitations](../apps/desktop-gpui/README.md).
+
 ## Island automatic scenes and display environment (0.2.54)
 
 Desktop derives automatic compact scenes and short event hints from existing interactive media, microphone metadata and enabled fresh battery data. Expanded/manual interaction wins. The native island environment owns bounded placement preferences and a one-second foreground/display worker scoped to the overlay lifetime; it supports restore, work-area recovery and optional same-display borderless full-screen avoidance. Media adds transient default-output identity/name, without changing collectors or archives. See desktop-island.md for behavior and hardware acceptance limits.
