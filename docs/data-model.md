@@ -1,5 +1,9 @@
 # Data model
 
+## Island lyrics preference and transient lyrics cache
+
+`IslandPreferences` adds `islandLyrics` (boolean, default `true`) to control collapsed single-line synced lyrics on the island pill. `MediaTrack` adds optional `songId?: number | null` (transient in-memory SMTC/NetEase identifier, never persisted to SQLite). `media_lyrics` stores parsed synchronized lyrics (`{ synced, lines, plain, source }`, with optional `translation` per line) and 7-day `.none` negative markers in `app_local_data_dir/lyrics-cache`.
+
 ## Island inset migration and media freshness (0.2.55)
 
 The legacy island `padding` preference is normalized to a fixed 18 logical pixels and has no UI control. `compactMedia` now controls paused-media retention in fixed presentation; active playback is always shown. Read and control errors are separate transient states. Retained media metadata is labeled stale on a failed read or after ten seconds, without extrapolating progress or presenting a live spectrum. No database/schema changes.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   parseLrc,
   lyricIndex,
+  currentLyric,
   decodeLyrics,
   readLyricsResponse,
 } from "../src/island/lyrics";
@@ -86,4 +87,17 @@ test("network lyrics are bounded during streaming and preserve split UTF-8", asy
     () => readLyricsResponse(new Response(null)),
     /响应为空/,
   );
+});
+
+test("currentLyric returns matched index and line while respecting offset", () => {
+  const lines = parseLrc("[00:05.00]First\n[00:10.00]Second");
+  assert.equal(currentLyric(lines, 4000), null);
+  assert.deepEqual(currentLyric(lines, 5000), {
+    index: 0,
+    line: { at: 5000, text: "First" },
+  });
+  assert.deepEqual(currentLyric(lines, 9500, 500), {
+    index: 1,
+    line: { at: 10000, text: "Second" },
+  });
 });

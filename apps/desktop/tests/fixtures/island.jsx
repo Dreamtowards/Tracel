@@ -8,7 +8,8 @@ const cover = new TextEncoder().encode(
 );
 let track = {
   key: "fixture-song-1",
-  source: "Tracel 模拟播放器",
+  source: "cloudmusic.exe",
+  songId: 1822506511,
   title: "漫长的旅途 · A Very Long Song Title for Layout Verification",
   artist: "演唱者 / Sample Artist",
   album: "午后的声音",
@@ -62,12 +63,39 @@ window.__TAURI_INTERNALS__ = {
       fixtureOpen = false;
       return;
     }
-    if (command === "output_spectrum")
+    if (command === "output_spectrum") {
+      if (!track?.playing)
+        return {
+          capturedAtMs: Date.now(),
+          bands: null,
+          error: "播放已暂停",
+        };
+      const t = Date.now() / 180;
       return {
         capturedAtMs: Date.now(),
-        bands: null,
-        error: "开发页没有真实输出频谱",
+        bands: Array.from({ length: 8 }, (_, i) =>
+          Number((0.25 + 0.65 * Math.abs(Math.sin(t + i * 0.7))).toFixed(2)),
+        ),
+        error: null,
       };
+    }
+    if (command === "media_lyrics") {
+      return {
+        synced: true,
+        source: "网易云音乐",
+        status: "ok",
+        plain: "",
+        message: null,
+        lines: [
+          { at: 0, text: "First light over the quiet horizon", translation: "微光漫过宁静的地平线" },
+          { at: 4000, text: "Footsteps drifting through the glass avenue", translation: "脚步穿过玻璃般的街道" },
+          { at: 9000, text: "Every chord still lingers in the evening air", translation: "每个音符仍在暮色里回响" },
+          { at: 15000, text: "Hold the silence until the chorus arrives", translation: "屏息等待副歌悄然降临" },
+          { at: 22000, text: "Shadows turn to silver on the water", translation: "水面的倒影渐渐化作银光" },
+          { at: 30000, text: "We keep listening before the night fades", translation: "在夜色褪去之前静静聆听" },
+        ],
+      };
+    }
     if (command === "media_control" && track) {
       if (failMediaControl) throw new Error("模拟操作失败");
       snapshot();

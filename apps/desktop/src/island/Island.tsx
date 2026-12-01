@@ -48,12 +48,17 @@ import {
 import ActivityCenter, { useActivityQueue } from "./ActivityCenter";
 import { activityCandidates } from "./activityQueue";
 import { useMedia } from "./useMedia";
+import { useArtwork } from "./useArtwork";
+import { useLyrics } from "./useLyrics";
+import { currentLyric } from "./lyrics";
+import { mediaPosition } from "./mediaModel";
 import CompactActivity from "./CompactActivity";
 import { automaticScene, compactMediaVisible, scenePage } from "./automatic";
 import TransientEvent, { useTransientEvent } from "./TransientEvent";
 import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
 import MediaPage from "./MediaPage";
 import IslandBackdrop from "./IslandBackdrop";
+import Spectrum from "./Spectrum";
 import { WidgetStrip } from "./Widgets";
 import { notchOutline, type Attachment } from "./shape";
 
@@ -163,6 +168,8 @@ export default function Island({
   onSizeChange,
 }: Props) {
   const media = useMedia(true);
+  const artwork = useArtwork(media.snapshot?.track?.artwork);
+  const lyrics = useLyrics(media.snapshot?.track);
   const history = useSystemHistory(snapshot);
   const [rangeDragging, setRangeDragging] = useState(false);
   useEffect(() => {
@@ -221,6 +228,7 @@ export default function Island({
     height: 220,
   }));
   const sizeRef = useRef(size);
+  const [compactNow, setCompactNow] = useState(Date.now);
   const [resizing, setResizing] = useState(false);
   const [resizeError, setResizeError] = useState("");
   const gesture = useRef<{
@@ -279,6 +287,41 @@ export default function Island({
   const automatic = preferences.automatic && !pinned;
   const scene = automaticScene(media.stale ? null : media.snapshot, snapshot);
   const compactMusic = compactMediaVisible(media.snapshot, preferences);
+  useEffect(() => {
+    if (
+      expanded ||
+      !compactMusic ||
+      !preferences.islandLyrics ||
+      media.stale ||
+      !media.snapshot?.track?.playing ||
+      !lyrics.synced
+    )
+      return;
+    setCompactNow(Date.now());
+    const timer = setInterval(() => setCompactNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [
+    expanded,
+    compactMusic,
+    preferences.islandLyrics,
+    media.stale,
+    media.snapshot?.track?.playing,
+    lyrics.synced,
+  ]);
+  const compactPosition = mediaPosition(
+    media.snapshot,
+    media.stale
+      ? (media.snapshot?.capturedAtMs ?? compactNow)
+      : Math.max(compactNow, media.snapshot?.capturedAtMs ?? 0),
+  );
+  const compactLyric =
+    lyrics.synced && media.snapshot?.track
+      ? currentLyric(lyrics.lines, compactPosition, lyrics.offset)
+      : null;
+  const activeCompactLyric =
+    compactLyric && compactLyric.line.text.trim()
+      ? { index: compactLyric.index, text: compactLyric.line.text }
+      : null;
   const transient = useTransientEvent(
     media.stale ? null : media.snapshot,
     snapshot,
@@ -289,7 +332,7 @@ export default function Island({
   }, [automatic, expanded, scene, preferences.startPage]);
   const contentRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const [compactHeight, setCompactHeight] = useState(64);
+  const [compactHeight, setCompactHeight] = useState(40);
   const [dropActive, setDropActive] = useState(false);
   const applyRef = useRef(applySize);
   applyRef.current = applySize;
@@ -299,12 +342,13 @@ export default function Island({
     if (!content || !header) return;
     const measure = () => {
       const height = Math.ceil(header.offsetHeight + content.offsetHeight);
+      const nativeHeight = Math.max(64, height);
       if (
-        height !== sizeRef.current.height ||
+        nativeHeight !== sizeRef.current.height ||
         preferences.width !== sizeRef.current.width
       )
-        applyRef.current({ width: sizeRef.current.width, height }, "se");
-      if (!expanded) setCompactHeight(Math.max(64, header.offsetHeight));
+        applyRef.current({ width: sizeRef.current.width, height: nativeHeight }, "se");
+      if (!expanded) setCompactHeight(Math.max(40, Math.ceil(header.offsetHeight)));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(content);
@@ -527,7 +571,8 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic ? 300 + groupedWidgets(preferences.widgets).length * 55 : 104 + groupedWidgets(preferences.widgets).length * 70) + (tab !== "media" && queue.entries.length ? 26 : 0) + (microphoneApps.length ? 22 : 0))}px`,
+          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic ? (preferences.islandLyrics && activeCompactLyric && !media.stale && media.snapshot?.track?.playing ? 348 : 316) + groupedWidgets(preferences.widgets).length * 52 : 112 + groupedWidgets(preferences.widgets).length * 70) + (tab !== "media" && queue.entries.length ? 26 : 0) + (microphoneApps.length ? 22 : 0))}px`,
+          ...(artwork.accent ? { "--art-accent": artwork.accent } : {}),
           ...(attachment
             ? {
                 borderRadius: 0,
@@ -649,7 +694,11 @@ export default function Island({
         )}
         <CompactActivity
           media={compactMusic && !transient.event ? media.snapshot : null}
-          microphone={snapshot?.microphone}
+          artworkUrl={artwork.url}
+          onArtworkError={artwork.onError}
+          lyricLine={activeCompactLyric}
+          showIslandLyrics={preferences.islandLyrics}
+          microphone={expanded ? undefined : snapshot?.microphone}
           expanded={expanded}
           microphoneOpen={microphoneOpen}
           onMicrophoneToggle={() => setMicrophoneOpen((value) => !value)}
@@ -716,41 +765,67 @@ export default function Island({
             </button>
           ))}
         </nav>
-        {tab !== "media" && !!queue.entries.length && (
-          <button
-            className="island-notice-badge"
-            title={`${queue.entries.length} 条活动与提示`}
-            aria-label={`${queue.entries.length} 条活动与提示`}
-            aria-expanded={activityExpanded}
-            onClick={() => {
-              setActivityExpanded((value) => !value);
-              setPinned(true);
-            }}
-          >
-            <span aria-hidden="true">{queue.entries.length}</span>
-          </button>
-        )}
-        <div className="island-header-actions">
-          <button
-            className="island-icon"
-            aria-label={pinned ? "取消固定" : "固定展开"}
-            title={pinned ? "取消固定" : "固定展开"}
-            aria-pressed={pinned}
-            onClick={() => {
-              setPinned((value) => !value);
-              setKeyboard(false);
-            }}
-          >
-            {pinned ? <PinOff size={15} /> : <Pin size={15} />}
-          </button>
-          <button
-            className="island-icon"
-            aria-label="灵动岛设置"
-            title="设置"
-            onClick={() => onOpenMain("island")}
-          >
-            <Settings size={16} />
-          </button>
+        <div className="island-header-right">
+          {expanded && media.snapshot?.track?.playing && !media.stale && (
+            <button
+              className="island-header-spectrum"
+              title={`正在播放：${media.snapshot.track.title || "音乐"}`}
+              aria-label={`正在播放：${media.snapshot.track.title || "音乐"}`}
+              onClick={() => {
+                if (tab !== "media") setTab("media");
+              }}
+            >
+              <Spectrum active />
+            </button>
+          )}
+          {expanded && microphoneApps.length > 0 && (
+            <button
+              className="island-mic-indicator"
+              title="麦克风使用情况"
+              aria-label="麦克风使用情况"
+              aria-expanded={microphoneOpen}
+              aria-controls="island-microphone-details"
+              onClick={() => setMicrophoneOpen((value) => !value)}
+            >
+              <Mic size={13} />
+            </button>
+          )}
+          {tab !== "media" && !!queue.entries.length && (
+            <button
+              className="island-notice-badge"
+              title={`${queue.entries.length} 条活动与提示`}
+              aria-label={`${queue.entries.length} 条活动与提示`}
+              aria-expanded={activityExpanded}
+              onClick={() => {
+                setActivityExpanded((value) => !value);
+                setPinned(true);
+              }}
+            >
+              <span aria-hidden="true">{queue.entries.length}</span>
+            </button>
+          )}
+          <div className="island-header-actions">
+            <button
+              className="island-icon"
+              aria-label={pinned ? "取消固定" : "固定展开"}
+              title={pinned ? "取消固定" : "固定展开"}
+              aria-pressed={pinned}
+              onClick={() => {
+                setPinned((value) => !value);
+                setKeyboard(false);
+              }}
+            >
+              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+            </button>
+            <button
+              className="island-icon"
+              aria-label="灵动岛设置"
+              title="设置"
+              onClick={() => onOpenMain("island")}
+            >
+              <Settings size={15} />
+            </button>
+          </div>
         </div>
       </header>
       <div
@@ -808,7 +883,22 @@ export default function Island({
           className="island-tabpanel"
         >
           <div hidden={tab !== "media"}>
-            <MediaPage active={expanded && tab === "media"} media={media} />
+            <MediaPage
+              active={expanded && tab === "media"}
+              media={media}
+              artwork={artwork}
+              lyrics={lyrics}
+              islandLyricsEnabled={preferences.islandLyrics}
+              onToggleIslandLyrics={
+                onPreferencesChange
+                  ? () =>
+                      onPreferencesChange({
+                        ...preferences,
+                        islandLyrics: !preferences.islandLyrics,
+                      })
+                  : undefined
+              }
+            />
           </div>
           {content}
         </div>

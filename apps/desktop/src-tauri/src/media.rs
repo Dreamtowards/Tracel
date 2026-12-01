@@ -8,39 +8,40 @@ use std::{
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
-    captured_at_ms: u64,
-    track: Option<Track>,
-    volume_percent: Option<f64>,
-    muted: Option<bool>,
-    output_device: Option<OutputDevice>,
+    pub(crate) captured_at_ms: u64,
+    pub(crate) track: Option<Track>,
+    pub(crate) volume_percent: Option<f64>,
+    pub(crate) muted: Option<bool>,
+    pub(crate) output_device: Option<OutputDevice>,
 }
 #[derive(Clone, Serialize)]
-struct OutputDevice {
-    id: String,
-    name: String,
+pub(crate) struct OutputDevice {
+    pub(crate) id: String,
+    pub(crate) name: String,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Track {
-    key: String,
-    source: String,
-    title: String,
-    artist: String,
-    album: String,
-    playing: bool,
-    rate: f64,
-    position_ms: Option<f64>,
-    duration_ms: Option<f64>,
-    can_toggle: bool,
-    can_previous: bool,
-    can_next: bool,
-    can_seek: bool,
-    artwork: Option<Artwork>,
+pub(crate) struct Track {
+    pub(crate) key: String,
+    pub(crate) source: String,
+    pub(crate) song_id: Option<u64>,
+    pub(crate) title: String,
+    pub(crate) artist: String,
+    pub(crate) album: String,
+    pub(crate) playing: bool,
+    pub(crate) rate: f64,
+    pub(crate) position_ms: Option<f64>,
+    pub(crate) duration_ms: Option<f64>,
+    pub(crate) can_toggle: bool,
+    pub(crate) can_previous: bool,
+    pub(crate) can_next: bool,
+    pub(crate) can_seek: bool,
+    pub(crate) artwork: Option<Artwork>,
 }
-#[derive(Clone, Serialize)]
-struct Artwork {
-    mime: &'static str,
-    bytes: Vec<u8>,
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Artwork {
+    pub(crate) mime: &'static str,
+    pub(crate) bytes: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -95,7 +96,7 @@ pub async fn media_now_playing(
         let mut cache = cache().lock().map_err(|_| "Media unavailable")?;
         if cache
             .at
-            .is_none_or(|at| at.elapsed() >= Duration::from_millis(800))
+            .is_none_or(|at| at.elapsed() >= Duration::from_millis(400))
         {
             cache.snapshot = platform_read(&cache.snapshot)?;
             cache.at = Some(Instant::now());

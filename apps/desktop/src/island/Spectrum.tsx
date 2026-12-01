@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { islandNative } from "./useIsland";
+
 type Frame = {
   capturedAtMs: number;
   bands: number[] | null;
   error: string | null;
 };
+
 export function useSpectrum(active: boolean) {
   const [frame, setFrame] = useState<Frame | null>(null);
   useEffect(() => {
@@ -44,11 +46,25 @@ export function useSpectrum(active: boolean) {
   }, [active]);
   return frame;
 }
+
+function fiveBands(raw: number[] | null): number[] | null {
+  if (!raw || raw.length !== 8) return null;
+  const safe = (v: number) =>
+    Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
+  return [
+    safe(raw[0]),
+    (safe(raw[1]) + safe(raw[2])) * 0.5,
+    (safe(raw[3]) + safe(raw[4])) * 0.5,
+    (safe(raw[5]) + safe(raw[6])) * 0.5,
+    safe(raw[7]),
+  ];
+}
+
 export default function Spectrum({ active }: { active: boolean }) {
   const frame = useSpectrum(active);
   const age = frame ? Date.now() - frame.capturedAtMs : Infinity;
   const fresh = active && frame && age >= 0 && age < 500;
-  const bands = fresh && frame.bands?.length === 8 ? frame.bands : null;
+  const bands = fresh ? fiveBands(frame.bands) : null;
   return (
     <div
       className="island-spectrum"
@@ -61,14 +77,11 @@ export default function Spectrum({ active }: { active: boolean }) {
       }
       data-available={!!bands}
     >
-      {Array.from({ length: 8 }, (_, i) => (
-        <i
-          key={i}
-          style={{
-            height: `${2 + 18 * Math.max(0, Math.min(1, Number.isFinite(bands?.[i]) ? bands![i] : 0))}px`,
-          }}
-        />
-      ))}
+      {Array.from({ length: 5 }, (_, i) => {
+        const level = bands ? bands[i] : 0;
+        const height = active ? 3 + 14 * level : 3;
+        return <i key={i} style={{ height: `${height.toFixed(1)}px` }} />;
+      })}
     </div>
   );
 }

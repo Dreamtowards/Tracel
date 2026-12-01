@@ -400,8 +400,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
  "serde",
+ "wasm-bindgen",
  "windows-link",
 ]
 
@@ -4283,7 +4285,10 @@ dependencies = [
 name = "tracel-desktop"
 version = "0.2.56"
 dependencies = [
+ "chrono",
  "png 0.17.16",
+ "regex",
+ "reqwest",
  "serde",
  "serde_json",
  "tauri",
@@ -4294,6 +4299,7 @@ dependencies = [
  "tracel-agent",
  "tracel-quota",
  "tracel-storage",
+ "url",
  "windows",
  "windows-core",
  "windows-numerics",

@@ -1,4 +1,12 @@
-export type LyricLine = { at: number; text: string };
+export type LyricLine = { at: number; text: string; translation?: string };
+export type LyricsResponse = {
+  synced: boolean;
+  lines: LyricLine[];
+  plain: string;
+  source: string;
+  status: "ok" | "not_found" | "incomplete" | "error";
+  message?: string | null;
+};
 // Multiple timestamps, fractional seconds, translations at the same timestamp and LRC offset.
 export function parseLrc(raw: string): LyricLine[] {
   if (raw.length > 512_000) throw new Error("歌词文件过大（上限 500 KB）");
@@ -52,6 +60,16 @@ export function lyricIndex(
     else hi = mid;
   }
   return lo - 1;
+}
+
+export function currentLyric(
+  lines: LyricLine[],
+  position: number | null,
+  offset = 0,
+): { index: number; line: LyricLine } | null {
+  const index = lyricIndex(lines, position, offset);
+  if (index < 0 || index >= lines.length) return null;
+  return { index, line: lines[index] };
 }
 
 // UTF-8 is preferred; Windows-created Chinese LRCs also commonly use GB18030.

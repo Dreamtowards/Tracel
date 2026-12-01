@@ -37,7 +37,9 @@ export function useMedia(active: boolean) {
   }, []);
   const read = useCallback(async (expected: number) => {
     const next = await invoke<MediaSnapshot>("media_now_playing", {
-      artworkFor: latest.current?.track?.key ?? null,
+      artworkFor: latest.current?.track?.artwork
+        ? (latest.current.track.key ?? null)
+        : null,
     });
     if (!mounted.current || version.current !== expected) return;
     if (
@@ -87,8 +89,10 @@ export function useMedia(active: boolean) {
           setCheckedAt(Date.now());
         }
       }
-      if (alive && started === epoch && !document.hidden)
-        timer = setTimeout(() => void poll(started), 1200);
+      if (alive && started === epoch && !document.hidden) {
+        const delay = latest.current?.track?.playing ? 650 : 1200;
+        timer = setTimeout(() => void poll(started), delay);
+      }
     };
     const visibility = () => {
       epoch++;

@@ -12,7 +12,10 @@ mod island_glass;
 #[cfg(windows)]
 mod island_shadow;
 mod media;
+mod media_lyrics;
 mod microphone;
+#[cfg(windows)]
+mod netease_playback;
 mod quota;
 mod screen_timeout;
 mod startup;
@@ -304,6 +307,7 @@ fn main() {
             island::island_resize,
             media::media_now_playing,
             media::media_control,
+            media_lyrics::media_lyrics,
             startup::frontend_ready,
             quota::quota_status,
             quota::quota_check,

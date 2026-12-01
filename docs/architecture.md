@@ -1,5 +1,9 @@
 # Architecture
 
+## Apple-minimalist island music, NetEase adapter and auto-lyrics
+
+Desktop's island media pipeline (`media_windows.rs` + `netease_playback.rs` + `media_lyrics.rs`) remains strictly interactive and separate from passive system collectors and SQLite activity/quota archives. `media_windows.rs` ranks all SMTC sessions, merges active `cloudmusic.exe` metadata/timelines/artwork from the read-only incremental `cloudmusic.elog` reader and streaming queue lookup, and performs bounded background cover fallback for tracks without SMTC artwork. `media_lyrics` runs on `spawn_blocking` with local file caching under `app_local_data_dir/lyrics-cache`. Collectors, databases, `packages/timeline` and `apps/web` are unchanged. See [desktop-island.md](desktop-island.md).
+
 ## Dedicated island music page (0.2.56)
 
 Desktop's first island tab is a dedicated music player with artwork, elapsed/remaining seek row, transport and optional lyrics/volume. Activity presentation is suppressed on this page. Microphone names are shown only through an explicitly opened detail section, separate from the activity queue; the compact/header indicator remains icon-only. Media adapters, collectors and databases are unchanged. See desktop-island.md for reference provenance and validation.

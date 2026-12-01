@@ -1,5 +1,9 @@
 # Collectors
 
+## Interactive NetEase playback and lyrics lookup
+
+The on-demand island media reader (`media.rs`, `media_windows.rs`, `netease_playback.rs`, `media_lyrics.rs`) does not start or alter passive SMTC/audio collectors or write to `activity.sqlite3`. Reading `%LOCALAPPDATA%\NetEase\CloudMusic\cloudmusic.elog` and `playingList`/`fmPlay` is strictly read-only in memory; online song-detail, cover-search and lyrics requests run only when the island media hook is active, enforce strict HTTPS domain allowlists, size limits and disabled redirects, and never store user credentials.
+
 ## Top navigation and measured output spectrum (0.2.51)
 
 Expanded pagination is now centered in the header; the two-line clock/date sits on the left. Tabs retain keyboard navigation and are inert while collapsed. The former bottom navigation space is removed.

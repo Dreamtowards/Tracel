@@ -288,6 +288,16 @@ export default function IslandSettings({
           />
         </section>
         <section className="island-option-row">
+          <h2 id="island-lyrics-label">收起时显示歌词</h2>
+          <Switch
+            aria-labelledby="island-lyrics-label"
+            checked={preferences.islandLyrics}
+            onCheckedChange={(islandLyrics) =>
+              change({ ...preferences, islandLyrics })
+            }
+          />
+        </section>
+        <section className="island-option-row">
           <h2 id="island-glass-label">磨砂玻璃</h2>
           <Switch
             aria-labelledby="island-glass-label"

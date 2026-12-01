@@ -164,6 +164,8 @@ test("malformed appearance settings fall back to supported themes and docks", ()
     dock: "bottom",
     theme: "cream",
   });
+  assert.equal(parsePreferences('{"islandLyrics":false}').islandLyrics, false);
+  assert.equal(parsePreferences('{"islandLyrics":"invalid"}').islandLyrics, true);
 });
 
 test("island sizing bounds old preferences, invalid values and oversized gestures", () => {
