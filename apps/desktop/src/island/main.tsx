@@ -31,6 +31,23 @@ function IslandWindow() {
   const startSnap = useRef<() => void>(() => {});
   const attached = useRef<Attachment | null>(null);
   const surfaceReady = useRef<Promise<unknown>>(Promise.resolve());
+  const appliedDock = useRef(preferences.dock);
+  useEffect(() => {
+    if (!islandNative) return;
+    let active = true;
+    void invoke("island_environment", {
+      avoidFullscreen: preferences.avoidFullscreen,
+    }).catch(() => {
+      if (active) setWindowError("无法检查显示器状态");
+    });
+    const refresh = listen("island:refresh", () =>
+      window.dispatchEvent(new Event("resize")),
+    );
+    return () => {
+      active = false;
+      void refresh.then((stop) => stop());
+    };
+  }, [preferences.avoidFullscreen]);
   useEffect(() => {
     if (!islandNative) return;
     surfaceReady.current = invoke("island_surface", {
@@ -106,7 +123,8 @@ function IslandWindow() {
     }).catch(() => setWindowError("无法调整窗口大小"));
   }, [preferences.width, preferences.dock]);
   useEffect(() => {
-    if (!islandNative) return;
+    if (!islandNative || appliedDock.current === preferences.dock) return;
+    appliedDock.current = preferences.dock;
     void invoke("island_dock", { dock: preferences.dock }).catch(() =>
       setWindowError("无法调整停靠位置"),
     );

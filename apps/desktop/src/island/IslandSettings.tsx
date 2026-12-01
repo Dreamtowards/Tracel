@@ -164,7 +164,41 @@ export default function IslandSettings({
             </button>
           ))}
         </div>
-        <p>预设调整组件与默认页面，数据源按你的设置采集。</p>
+        <p>
+          选择预设会固定布局；开启自动场景后，录音优先，其次是播放中的音乐。展开操作时保持当前页面。
+        </p>
+        <div className="island-automation-options">
+          <label>
+            <span>自动场景</span>
+            <Switch
+              checked={preferences.automatic}
+              onCheckedChange={(automatic) =>
+                change({ ...preferences, automatic })
+              }
+              aria-label="自动场景"
+            />
+          </label>
+          <label>
+            <span>音量、输出设备与电源变化提示</span>
+            <Switch
+              checked={preferences.eventHints}
+              onCheckedChange={(eventHints) =>
+                change({ ...preferences, eventHints })
+              }
+              aria-label="系统事件提示"
+            />
+          </label>
+          <label>
+            <span>同屏全屏应用时避让</span>
+            <Switch
+              checked={preferences.avoidFullscreen}
+              onCheckedChange={(avoidFullscreen) =>
+                change({ ...preferences, avoidFullscreen })
+              }
+              aria-label="全屏避让"
+            />
+          </label>
+        </div>
       </section>
       <div className="island-preview-controls" aria-label="预览形态">
         <button
@@ -263,7 +297,7 @@ export default function IslandSettings({
             aria-labelledby="island-compact-media-label"
             checked={preferences.compactMedia}
             onCheckedChange={(compactMedia) =>
-              change({ ...preferences, compactMedia })
+              change({ ...preferences, compactMedia, automatic: false })
             }
           />
         </section>

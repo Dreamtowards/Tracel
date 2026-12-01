@@ -1,5 +1,9 @@
 # Data model
 
+## Automatic island presentation and placement (0.2.54)
+
+Island UI preferences add default-on `automatic`, `eventHints` and `avoidFullscreen` booleans. Layout undo captures automatic mode; older saved layouts migrate as fixed layouts. Short event baselines/cards are transient and bounded to one visible card. Interactive media snapshots optionally include `outputDevice: { id, name }`, never archived. The native config file `island-placement.json` holds only monitor name, normalized horizontal center/vertical top and an optional edge; reads reject files over 8 KiB and invalid fractions. Foreground full-screen checks are transient geometry decisions with no database/schema changes.
+
 ## Scene and activity presentation state (0.2.53)
 
 Island preferences add `startPage`, `compactMedia` (legacy default true), `quotaWindows` keyed by supported source, and a bounded `layoutHistory` of widget/layout/page/music-visibility selections. `previousLayout` mirrors the restore target and migrates earlier development preferences. Provider widget IDs are explicit `quota:<provider>` values. Quota pins follow the source's current account and select a published window ID; missing windows stay unknown.

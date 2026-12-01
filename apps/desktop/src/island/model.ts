@@ -13,6 +13,7 @@ export type QuotaProviderId =
   | "qoder"
   | "opencode-go";
 export type IslandLayout = {
+  automatic?: boolean;
   widgets: WidgetId[];
   widgetLayout: "inline" | "stacked";
   startPage: IslandPage;
@@ -32,6 +33,9 @@ export type IslandPreferences = {
   startPage: IslandPage;
   compactMedia: boolean;
   quotaWindows: Partial<Record<QuotaProviderId, string>>;
+  automatic: boolean;
+  eventHints: boolean;
+  avoidFullscreen: boolean;
   previousLayout: IslandLayout | null;
   layoutHistory: IslandLayout[];
 };
@@ -49,6 +53,9 @@ export const defaultPreferences: IslandPreferences = {
   startPage: "media",
   compactMedia: true,
   quotaWindows: {},
+  automatic: true,
+  eventHints: true,
+  avoidFullscreen: true,
   previousLayout: null,
   layoutHistory: [],
 };
@@ -97,6 +104,7 @@ function parseLayout(value: unknown): IslandLayout | null {
     widgetLayout: layout.widgetLayout === "stacked" ? "stacked" : "inline",
     startPage: parsePage(layout.startPage),
     compactMedia: layout.compactMedia !== false,
+    automatic: layout.automatic === true,
   };
 }
 export function parsePreferences(raw: string | null): IslandPreferences {
@@ -141,6 +149,9 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       startPage: parsePage(value?.startPage),
       compactMedia: value?.compactMedia !== false,
       quotaWindows: parseWindows(value?.quotaWindows),
+      automatic: value?.automatic !== false,
+      eventHints: value?.eventHints !== false,
+      avoidFullscreen: value?.avoidFullscreen !== false,
       previousLayout: history.at(-1) ?? null,
       layoutHistory: history,
     };

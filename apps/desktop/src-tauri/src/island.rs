@@ -10,9 +10,13 @@ pub const LABEL: &str = "island";
 #[derive(Default)]
 pub struct Controller {
     creation: Mutex<()>,
-    attachment: Mutex<Option<Attachment>>,
+    pub(crate) attachment: Mutex<Option<Attachment>>,
+    pub(crate) last_rect: Mutex<Option<HitRect>>,
+    pub(crate) restore_pending: std::sync::atomic::AtomicBool,
+    pub(crate) suppressed: std::sync::atomic::AtomicBool,
+    pub(crate) environment: crate::island_environment::Environment,
     #[cfg(windows)]
-    shadow: Mutex<crate::island_shadow::Shadow>,
+    pub(crate) shadow: Mutex<crate::island_shadow::Shadow>,
 }
 
 #[cfg(windows)]
@@ -25,6 +29,7 @@ pub fn shadow_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         match event {
             tauri::WindowEvent::Moved(position) => shadow.follow(position.x, position.y),
             tauri::WindowEvent::Destroyed => {
+                controller.environment.stop();
                 shadow.clear();
                 crate::island_glass::clear();
             }
@@ -33,9 +38,9 @@ pub fn shadow_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     };
 }
 
-#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Edge {
+pub(crate) enum Edge {
     Top,
     Bottom,
     Left,
@@ -43,12 +48,12 @@ enum Edge {
 }
 
 #[derive(Clone, Copy)]
-struct Attachment {
-    edge: Edge,
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
+pub(crate) struct Attachment {
+    pub(crate) edge: Edge,
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
 }
 
 fn detach(window: &WebviewWindow) -> Result<(), String> {
@@ -143,6 +148,16 @@ pub async fn island_open(
             .visible(false)
             .build()
             .map_err(|e| e.to_string())?;
+        controller
+            .restore_pending
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        controller
+            .suppressed
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        *controller
+            .last_rect
+            .lock()
+            .map_err(|_| "Island state unavailable")? = None;
         detach(&island)?;
         let result = (|| {
             // Open on the display currently containing the main client.
@@ -375,6 +390,7 @@ pub fn island_snap(window: WebviewWindow, rect: HitRect) -> Result<bool, String>
         .map_err(|_| "Island state unavailable")?
         .is_some()
     {
+        crate::island_environment::save(&window, rect);
         return Ok(true);
     }
     let position = window.outer_position().map_err(|e| e.to_string())?;
@@ -416,15 +432,16 @@ pub fn island_snap(window: WebviewWindow, rect: HitRect) -> Result<bool, String>
                 .map_err(|e| e.to_string())?;
         }
     }
+    crate::island_environment::save(&window, rect);
     Ok(true)
 }
 
 #[derive(Deserialize, Debug, Clone, Copy)]
 pub struct HitRect {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) width: f64,
+    pub(crate) height: f64,
     radius: f64,
 }
 
@@ -472,6 +489,13 @@ pub fn island_hit_region(
             return Err("Invalid island outline".into());
         }
     }
+    crate::island_environment::restore(&window, rect)?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    *window
+        .state::<Controller>()
+        .last_rect
+        .lock()
+        .map_err(|_| "Island state unavailable")? = Some(rect);
     #[cfg(windows)]
     {
         use windows_sys::Win32::{
@@ -533,7 +557,12 @@ pub fn island_hit_region(
         scale,
     )
     .map_err(|e| e.to_string())?;
-    if !window.is_visible().map_err(|e| e.to_string())? {
+    if !window
+        .state::<Controller>()
+        .suppressed
+        .load(std::sync::atomic::Ordering::SeqCst)
+        && !window.is_visible().map_err(|e| e.to_string())?
+    {
         window.show().map_err(|e| e.to_string())?;
         if let Some(main) = window.app_handle().get_webview_window("main") {
             main.minimize().map_err(|e| e.to_string())?;
@@ -541,6 +570,13 @@ pub fn island_hit_region(
     }
     #[cfg(windows)]
     {
+        if window
+            .state::<Controller>()
+            .suppressed
+            .load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return Ok(());
+        }
         let position = window.outer_position().map_err(|e| e.to_string())?;
         let controller = window.state::<Controller>();
         if let Ok(mut shadow) = controller.shadow.lock() {

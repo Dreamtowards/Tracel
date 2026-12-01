@@ -14,6 +14,13 @@ pub struct Shadow {
 }
 
 impl Shadow {
+    pub fn hide(&self) {
+        if self.hwnd != 0 {
+            unsafe {
+                ShowWindowAsync(self.hwnd as HWND, SW_HIDE);
+            }
+        }
+    }
     pub fn clear(&mut self) {
         if self.hwnd != 0 && unsafe { IsWindow(self.hwnd as HWND) } != 0 {
             unsafe {

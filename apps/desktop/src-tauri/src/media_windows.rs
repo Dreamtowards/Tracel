@@ -67,6 +67,35 @@ fn endpoint() -> windows::core::Result<IAudioEndpointVolume> {
             .Activate(CLSCTX_ALL, None)
     }
 }
+fn output_device() -> Option<super::OutputDevice> {
+    unsafe {
+        let devices: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
+        let raw = device.GetId().ok()?;
+        let id = raw.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(raw.0.cast()));
+        if id.is_empty() {
+            return None;
+        }
+        const NAME: windows::Win32::Foundation::PROPERTYKEY =
+            windows::Win32::Foundation::PROPERTYKEY {
+                fmtid: windows::core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
+                pid: 14,
+            };
+        let name = device
+            .OpenPropertyStore(STGM_READ)
+            .and_then(|p| p.GetValue(&NAME))
+            .and_then(|p| StructuredStorage::PropVariantToStringAlloc(&p))
+            .map(|raw| {
+                let text = raw.to_string().unwrap_or_default();
+                CoTaskMemFree(Some(raw.0.cast()));
+                text
+            })
+            .unwrap_or_default();
+        Some(super::OutputDevice { id, name })
+    }
+}
 fn artwork(
     properties: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
     deadline: Instant,
@@ -110,6 +139,7 @@ pub fn read(previous: &Snapshot) -> Result<Snapshot, String> {
     let _apartment = Apartment::new()?;
     let mut result = Snapshot {
         captured_at_ms: crate::telemetry::now_ms(),
+        output_device: output_device(),
         ..Default::default()
     };
     if let Ok(volume) = endpoint() {

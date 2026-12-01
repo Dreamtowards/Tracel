@@ -47,6 +47,8 @@ import ActivityCenter, { useActivityQueue } from "./ActivityCenter";
 import { activityCandidates } from "./activityQueue";
 import { useMedia } from "./useMedia";
 import CompactActivity from "./CompactActivity";
+import { automaticScene, scenePage } from "./automatic";
+import TransientEvent, { useTransientEvent } from "./TransientEvent";
 import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
 import MediaPage from "./MediaPage";
 import IslandBackdrop from "./IslandBackdrop";
@@ -250,6 +252,18 @@ export default function Island({
     resizing ||
     dragging ||
     rangeDragging;
+  const automatic = preferences.automatic && !pinned;
+  const scene = automaticScene(media.error ? null : media.snapshot, snapshot);
+  const compactMusic = automatic ? scene === "music" : preferences.compactMedia;
+  const recordingLabel = automatic && scene === "recording";
+  const transient = useTransientEvent(
+    media.error ? null : media.snapshot,
+    snapshot,
+    preferences.eventHints,
+  );
+  useEffect(() => {
+    if (automatic && !expanded) setTab(scenePage(scene, preferences.startPage));
+  }, [automatic, expanded, scene, preferences.startPage]);
   const contentRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const [compactHeight, setCompactHeight] = useState(48);
@@ -476,19 +490,20 @@ export default function Island({
       data-attachment={attachment ?? undefined}
       data-glass={preferences.glass || undefined}
       data-live-media={
-        (preferences.compactMedia && !media.error && !!media.snapshot?.track) ||
-        undefined
+        (compactMusic && !media.error && !!media.snapshot?.track) || undefined
       }
       data-shader={preferences.shader || undefined}
       data-drop-active={dropActive || undefined}
       data-has-widgets={preferences.widgets.length > 0 || undefined}
+      data-event={!!transient.event || undefined}
+      data-recording-label={recordingLabel || undefined}
       data-widget-layout={preferences.widgetLayout}
       style={
         {
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${Math.min(size.width, (preferences.compactMedia && !media.error && media.snapshot?.track ? 300 + groupedWidgets(preferences.widgets).length * 55 : 104 + groupedWidgets(preferences.widgets).length * 70) + (queue.entries.length ? 26 : 0) + (snapshot?.microphone?.apps.length ? 22 : 0))}px`,
+          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic && !media.error && media.snapshot?.track ? 300 + groupedWidgets(preferences.widgets).length * 55 : (recordingLabel ? 250 : 104) + groupedWidgets(preferences.widgets).length * 70) + (queue.entries.length ? 26 : 0) + (snapshot?.microphone?.apps.length ? 22 : 0))}px`,
           "--island-padding": `${preferences.padding}px`,
           ...(attachment
             ? {
@@ -598,14 +613,26 @@ export default function Island({
           <span className="island-date">{date}</span>
           <span className="island-weekday">{weekday}</span>
         </div>
+        {!expanded && transient.event && (
+          <TransientEvent
+            event={transient.event}
+            onDismiss={transient.dismiss}
+          />
+        )}
         <CompactActivity
           media={
-            preferences.compactMedia && !media.error ? media.snapshot : null
+            compactMusic && !media.error && !transient.event
+              ? media.snapshot
+              : null
           }
           microphone={snapshot?.microphone}
           expanded={expanded}
+          recordingLabel={recordingLabel && !transient.event}
         />
-        <div className="island-compact-widgets">
+        <div
+          className="island-compact-widgets"
+          hidden={!expanded && !!transient.event}
+        >
           <WidgetStrip
             preferences={preferences}
             snapshot={snapshot}
@@ -706,6 +733,12 @@ export default function Island({
         inert={!expanded}
         aria-hidden={!expanded}
       >
+        {transient.event && (
+          <TransientEvent
+            event={transient.event}
+            onDismiss={transient.dismiss}
+          />
+        )}
         <ActivityCenter
           queue={queue}
           expanded={activityExpanded}

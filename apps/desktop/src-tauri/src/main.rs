@@ -6,6 +6,7 @@ mod categories;
 mod file_usage;
 mod instance;
 mod island;
+mod island_environment;
 #[cfg(windows)]
 mod island_glass;
 #[cfg(windows)]
@@ -290,6 +291,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             island::island_open,
+            island_environment::island_environment,
             island::island_is_open,
             island::island_close,
             island::island_dock,
@@ -351,6 +353,7 @@ fn main() {
         .expect("failed to build Tracel desktop client");
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
+            app.state::<island::Controller>().environment.stop();
             app.state::<telemetry::Telemetry>().stop();
             app.state::<audio::Monitor>().stop();
             app.state::<spectrum::Monitor>().stop();

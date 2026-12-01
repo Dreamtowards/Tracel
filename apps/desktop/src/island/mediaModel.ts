@@ -19,6 +19,7 @@ export type MediaSnapshot = {
   track: MediaTrack | null;
   volumePercent: number | null;
   muted: boolean | null;
+  outputDevice?: { id: string; name: string } | null;
 };
 export type MediaAction =
   | "toggle"

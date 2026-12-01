@@ -6,10 +6,12 @@ export default function CompactActivity({
   media,
   microphone,
   expanded,
+  recordingLabel = false,
 }: {
   media: MediaSnapshot | null;
   microphone?: { apps: string[]; available: boolean };
   expanded: boolean;
+  recordingLabel?: boolean;
 }) {
   const track = media?.track;
   const art = useArtwork(track?.artwork);
@@ -42,6 +44,11 @@ export default function CompactActivity({
           aria-label={`正在使用麦克风：${recording.join("、")}`}
         >
           <Mic size={13} />
+          {recordingLabel && !expanded && (
+            <span className="island-recording-label">
+              {recording.join("、")}
+            </span>
+          )}
         </div>
       )}
     </>

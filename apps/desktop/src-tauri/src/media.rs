@@ -12,6 +12,12 @@ pub struct Snapshot {
     track: Option<Track>,
     volume_percent: Option<f64>,
     muted: Option<bool>,
+    output_device: Option<OutputDevice>,
+}
+#[derive(Clone, Serialize)]
+struct OutputDevice {
+    id: String,
+    name: String,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,5 +1,9 @@
 # Architecture
 
+## Island automatic scenes and display environment (0.2.54)
+
+Desktop derives automatic compact scenes and short event hints from existing interactive media, microphone metadata and enabled fresh battery data. Expanded/manual interaction wins. The native island environment owns bounded placement preferences and a one-second foreground/display worker scoped to the overlay lifetime; it supports restore, work-area recovery and optional same-display borderless full-screen avoidance. Media adds transient default-output identity/name, without changing collectors or archives. See desktop-island.md for behavior and hardware acceptance limits.
+
 ## Island scenes and activity queue (0.2.53)
 
 Desktop owns provider-specific quota selectors, scene layouts with eight-step undo, and a bounded per-window live activity queue. Preferences synchronize through the existing first-party settings store; sources and databases are unchanged. Scene changes preserve appearance and collection switches. Exact quota window pins remain unknown if unavailable and never fabricate a reset. Queue actions affect transient display only, while microphone privacy indications remain independent. See [desktop-island.md](desktop-island.md) for behavior and validation.

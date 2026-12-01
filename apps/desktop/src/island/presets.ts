@@ -50,6 +50,7 @@ export const layoutPresets = [
 export type PresetId = (typeof layoutPresets)[number]["id"];
 function currentLayout(p: IslandPreferences): IslandLayout {
   return {
+    automatic: p.automatic,
     widgets: [...p.widgets],
     widgetLayout: p.widgetLayout,
     startPage: p.startPage,
@@ -60,11 +61,12 @@ export function applyPreset(
   p: IslandPreferences,
   id: PresetId,
 ): IslandPreferences {
-  if (matchesPreset(p, id)) return p;
+  if (matchesPreset(p, id) && !p.automatic) return p;
   const preset = layoutPresets.find((item) => item.id === id)!;
   const history = [...p.layoutHistory, currentLayout(p)].slice(-8);
   return {
     ...p,
+    automatic: false,
     ...preset.layout,
     widgets: [...preset.layout.widgets],
     previousLayout: history.at(-1) ?? null,
@@ -91,6 +93,7 @@ export function restoreLayout(p: IslandPreferences): IslandPreferences {
 export function matchesPreset(p: IslandPreferences, id: PresetId) {
   const preset = layoutPresets.find((item) => item.id === id)!;
   return (
+    !p.automatic &&
     p.startPage === preset.layout.startPage &&
     p.compactMedia === preset.layout.compactMedia &&
     p.widgetLayout === preset.layout.widgetLayout &&

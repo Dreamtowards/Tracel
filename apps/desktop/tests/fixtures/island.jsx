@@ -26,6 +26,9 @@ const resetBase = Date.now();
 let readSnapshot = () => null;
 let fixtureOpen = false;
 let captured = Date.now();
+let outputVolume = 45;
+let outputMuted = false;
+let outputDevice = { id: "speaker", name: "模拟扬声器" };
 const snapshot = () => {
   if (track?.playing)
     track.positionMs = Math.min(
@@ -36,8 +39,9 @@ const snapshot = () => {
   return {
     capturedAtMs: captured,
     track: track && structuredClone(track),
-    volumePercent: 45,
-    muted: false,
+    volumePercent: outputVolume,
+    muted: outputMuted,
+    outputDevice,
   };
 };
 window.__TAURI_INTERNALS__ = {
@@ -88,7 +92,9 @@ function Fixture() {
       );
     return true;
   });
-  const { preferences, change: setPreferences } = useIslandPreferences();
+  const { preferences, change } = useIslandPreferences();
+  const setPreferences = (next) =>
+    change(typeof next === "function" ? next(preferences) : next);
   const [telemetry, setTelemetry] = useState({
     capturedAtMs: Date.now(),
     cpuPercent: 12,
@@ -232,6 +238,37 @@ function Fixture() {
           切换常驻组件
         </button>
         <button onClick={() => setMic((v) => !v)}>切换麦克风</button>
+        <button
+          onClick={() => {
+            outputVolume = outputVolume === 45 ? 70 : 45;
+          }}
+        >
+          模拟音量变化
+        </button>
+        <button
+          onClick={() => {
+            outputMuted = !outputMuted;
+          }}
+        >
+          模拟静音
+        </button>
+        <button
+          onClick={() => {
+            outputDevice =
+              outputDevice.id === "speaker"
+                ? { id: "headphones", name: "模拟耳机" }
+                : { id: "speaker", name: "模拟扬声器" };
+          }}
+        >
+          模拟输出切换
+        </button>
+        <button
+          onClick={() => {
+            if (track) track.playing = !track.playing;
+          }}
+        >
+          模拟播放暂停
+        </button>
         <button onClick={() => setAttached((v) => (v ? null : "top"))}>
           切换贴边
         </button>
@@ -263,4 +300,7 @@ function Fixture() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<Fixture />);
+const fixtureRoot =
+  import.meta.hot?.data.root ?? createRoot(document.getElementById("root"));
+if (import.meta.hot) import.meta.hot.data.root = fixtureRoot;
+fixtureRoot.render(<Fixture />);
