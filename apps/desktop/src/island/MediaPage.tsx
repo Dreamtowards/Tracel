@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import Spectrum from "./Spectrum";
 import { useArtwork } from "./useArtwork";
 import Lyrics from "./LyricsPanel";
 import SolidIcon from "./SolidIcon";
@@ -43,6 +42,10 @@ export default function MediaPage({
         : Math.max(now, media.snapshot?.capturedAtMs ?? 0),
     );
   const disabled = !islandNative || media.busy || media.stale;
+  const remaining =
+    track?.durationMs != null && position != null
+      ? Math.max(0, track.durationMs - position)
+      : null;
   const commitSeek = (value: string) => {
     const expected = seekTrack.current;
     seekTrack.current = null;
@@ -73,7 +76,10 @@ export default function MediaPage({
       "PageDown",
     ].includes(key);
   return (
-    <div className={`island-player${lyricsOpen ? " with-lyrics" : ""}`}>
+    <section
+      aria-label="音乐播放器"
+      className={`island-player${lyricsOpen ? " with-lyrics" : ""}`}
+    >
       <div className="island-player-main">
         <div className="island-player-track">
           <div className="island-player-art">
@@ -84,16 +90,15 @@ export default function MediaPage({
             )}
           </div>
           <div className="island-player-metadata">
-            <strong title={track?.title}>{track?.title || "未在播放"}</strong>
+            <strong title={track?.title}>{track?.title || "暂无音乐"}</strong>
             <span>
               {media.stale && track ? "上次播放 · " : ""}
               {track?.artist || track?.source || ""}
             </span>
-            {track?.album && <small>{track.album}</small>}
           </div>
-          {track?.playing && <Spectrum active={active && !media.stale} />}
         </div>
         <div className="island-player-progress">
+          <span aria-label="已播放时间">{mediaTime(position)}</span>
           <input
             aria-label="播放进度"
             type="range"
@@ -124,10 +129,12 @@ export default function MediaPage({
               setSeek(null);
             }}
           />
-          <div>
-            <span>{mediaTime(position)}</span>
-            <span>{mediaTime(track?.durationMs)}</span>
-          </div>
+          <span
+            aria-label="剩余播放时间"
+            title={`总时长 ${mediaTime(track?.durationMs)}`}
+          >
+            {remaining == null ? "—:—" : `-${mediaTime(remaining)}`}
+          </span>
         </div>
         <div className="island-player-controls">
           <button
@@ -175,6 +182,7 @@ export default function MediaPage({
             }
             aria-label="歌词"
             aria-pressed={lyricsOpen}
+            disabled={!track}
             title="歌词"
             onClick={() => setLyricsOpen((value) => !value)}
           >
@@ -243,6 +251,6 @@ export default function MediaPage({
           }
         />
       </div>
-    </div>
+    </section>
   );
 }

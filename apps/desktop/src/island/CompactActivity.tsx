@@ -6,18 +6,20 @@ export default function CompactActivity({
   media,
   microphone,
   expanded,
-  recordingLabel = false,
+  microphoneOpen,
+  onMicrophoneToggle,
   stale = false,
 }: {
   media: MediaSnapshot | null;
   microphone?: { apps: string[]; available: boolean };
   expanded: boolean;
-  recordingLabel?: boolean;
+  microphoneOpen: boolean;
+  onMicrophoneToggle: () => void;
   stale?: boolean;
 }) {
   const track = media?.track;
   const art = useArtwork(track?.artwork);
-  const recording = microphone?.apps ?? [];
+  const recording = microphone?.available ? microphone.apps : [];
   return (
     <>
       {!expanded && track && (
@@ -42,19 +44,16 @@ export default function CompactActivity({
         </div>
       )}
       {recording.length > 0 && (
-        <div
+        <button
           className="island-mic-indicator"
-          title={`正在使用麦克风：${recording.join("、")}`}
-          role="status"
-          aria-label={`正在使用麦克风：${recording.join("、")}`}
+          title="麦克风使用情况"
+          aria-label="麦克风使用情况"
+          aria-expanded={microphoneOpen}
+          aria-controls="island-microphone-details"
+          onClick={onMicrophoneToggle}
         >
           <Mic size={13} />
-          {recordingLabel && !expanded && (
-            <span className="island-recording-label">
-              {recording.join("、")}
-            </span>
-          )}
-        </div>
+        </button>
       )}
     </>
   );

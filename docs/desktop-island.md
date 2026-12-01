@@ -1,5 +1,13 @@
 # Desktop island
 
+## Dedicated music page and click-only microphone details (0.2.56)
+
+The first island page is now named Music. Its dedicated player follows the layout proportions and interaction hierarchy inspected in Daozai's `src/pages.rs`: 64-pixel artwork, title/artist, a seek bar between elapsed and remaining time, central transport controls, a lyrics action on the left and system-volume action on the right. Lyrics open as a separate right column with smaller artwork, retaining the existing import/lookup/timing behavior. Missing position/duration remains unknown. Existing validated transport, track-bound seek gestures and stale-media handling remain in use. The original React/CSS implementation does not bundle reference assets or source.
+
+Music hides the activity queue, activity count badge and expanded system-event cards. Other pages retain battery/quota/focus notices. Microphone application names are removed from automatic compact presentation and activity cards. Only the small microphone button remains visible while usage is known; clicking it opens a bounded detail list. Click again, close, Escape, outside click, page change, window blur or ending microphone usage dismisses details. Opening details holds the island expanded. It never starts input capture or changes microphone privacy settings.
+
+Browser verification on an isolated development origin covered the quiet music page despite pending low-battery/quota conditions, icon-only microphone status, explicit detail open/close/Escape, volume expansion, lyrics toggling and 340/460-pixel layouts. These are presentation changes using existing media/lyric sources; the previously researched NetEase log adapter is not introduced by this change. Native playback writes against the user's player are not part of this UI verification.
+
 ## Smooth glass edges, fixed insets and persistent now-playing (0.2.55)
 
 The native glass no longer assembles inward-rounded integer scanline rectangles. A single soft-border Composition sprite uses an antialiased rounded-rectangle geometry, or floating-point Direct2D path for attached outlines. Transparent WebView clears prevent dark backing pixels at partially covered corners. The binary native window region extends two physical pixels beyond the visual contour to preserve its antialiasing fringe; the remaining backing surface remains excluded from input. CSS removes duplicate rounded clipping and bright layered lens rims. No new runtime or Cargo package is introduced; Windows API feature bindings are enabled for geometry interop.

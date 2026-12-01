@@ -23,6 +23,8 @@ import {
   PinOff,
   Settings,
   RotateCcw,
+  Mic,
+  X,
   Timer,
 } from "lucide-react";
 import {
@@ -193,6 +195,27 @@ export default function Island({
   const [tab, setTab] = useState<Tab>(preferences.startPage);
   useEffect(() => setTab(preferences.startPage), [preferences.startPage]);
   const [activityExpanded, setActivityExpanded] = useState(false);
+  const [microphoneOpen, setMicrophoneOpen] = useState(false);
+  const microphoneApps = snapshot?.microphone?.available
+    ? snapshot.microphone.apps
+    : [];
+  useEffect(() => setMicrophoneOpen(false), [tab]);
+  useEffect(() => {
+    if (!microphoneApps.length) setMicrophoneOpen(false);
+  }, [microphoneApps.length]);
+  useEffect(() => {
+    if (!microphoneOpen) return;
+    const dismiss = (event: MouseEvent) => {
+      if (
+        !(event.target as Element).closest(
+          ".island-mic-indicator,.island-microphone-details",
+        )
+      )
+        setMicrophoneOpen(false);
+    };
+    document.addEventListener("click", dismiss);
+    return () => document.removeEventListener("click", dismiss);
+  }, [microphoneOpen]);
   const [size, setSize] = useState(() => ({
     width: preferences.width,
     height: 220,
@@ -251,11 +274,11 @@ export default function Island({
     menuOpen ||
     resizing ||
     dragging ||
-    rangeDragging;
+    rangeDragging ||
+    microphoneOpen;
   const automatic = preferences.automatic && !pinned;
   const scene = automaticScene(media.stale ? null : media.snapshot, snapshot);
   const compactMusic = compactMediaVisible(media.snapshot, preferences);
-  const recordingLabel = automatic && scene === "recording" && !compactMusic;
   const transient = useTransientEvent(
     media.stale ? null : media.snapshot,
     snapshot,
@@ -291,7 +314,9 @@ export default function Island({
   }, [expanded, preferences.width]);
   const focus = useFocus(preview);
   const queue = useActivityQueue(
-    activityCandidates(snapshot, focus.finished, Date.now()),
+    activityCandidates(snapshot, focus.finished, Date.now()).filter(
+      (entry) => !entry.id.startsWith("microphone:"),
+    ),
   );
   const sample = currentSample(snapshot, Date.now());
   const enabled = !!snapshot?.collection.settings.enabled;
@@ -320,6 +345,7 @@ export default function Island({
   useEffect(() => () => clearTimeout(closeTimer.current), []);
   useEffect(() => {
     const dismiss = () => {
+      setMicrophoneOpen(false);
       setMenuOpen(false);
       setKeyboard(false);
       setHover(false);
@@ -494,14 +520,14 @@ export default function Island({
       data-drop-active={dropActive || undefined}
       data-has-widgets={preferences.widgets.length > 0 || undefined}
       data-event={!!transient.event || undefined}
-      data-recording-label={recordingLabel || undefined}
+      data-music-page={tab === "media" || undefined}
       data-widget-layout={preferences.widgetLayout}
       style={
         {
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic ? 300 + groupedWidgets(preferences.widgets).length * 55 : (recordingLabel ? 250 : 104) + groupedWidgets(preferences.widgets).length * 70) + (queue.entries.length ? 26 : 0) + (snapshot?.microphone?.apps.length ? 22 : 0))}px`,
+          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic ? 300 + groupedWidgets(preferences.widgets).length * 55 : 104 + groupedWidgets(preferences.widgets).length * 70) + (tab !== "media" && queue.entries.length ? 26 : 0) + (microphoneApps.length ? 22 : 0))}px`,
           ...(attachment
             ? {
                 borderRadius: 0,
@@ -580,6 +606,11 @@ export default function Island({
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
+          if (microphoneOpen) {
+            setMicrophoneOpen(false);
+            event.stopPropagation();
+            return;
+          }
           setMenuOpen(false);
           setPinned(false);
           setHover(false);
@@ -620,7 +651,8 @@ export default function Island({
           media={compactMusic && !transient.event ? media.snapshot : null}
           microphone={snapshot?.microphone}
           expanded={expanded}
-          recordingLabel={recordingLabel && !transient.event}
+          microphoneOpen={microphoneOpen}
+          onMicrophoneToggle={() => setMicrophoneOpen((value) => !value)}
           stale={media.stale}
         />
         <div
@@ -642,7 +674,7 @@ export default function Island({
         >
           {(
             [
-              ["media", "媒体"],
+              ["media", "音乐"],
               ["overview", "状态"],
               ["quota", "额度"],
               ["focus", "专注"],
@@ -684,7 +716,7 @@ export default function Island({
             </button>
           ))}
         </nav>
-        {!!queue.entries.length && (
+        {tab !== "media" && !!queue.entries.length && (
           <button
             className="island-notice-badge"
             title={`${queue.entries.length} 条活动与提示`}
@@ -727,21 +759,48 @@ export default function Island({
         inert={!expanded}
         aria-hidden={!expanded}
       >
-        {transient.event && (
+        {microphoneOpen && microphoneApps.length > 0 && (
+          <section
+            id="island-microphone-details"
+            className="island-microphone-details"
+            aria-label="麦克风使用详情"
+          >
+            <header>
+              <span>
+                <Mic size={13} />
+                正在使用麦克风
+              </span>
+              <button
+                aria-label="关闭麦克风详情"
+                onClick={() => setMicrophoneOpen(false)}
+              >
+                <X size={14} />
+              </button>
+            </header>
+            <ul>
+              {[...new Set(microphoneApps)].map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {tab !== "media" && transient.event && (
           <TransientEvent
             event={transient.event}
             onDismiss={transient.dismiss}
           />
         )}
-        <ActivityCenter
-          queue={queue}
-          expanded={activityExpanded}
-          onToggle={() => setActivityExpanded((value) => !value)}
-          onView={(page) => {
-            setTab(page);
-            setPinned(true);
-          }}
-        />
+        {tab !== "media" && (
+          <ActivityCenter
+            queue={queue}
+            expanded={activityExpanded}
+            onToggle={() => setActivityExpanded((value) => !value)}
+            onView={(page) => {
+              setTab(page);
+              setPinned(true);
+            }}
+          />
+        )}
         <div
           role="tabpanel"
           id="island-tabpanel"

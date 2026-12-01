@@ -1,5 +1,9 @@
 # Architecture
 
+## Dedicated island music page (0.2.56)
+
+Desktop's first island tab is a dedicated music player with artwork, elapsed/remaining seek row, transport and optional lyrics/volume. Activity presentation is suppressed on this page. Microphone names are shown only through an explicitly opened detail section, separate from the activity queue; the compact/header indicator remains icon-only. Media adapters, collectors and databases are unchanged. See desktop-island.md for reference provenance and validation.
+
 ## Island edge and presentation repairs (0.2.55)
 
 Native glass uses one antialiased vector-clipped Composition sprite instead of integer scanline sprites. The WebView clear stays transparent and the binary HWND guard preserves a two-physical-pixel soft fringe. UI spacing is fixed at 18 logical pixels with actual header measurement and one outer content inset. Active playback remains visible alongside microphone status in all presets; read failures retain explicitly stale metadata and stop live spectrum/progress, while control failures do not blank valid metadata. No collector, database or Web boundary changes. See desktop-island.md for visual validation limits.

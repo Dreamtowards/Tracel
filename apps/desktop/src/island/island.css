@@ -706,6 +706,8 @@
 .island-player {
   padding: 0;
   height: auto;
+  max-width: 520px;
+  margin: 0 auto;
 }
 .island-player-main {
   min-width: 0;
@@ -715,6 +717,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
   min-height: 208px;
+  max-width: none;
 }
 .with-lyrics .island-player-controls {
   display: grid;
@@ -735,26 +738,27 @@
 }
 .tracel-island .with-lyrics .island-player-controls .island-volume-toggle {
   position: static;
-  grid-area: 2 / 1;
+  grid-area: 2 / 3;
 }
 .tracel-island .with-lyrics .island-player-controls .island-lyrics-toggle {
   position: static;
-  grid-area: 2 / 3;
+  grid-area: 2 / 1;
 }
 .island-player-track {
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 50px;
+  gap: 16px;
+  min-height: 64px;
+  padding: 0 8px;
 }
 .island-player-art {
-  width: 50px;
-  height: 50px;
+  width: 64px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  border-radius: 11px;
+  border-radius: 12px;
   background: var(--island-card);
   color: var(--island-text);
   overflow: hidden;
@@ -789,7 +793,11 @@
   font-size: 10px;
 }
 .island-player-progress {
-  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
 }
 .tracel-island input[type="range"] {
   appearance: none;
@@ -829,22 +837,58 @@
   cursor: default;
   opacity: 0.4;
 }
-.island-player-progress > div {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 3px;
-  font-size: 10px;
+.island-player-progress > span {
+  font-size: 11px;
   color: var(--island-muted);
   font-variant-numeric: tabular-nums;
 }
+.island-player-progress > span:last-child {
+  text-align: right;
+}
+.tracel-island .island-player-progress input {
+  height: 18px;
+  background: transparent;
+}
+.tracel-island .island-player-progress input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--island-text) 0 var(--range-progress, 0%),
+    var(--island-dim) var(--range-progress, 0%) 100%
+  );
+}
+.tracel-island .island-player-progress input::-webkit-slider-thumb {
+  margin-top: -1.5px;
+}
+.with-lyrics .island-player-track {
+  min-height: 48px;
+  padding: 0;
+  gap: 10px;
+}
+.with-lyrics .island-player-art {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+}
+.with-lyrics .island-player-track strong {
+  font-size: 12px;
+}
+.with-lyrics .island-player-track span {
+  font-size: 10px;
+}
+.with-lyrics .island-player-progress {
+  grid-template-columns: 30px minmax(0, 1fr) 36px;
+  gap: 5px;
+}
 .island-player-controls {
   position: relative;
-  height: 38px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 21px;
-  margin-top: 4px;
+  gap: 22px;
+  margin-top: 8px;
 }
 .tracel-island .island-player-controls button {
   width: 32px;
@@ -867,7 +911,7 @@
 }
 .tracel-island .island-player-controls .island-lyrics-toggle {
   position: absolute;
-  right: 0;
+  left: 0;
   color: var(--island-muted);
 }
 .tracel-island .island-player-controls .island-lyrics-toggle.active {
@@ -944,7 +988,7 @@
 }
 .tracel-island .island-player-controls .island-volume-toggle {
   position: absolute;
-  left: 0;
+  right: 0;
   color: var(--island-muted);
 }
 .tracel-island .island-player-controls .island-volume-toggle.active {
@@ -1303,20 +1347,59 @@
 .tracel-island:not(.is-expanded)[data-live-media] .island-clockline {
   display: none;
 }
-.island-mic-indicator {
+.tracel-island .island-mic-indicator {
   color: #ffb45e;
   display: flex;
   gap: 5px;
   align-items: center;
   flex: none;
   margin-left: 8px;
+  width: 24px;
+  height: 28px;
+  justify-content: center;
+  border-radius: 8px;
 }
-.island-mic-indicator span {
-  max-width: 100px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
+.tracel-island .island-mic-indicator:hover,
+.tracel-island .island-mic-indicator[aria-expanded="true"] {
+  background: var(--island-line);
+}
+.island-microphone-details {
+  background: var(--island-card);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 18px;
+}
+.island-microphone-details > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+}
+.island-microphone-details header span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--island-muted);
+}
+.island-microphone-details header button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+.island-microphone-details ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0 0;
+  max-height: 110px;
+  overflow-y: auto;
+}
+.island-microphone-details li {
+  padding: 4px 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 @keyframes island-arrive {
   from {
@@ -2039,19 +2122,6 @@
 .island-expanded-content > .island-transient {
   margin: 0 0 18px;
 }
-.island-mic-indicator:has(.island-recording-label) {
-  width: auto;
-  max-width: 180px;
-  gap: 6px;
-  border-radius: 8px;
-  padding: 0 7px;
-}
-.island-recording-label {
-  font-size: 10px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .island-compact-widgets[hidden] {
   display: none;
 }
@@ -2059,14 +2129,10 @@
   flex-direction: row;
   gap: 10px;
 }
-.tracel-island:not(.is-expanded)[data-event] .island-clockline,
-.tracel-island:not(.is-expanded)[data-recording-label] .island-clockline {
+.tracel-island:not(.is-expanded)[data-event] .island-clockline {
   display: flex;
   flex: none;
   width: auto;
-}
-.tracel-island:not(.is-expanded)[data-recording-label] .island-header {
-  gap: 12px;
 }
 @keyframes island-event-in {
   from {
