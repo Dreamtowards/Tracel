@@ -15,6 +15,7 @@ mod microphone;
 mod quota;
 mod screen_timeout;
 mod startup;
+mod spectrum;
 mod storage_tools;
 mod system_tools;
 mod telemetry;
@@ -280,6 +281,7 @@ fn main() {
             let database_path = app.path().app_local_data_dir()?.join("activity.sqlite3");
             app.manage(telemetry::Telemetry::with_database(path, database_path)?);
             app.manage(audio::Monitor::new()?);
+            app.manage(spectrum::Monitor::new()?);
             app.manage(quota::Monitor::new(
                 app.path().app_local_data_dir()?.join("quota.sqlite3"),
             )?);
@@ -318,6 +320,7 @@ fn main() {
             windows_update_policy,
             open_system_shortcut,
             audio_status,
+            spectrum::output_spectrum,
             media_sessions,
             set_audio_monitor,
             open_sound_settings,
@@ -350,6 +353,7 @@ fn main() {
         if matches!(event, tauri::RunEvent::Exit) {
             app.state::<telemetry::Telemetry>().stop();
             app.state::<audio::Monitor>().stop();
+            app.state::<spectrum::Monitor>().stop();
             app.state::<quota::Monitor>().stop();
         }
     });

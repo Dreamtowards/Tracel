@@ -40,6 +40,12 @@ const snapshot = () => {
 window.__TAURI_INTERNALS__ = {
   invoke: async (command, args) => {
     if (command === "media_now_playing") return snapshot();
+    if (command === "output_spectrum")
+      return {
+        capturedAtMs: Date.now(),
+        bands: null,
+        error: "开发页没有真实输出频谱",
+      };
     if (command === "media_control" && track) {
       snapshot();
       if (args.action === "toggle") track.playing = !track.playing;
@@ -98,7 +104,14 @@ function Fixture() {
               ...p,
               widgets: p.widgets.length
                 ? []
-                : ["cpu", "memory", "networkDown", "networkUp"],
+                : [
+                    "cpu",
+                    "memory",
+                    "networkDown",
+                    "networkUp",
+                    "diskRead",
+                    "diskWrite",
+                  ],
             }))
           }
         >

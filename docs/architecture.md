@@ -1,5 +1,14 @@
 # Architecture
 
+## Top navigation and measured output spectrum (0.2.51)
+
+Expanded pagination is now centered in the header; the two-line clock/date sits on the left. Tabs retain keyboard navigation and are inert while collapsed. The former bottom navigation space is removed. Network and disk use a left icon and an explicit two-row value grid on the right (upload/download and read/write), even for older preferences that saved only one member of a pair. Missing collection data remains unknown.
+
+`spectrum.rs` / `spectrum_windows.rs` own a separate on-demand WASAPI shared-mode output loopback reader on an MTA worker. While a visible island has a playing SMTC session, the UI renews a 500 ms lease and requests eight bands at most 15 times per second. The worker reads the default multimedia rendering endpoint, keeps only a 2048-sample ring per channel (up to eight), and computes Hann-windowed FFT power across 50 Hz–16 kHz. Channel powers combine after transformation to preserve opposite-phase stereo. Audio samples never leave native memory, are never archived or uploaded, and are discarded on inactivity; neither microphone capture nor existing audio diagnostics/collector preferences are changed.
+
+This is the **default system output mix**, not isolated SMTC-player audio. Unsupported formats, unavailable/protected streams and device failures produce unavailable or silent bands instead of synthetic animation. Silence clears retained samples after 150 ms without packets. Endpoint changes are detected within two seconds and the reader is recreated. Hidden documents and paused/ended media stop renewing the lease; the reader is released after at most the current bounded processing interval plus the lease. App exit wakes and joins the worker. Frequency separation, silence/invalid inputs, opposite-phase stereo, native read-only loopback and worker shutdown are tested.
+
+
 ## Music, lyrics and live status (0.2.49)
 
 The island shares one SMTC hook across compact and expanded music. Synchronized LRC lyrics are session-only; online LRCLIB lookup is explicit and cancels on track change. Current-user Windows privacy usage metadata supplies best-effort microphone application indicators without opening the microphone or writing history. Glass adds clipped optical highlights over the existing Composition backdrop. See [desktop-island.md](desktop-island.md) for reference provenance, limitations and acceptance checks.

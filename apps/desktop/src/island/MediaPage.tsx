@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import Spectrum, { useSpectrum } from "./Spectrum";
 import { useArtwork } from "./useArtwork";
 import Lyrics from "./LyricsPanel";
 import SolidIcon from "./SolidIcon";
@@ -10,9 +11,11 @@ import { mediaPosition, mediaTime } from "./mediaModel";
 export default function MediaPage({
   active,
   media,
+  spectrum,
 }: {
   active: boolean;
   media: ReturnType<typeof useMedia>;
+  spectrum: ReturnType<typeof useSpectrum>;
 }) {
   const track = media.snapshot?.track;
   const [now, setNow] = useState(Date.now);
@@ -74,6 +77,7 @@ export default function MediaPage({
             <span>{track?.artist || track?.source || ""}</span>
             {track?.album && <small>{track.album}</small>}
           </div>
+          {track?.playing && <Spectrum frame={spectrum} active={active} />}
         </div>
         <div className="island-player-progress">
           <input

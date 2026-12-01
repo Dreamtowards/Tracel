@@ -1,3 +1,4 @@
+import Spectrum, { useSpectrum } from "./Spectrum";
 import { useArtwork } from "./useArtwork";
 import { Mic, Music2 } from "lucide-react";
 import type { MediaSnapshot } from "./mediaModel";
@@ -5,10 +6,12 @@ export default function CompactActivity({
   media,
   microphone,
   expanded,
+  spectrum,
 }: {
   media: MediaSnapshot | null;
   microphone?: { apps: string[]; available: boolean };
   expanded: boolean;
+  spectrum: ReturnType<typeof useSpectrum>;
 }) {
   const track = media?.track;
   const art = useArtwork(track?.artwork);
@@ -30,15 +33,7 @@ export default function CompactActivity({
             <strong>{track.title || "正在播放"}</strong>
             <span>{track.artist || track.source}</span>
           </div>
-          <div
-            className={`island-equalizer${track.playing ? " playing" : ""}`}
-            aria-label={track.playing ? "正在播放" : "已暂停"}
-          >
-            <i />
-            <i />
-            <i />
-            <i />
-          </div>
+          <Spectrum frame={spectrum} active={track.playing} />
         </div>
       )}
       {recording.length > 0 && (

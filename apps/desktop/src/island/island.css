@@ -1144,11 +1144,14 @@
   cursor: grab;
 }
 .island-widget-pair {
+  display: inline-grid;
+  grid-template-columns: auto max-content;
+  align-items: center;
   gap: 7px;
 }
 .island-widget-values {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(11px, auto));
   gap: 1px;
 }
 .island-widget-row {
@@ -1328,40 +1331,6 @@
   white-space: nowrap;
   font-size: 10px;
 }
-.island-equalizer {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 20px;
-  padding: 2px;
-}
-.island-equalizer i {
-  width: 3px;
-  height: 4px;
-  border-radius: 2px;
-  background: currentColor;
-}
-.island-equalizer.playing i {
-  height: 15px;
-  animation: island-level 850ms ease-in-out infinite alternate;
-}
-.island-equalizer i:nth-child(2) {
-  animation-delay: -300ms;
-}
-.island-equalizer i:nth-child(3) {
-  animation-delay: -600ms;
-}
-.island-equalizer i:nth-child(4) {
-  animation-delay: -150ms;
-}
-@keyframes island-level {
-  from {
-    transform: scaleY(0.25);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
 @keyframes island-arrive {
   from {
     opacity: 0;
@@ -1430,8 +1399,7 @@
   font-size: 10px;
 }
 @media (prefers-reduced-motion: reduce) {
-  .island-live-track,
-  .island-equalizer.playing i {
+  .island-live-track {
     animation: none;
   }
   .island-lyrics-scroll p {
@@ -1532,4 +1500,75 @@
   border-radius: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Expanded navigation shares the top row with a left-aligned two-line clock. */
+.is-expanded .island-clockline {
+  width: auto;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 4px;
+  row-gap: 0;
+  padding: 0;
+  justify-content: start;
+  align-items: center;
+  line-height: 1.2;
+}
+.is-expanded .island-clockline time {
+  grid-column: 1 / 3;
+  font-size: 14px;
+}
+.is-expanded .island-clockline .island-date,
+.is-expanded .island-clockline .island-weekday {
+  font-size: 9px;
+}
+.island-header .island-pagination {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  height: 28px;
+  margin: 0;
+}
+.tracel-island:not(.is-expanded) .island-header .island-pagination {
+  display: none;
+}
+.island-header .island-dot-label {
+  bottom: auto;
+  top: 29px;
+  z-index: 4;
+}
+.is-expanded .island-mic-indicator {
+  left: auto;
+  right: calc(var(--island-inset) + 60px);
+}
+.island-expanded-content {
+  padding-bottom: 12px;
+}
+
+.island-spectrum {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 30px;
+  height: 24px;
+  flex: none;
+  color: var(--island-text);
+}
+.island-spectrum i {
+  display: block;
+  width: 2px;
+  flex: none;
+  border-radius: 2px;
+  background: currentColor;
+  transition: height 65ms linear;
+}
+.island-spectrum[data-available="false"] {
+  opacity: 0.3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .island-spectrum i {
+    transition: none;
+  }
 }

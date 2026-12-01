@@ -1,5 +1,9 @@
 # Data model
 
+## Output spectrum presentation (0.2.51)
+
+`output_spectrum` returns a transient `{ capturedAtMs, bands, error }` frame. Eight finite normalized bands represent measured system-output FFT peaks; null means unavailable and zero means silence. Samples remain in bounded native ring buffers and are not serialized. No database or collection schema changes.
+
 ## Island presentation state (0.2.49)
 
 Island snapshots add optional `microphone: { apps, available }` from current-user OS privacy usage metadata. Names and LRC lyrics are transient UI data, not archived observations. Missing/inaccessible privacy metadata is unknown. Lyrics are associated with the SMTC track identity and cleared on song changes; manual timing offsets affect presentation only. No database schema changes.

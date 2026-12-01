@@ -38,6 +38,7 @@ import {
   reorderWidgetGroup,
 } from "./model";
 import { useMedia } from "./useMedia";
+import { useSpectrum } from "./Spectrum";
 import CompactActivity from "./CompactActivity";
 import MediaPage from "./MediaPage";
 import IslandBackdrop from "./IslandBackdrop";
@@ -148,6 +149,9 @@ export default function Island({
   onSizeChange,
 }: Props) {
   const media = useMedia(true);
+  const spectrum = useSpectrum(
+    !!media.snapshot?.track?.playing && !media.error,
+  );
   const [hover, setHover] = useState(false);
   const localFrame = useRef<HTMLElement | null>(null);
   const [bounds, setBounds] = useState({ width: 104, height: 48 });
@@ -531,6 +535,7 @@ export default function Island({
           media={media.error ? null : media.snapshot}
           microphone={snapshot?.microphone}
           expanded={expanded}
+          spectrum={spectrum}
         />
         <div className="island-compact-widgets">
           <WidgetStrip
@@ -539,6 +544,57 @@ export default function Island({
             editable={preview}
           />
         </div>
+        <nav
+          role="tablist"
+          aria-label="灵动岛页面"
+          className="island-pagination"
+          inert={!expanded}
+          aria-hidden={!expanded}
+        >
+          {(
+            [
+              ["media", "媒体"],
+              ["overview", "状态"],
+              ["quota", "额度"],
+              ["focus", "专注"],
+            ] as const
+          ).map(([id, label], index, pages) => (
+            <button
+              key={id}
+              role="tab"
+              id={`island-tab-${id}`}
+              aria-label={label}
+              aria-controls="island-tabpanel"
+              aria-selected={tab === id}
+              tabIndex={tab === id ? 0 : -1}
+              onClick={() => setTab(id)}
+              onKeyDown={(event) => {
+                const next =
+                  event.key === "ArrowRight"
+                    ? (index + 1) % pages.length
+                    : event.key === "ArrowLeft"
+                      ? (index + pages.length - 1) % pages.length
+                      : event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? pages.length - 1
+                          : null;
+                if (next !== null) {
+                  event.preventDefault();
+                  setTab(pages[next][0]);
+                  document
+                    .getElementById(`island-tab-${pages[next][0]}`)
+                    ?.focus();
+                }
+              }}
+            >
+              <span className="island-page-dot" aria-hidden="true" />
+              <span className="island-dot-label" aria-hidden="true">
+                {label}
+              </span>
+            </button>
+          ))}
+        </nav>
         <div className="island-header-actions">
           <button
             className="island-icon"
@@ -586,59 +642,14 @@ export default function Island({
           className="island-tabpanel"
         >
           <div hidden={tab !== "media"}>
-            <MediaPage active={expanded && tab === "media"} media={media} />
+            <MediaPage
+              active={expanded && tab === "media"}
+              media={media}
+              spectrum={spectrum}
+            />
           </div>
           {content}
         </div>
-        <nav
-          role="tablist"
-          aria-label="灵动岛页面"
-          className="island-pagination"
-        >
-          {(
-            [
-              ["media", "媒体"],
-              ["overview", "状态"],
-              ["quota", "额度"],
-              ["focus", "专注"],
-            ] as const
-          ).map(([id, label], index, pages) => (
-            <button
-              key={id}
-              role="tab"
-              id={`island-tab-${id}`}
-              aria-label={label}
-              aria-controls="island-tabpanel"
-              aria-selected={tab === id}
-              tabIndex={tab === id ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={(event) => {
-                const next =
-                  event.key === "ArrowRight"
-                    ? (index + 1) % pages.length
-                    : event.key === "ArrowLeft"
-                      ? (index + pages.length - 1) % pages.length
-                      : event.key === "Home"
-                        ? 0
-                        : event.key === "End"
-                          ? pages.length - 1
-                          : null;
-                if (next !== null) {
-                  event.preventDefault();
-                  setTab(pages[next][0]);
-                  document
-                    .getElementById(`island-tab-${pages[next][0]}`)
-                    ?.focus();
-                }
-              }}
-            >
-              <span className="island-page-dot" aria-hidden="true" />
-              <span className="island-dot-label" aria-hidden="true">
-                {label}
-              </span>
-            </button>
-          ))}
-        </nav>
       </div>
       {resizeError && (
         <span className="island-resize-error" role="status">

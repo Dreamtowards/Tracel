@@ -5,6 +5,7 @@ import {
   widgetValue,
   widgetMime,
   type IslandPreferences,
+  type WidgetId,
   type IslandSnapshot,
 } from "./model";
 
@@ -26,7 +27,13 @@ export function WidgetStrip({
     >
       {groups.map((group) => {
         const paired = group.id === "network" || group.id === "disk";
-        const values = group.widgets.map((id) => ({
+        const rows: WidgetId[] =
+          group.id === "network"
+            ? ["networkUp", "networkDown"]
+            : group.id === "disk"
+              ? ["diskRead", "diskWrite"]
+              : group.widgets;
+        const values = rows.map((id) => ({
           id,
           value: widgetValue(id, snapshot, Date.now()),
         }));
@@ -76,6 +83,7 @@ export function WidgetStrip({
                   <span
                     className="island-widget-row"
                     data-direction={id}
+                    title={widgetLabels[id]}
                     key={id}
                   >
                     {id === "networkUp" || id === "diskWrite" ? (

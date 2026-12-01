@@ -1,6 +1,6 @@
 [package]
 name = "tracel-desktop"
-version = "0.2.50"
+version = "0.2.51"
 edition.workspace = true
 publish = false
 
