@@ -31,10 +31,7 @@ test("notch outline stays within its window at all edges and supported sizes", (
   }
 });
 
-test("padding migrates old preferences and bounds invalid values", () => {
-  assert.equal(parsePreferences("{}").padding, 20);
-  assert.equal(parsePreferences('{"padding":26}').padding, 26);
-  assert.equal(parsePreferences('{"padding":0}').padding, 12);
-  assert.equal(parsePreferences('{"padding":999}').padding, 32);
-  assert.equal(parsePreferences('{"padding":"24"}').padding, 20);
+test("legacy adjustable padding migrates to the fixed island inset", () => {
+  for (const padding of [undefined, 0, 18, 22, 26, 999, "24"])
+    assert.equal(parsePreferences(JSON.stringify({ padding })).padding, 18);
 });

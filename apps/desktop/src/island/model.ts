@@ -43,7 +43,7 @@ export const defaultPreferences: IslandPreferences = {
   dock: "top",
   theme: "midnight",
   width: 460,
-  padding: 20,
+  padding: 18,
   glass: false,
   shader: false,
   shaderBlur: 8,
@@ -125,10 +125,7 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       dock: value?.dock === "bottom" ? "bottom" : "top",
       theme: value?.theme === "cream" ? "cream" : "midnight",
       width: islandSize(value?.width, undefined).width,
-      padding:
-        typeof value?.padding === "number" && Number.isFinite(value.padding)
-          ? Math.round(Math.max(12, Math.min(32, value.padding)))
-          : defaultPreferences.padding,
+      padding: defaultPreferences.padding,
       glass: value?.glass === true,
       shader: value?.shader === true,
       shaderBlur: boundedBlur(value?.shaderBlur, defaultPreferences.shaderBlur),

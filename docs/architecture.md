@@ -1,5 +1,9 @@
 # Architecture
 
+## Island edge and presentation repairs (0.2.55)
+
+Native glass uses one antialiased vector-clipped Composition sprite instead of integer scanline sprites. The WebView clear stays transparent and the binary HWND guard preserves a two-physical-pixel soft fringe. UI spacing is fixed at 18 logical pixels with actual header measurement and one outer content inset. Active playback remains visible alongside microphone status in all presets; read failures retain explicitly stale metadata and stop live spectrum/progress, while control failures do not blank valid metadata. No collector, database or Web boundary changes. See desktop-island.md for visual validation limits.
+
 ## GPUI experiment
 
 `apps/desktop-gpui` is an isolated Windows Rust application with its own Cargo

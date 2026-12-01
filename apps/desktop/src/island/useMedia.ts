@@ -3,9 +3,26 @@ import { invoke } from "@tauri-apps/api/core";
 import { islandNative } from "./useIsland";
 import type { MediaAction, MediaSnapshot } from "./mediaModel";
 
+const freshnessMs = 10_000;
+export function mediaSnapshotStale(
+  snapshot: MediaSnapshot | null,
+  now: number,
+  readError: string,
+) {
+  return (
+    !snapshot ||
+    !!readError ||
+    !Number.isFinite(snapshot.capturedAtMs) ||
+    snapshot.capturedAtMs > now ||
+    now - snapshot.capturedAtMs > freshnessMs
+  );
+}
+
 export function useMedia(active: boolean) {
   const [snapshot, setSnapshot] = useState<MediaSnapshot | null>(null);
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [controlError, setControlError] = useState("");
+  const [checkedAt, setCheckedAt] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const latest = useRef<MediaSnapshot | null>(null);
   const mutation = useRef(false);
@@ -31,8 +48,30 @@ export function useMedia(active: boolean) {
       next.track.artwork = latest.current.track.artwork;
     latest.current = next;
     setSnapshot(next);
-    setError("");
+    setCheckedAt(Date.now());
+    setReadError("");
   }, []);
+  useEffect(() => {
+    if (!snapshot || !active) return;
+    const now = Date.now();
+    const remaining = snapshot.capturedAtMs + freshnessMs - now;
+    if (!Number.isFinite(remaining) || remaining < 0) {
+      setCheckedAt(now);
+      return;
+    }
+    // One deadline per successful read, rather than a separate high-frequency
+    // freshness poll. Visibility changes also refresh the age before resuming IPC.
+    const timer = setTimeout(
+      () => setCheckedAt(Date.now()),
+      Math.min(freshnessMs + 1, remaining + 1),
+    );
+    return () => clearTimeout(timer);
+  }, [snapshot, active]);
+  useEffect(() => {
+    if (!controlError) return;
+    const timer = setTimeout(() => setControlError(""), 4000);
+    return () => clearTimeout(timer);
+  }, [controlError]);
   useEffect(() => {
     if (!active || !islandNative) return;
     let alive = true;
@@ -43,7 +82,10 @@ export function useMedia(active: boolean) {
       try {
         if (!mutation.current) await read(expected);
       } catch (reason) {
-        if (alive && expected === version.current) setError(String(reason));
+        if (alive && expected === version.current) {
+          setReadError(String(reason));
+          setCheckedAt(Date.now());
+        }
       }
       if (alive && started === epoch && !document.hidden)
         timer = setTimeout(() => void poll(started), 1200);
@@ -52,6 +94,7 @@ export function useMedia(active: boolean) {
       epoch++;
       version.current++;
       clearTimeout(timer);
+      setCheckedAt(Date.now());
       if (!document.hidden) void poll(epoch);
     };
     visibility();
@@ -69,7 +112,7 @@ export function useMedia(active: boolean) {
       if (!islandNative || mutation.current) return;
       mutation.current = true;
       setBusy(true);
-      setError("");
+      setControlError("");
       const expected = ++version.current;
       try {
         await invoke("media_control", {
@@ -78,10 +121,17 @@ export function useMedia(active: boolean) {
           trackKey: latest.current?.track?.key ?? null,
           value: value ?? null,
         });
-        await read(expected);
+        try {
+          await read(expected);
+        } catch (reason) {
+          if (mounted.current && expected === version.current) {
+            setReadError(String(reason));
+            setCheckedAt(Date.now());
+          }
+        }
       } catch (reason) {
         if (mounted.current && expected === version.current)
-          setError(String(reason));
+          setControlError(String(reason));
       } finally {
         mutation.current = false;
         if (mounted.current) setBusy(false);
@@ -89,5 +139,13 @@ export function useMedia(active: boolean) {
     },
     [read],
   );
-  return { snapshot, error, busy, control };
+  return {
+    snapshot,
+    error: readError || controlError,
+    readError,
+    controlError,
+    stale: mediaSnapshotStale(snapshot, checkedAt, readError),
+    busy,
+    control,
+  };
 }

@@ -1,5 +1,9 @@
 # Data model
 
+## Island inset migration and media freshness (0.2.55)
+
+The legacy island `padding` preference is normalized to a fixed 18 logical pixels and has no UI control. `compactMedia` now controls paused-media retention in fixed presentation; active playback is always shown. Read and control errors are separate transient states. Retained media metadata is labeled stale on a failed read or after ten seconds, without extrapolating progress or presenting a live spectrum. No database/schema changes.
+
 ## GPUI Activity projection
 
 The experimental main window consumes existing read-only archive DTOs without

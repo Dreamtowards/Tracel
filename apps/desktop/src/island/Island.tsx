@@ -47,7 +47,7 @@ import ActivityCenter, { useActivityQueue } from "./ActivityCenter";
 import { activityCandidates } from "./activityQueue";
 import { useMedia } from "./useMedia";
 import CompactActivity from "./CompactActivity";
-import { automaticScene, scenePage } from "./automatic";
+import { automaticScene, compactMediaVisible, scenePage } from "./automatic";
 import TransientEvent, { useTransientEvent } from "./TransientEvent";
 import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
 import MediaPage from "./MediaPage";
@@ -177,7 +177,7 @@ export default function Island({
 
   const [hover, setHover] = useState(false);
   const localFrame = useRef<HTMLElement | null>(null);
-  const [bounds, setBounds] = useState({ width: 104, height: 48 });
+  const [bounds, setBounds] = useState({ width: 104, height: 64 });
   useEffect(() => {
     if (!localFrame.current) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -253,11 +253,11 @@ export default function Island({
     dragging ||
     rangeDragging;
   const automatic = preferences.automatic && !pinned;
-  const scene = automaticScene(media.error ? null : media.snapshot, snapshot);
-  const compactMusic = automatic ? scene === "music" : preferences.compactMedia;
-  const recordingLabel = automatic && scene === "recording";
+  const scene = automaticScene(media.stale ? null : media.snapshot, snapshot);
+  const compactMusic = compactMediaVisible(media.snapshot, preferences);
+  const recordingLabel = automatic && scene === "recording" && !compactMusic;
   const transient = useTransientEvent(
-    media.error ? null : media.snapshot,
+    media.stale ? null : media.snapshot,
     snapshot,
     preferences.eventHints,
   );
@@ -266,7 +266,7 @@ export default function Island({
   }, [automatic, expanded, scene, preferences.startPage]);
   const contentRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
-  const [compactHeight, setCompactHeight] = useState(48);
+  const [compactHeight, setCompactHeight] = useState(64);
   const [dropActive, setDropActive] = useState(false);
   const applyRef = useRef(applySize);
   applyRef.current = applySize;
@@ -275,13 +275,13 @@ export default function Island({
       header = headerRef.current;
     if (!content || !header) return;
     const measure = () => {
-      const height = Math.ceil(48 + content.offsetHeight);
+      const height = Math.ceil(header.offsetHeight + content.offsetHeight);
       if (
         height !== sizeRef.current.height ||
         preferences.width !== sizeRef.current.width
       )
         applyRef.current({ width: sizeRef.current.width, height }, "se");
-      if (!expanded) setCompactHeight(Math.max(48, header.offsetHeight));
+      if (!expanded) setCompactHeight(Math.max(64, header.offsetHeight));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(content);
@@ -489,9 +489,7 @@ export default function Island({
       className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}`}
       data-attachment={attachment ?? undefined}
       data-glass={preferences.glass || undefined}
-      data-live-media={
-        (compactMusic && !media.error && !!media.snapshot?.track) || undefined
-      }
+      data-live-media={compactMusic || undefined}
       data-shader={preferences.shader || undefined}
       data-drop-active={dropActive || undefined}
       data-has-widgets={preferences.widgets.length > 0 || undefined}
@@ -503,8 +501,7 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic && !media.error && media.snapshot?.track ? 300 + groupedWidgets(preferences.widgets).length * 55 : (recordingLabel ? 250 : 104) + groupedWidgets(preferences.widgets).length * 70) + (queue.entries.length ? 26 : 0) + (snapshot?.microphone?.apps.length ? 22 : 0))}px`,
-          "--island-padding": `${preferences.padding}px`,
+          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic ? 300 + groupedWidgets(preferences.widgets).length * 55 : (recordingLabel ? 250 : 104) + groupedWidgets(preferences.widgets).length * 70) + (queue.entries.length ? 26 : 0) + (snapshot?.microphone?.apps.length ? 22 : 0))}px`,
           ...(attachment
             ? {
                 borderRadius: 0,
@@ -620,14 +617,11 @@ export default function Island({
           />
         )}
         <CompactActivity
-          media={
-            compactMusic && !media.error && !transient.event
-              ? media.snapshot
-              : null
-          }
+          media={compactMusic && !transient.event ? media.snapshot : null}
           microphone={snapshot?.microphone}
           expanded={expanded}
           recordingLabel={recordingLabel && !transient.event}
+          stale={media.stale}
         />
         <div
           className="island-compact-widgets"

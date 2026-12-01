@@ -135,9 +135,9 @@ pub async fn island_open(
             .transparent(true)
             .no_redirection_bitmap(true)
             .disable_drag_drop_handler()
-            // The OS region supplies the transparent exterior. Use the island's
-            // surface as the WebView clear color so newly exposed pixels cannot flash white.
-            .background_color(tauri::utils::config::Color(8, 8, 8, 255))
+            // CSS owns the visible surface. Keep the WebView exterior and
+            // antialiased edge pixels transparent in every material/theme.
+            .background_color(tauri::utils::config::Color(0, 0, 0, 0))
             .shadow(false)
             .resizable(false)
             .maximizable(false)
@@ -274,21 +274,15 @@ pub fn island_surface(
     if window.label() != LABEL {
         return Err("Island window required".into());
     }
-    let (color, native_theme) = match theme.as_str() {
-        "midnight" => (
-            tauri::utils::config::Color(8, 8, 8, 255),
-            tauri::Theme::Dark,
-        ),
-        "cream" => (
-            tauri::utils::config::Color(245, 245, 247, 255),
-            tauri::Theme::Light,
-        ),
+    let native_theme = match theme.as_str() {
+        "midnight" => tauri::Theme::Dark,
+        "cream" => tauri::Theme::Light,
         _ => return Err("Unknown island theme".into()),
     };
     #[cfg(windows)]
     if glass.unwrap_or(false) {
-        // Acrylic blurs the desktop behind the HWND. CSS backdrop-filter alone
-        // cannot reach outside the WebView. The OS owns its blur radius.
+        // A vector-clipped host backdrop samples outside the WebView without
+        // applying an unbounded whole-HWND Acrylic material.
         window
             .set_theme(Some(native_theme))
             .map_err(|e| e.to_string())?;
@@ -314,7 +308,7 @@ pub fn island_surface(
     #[cfg(not(windows))]
     let _ = (glass, native_theme);
     window
-        .set_background_color(Some(color))
+        .set_background_color(Some(tauri::utils::config::Color(0, 0, 0, 0)))
         .map_err(|e| e.to_string())
 }
 
@@ -505,8 +499,9 @@ pub fn island_hit_region(
             },
         };
         let hwnd = window.hwnd().map_err(|e| e.to_string())?.0;
-        // SetWindowRgn removes the transparent margin from OS hit testing, including WebView children.
-        // The OS owns a region after success; on failure it remains ours to delete.
+        // The OS region is only an input/exterior guard. Its binary raster must
+        // sit outside the CSS/Composition antialiased silhouette, otherwise it
+        // cuts partially covered corner pixels into visible stairs.
         let region = if let Some(points) = &outline {
             let points: Vec<POINT> = points
                 .iter()
@@ -531,6 +526,12 @@ pub fn island_hit_region(
         if region.is_null() {
             return Err(std::io::Error::last_os_error().to_string());
         }
+        let guarded = unsafe { antialias_guard_region(region, 2) };
+        unsafe {
+            DeleteObject(region);
+        }
+        let region = guarded?;
+        // The OS owns a region after success; on failure it remains ours to delete.
         if unsafe { SetWindowRgn(hwnd, region, 1) } == 0 {
             unsafe {
                 DeleteObject(region);
@@ -590,6 +591,57 @@ pub fn island_hit_region(
         };
     }
     Ok(())
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn antialias_guard_region(
+    region: windows_sys::Win32::Graphics::Gdi::HRGN,
+    fringe: i32,
+) -> Result<windows_sys::Win32::Graphics::Gdi::HRGN, String> {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    // A two-physical-pixel dilation covers raster rounding plus the soft edge,
+    // including fractional monitor DPI. The rest of the backing surface remains
+    // outside the HWND region and cannot intercept desktop input.
+    let expanded = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    let shifted = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    if expanded.is_null() || shifted.is_null() {
+        if !expanded.is_null() {
+            unsafe {
+                DeleteObject(expanded);
+            }
+        }
+        if !shifted.is_null() {
+            unsafe {
+                DeleteObject(shifted);
+            }
+        }
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let result = (|| {
+        for dy in -fringe..=fringe {
+            for dx in -fringe..=fringe {
+                if dx * dx + dy * dy > fringe * fringe {
+                    continue;
+                }
+                if unsafe { CombineRgn(shifted, region, region, RGN_COPY) } == 0
+                    || unsafe { OffsetRgn(shifted, dx, dy) } == 0
+                    || unsafe { CombineRgn(expanded, expanded, shifted, RGN_OR) } == 0
+                {
+                    return Err(std::io::Error::last_os_error().to_string());
+                }
+            }
+        }
+        Ok(expanded)
+    })();
+    unsafe {
+        DeleteObject(shifted);
+    }
+    if result.is_err() {
+        unsafe {
+            DeleteObject(expanded);
+        }
+    }
+    result
 }
 
 #[tauri::command]
@@ -704,5 +756,31 @@ mod tests {
         assert!(checked_size(100.0, 320.0).is_err());
         assert!(checked_size(460.0, 63.0).is_err());
         assert!(checked_size(460.0, 1401.0).is_err());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn native_guard_preserves_soft_corner_pixels_without_covering_backing_rectangle() {
+        use windows_sys::Win32::Graphics::Gdi::*;
+        unsafe {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                let width = (104.0 * scale) as i32;
+                let height = (48.0 * scale) as i32;
+                let original = CreateRoundRectRgn(16, 12, 16 + width, 12 + height, height, height);
+                assert!(!original.is_null());
+                let guard = antialias_guard_region(original, 2).unwrap();
+                for y in 9..height + 16 {
+                    for x in 13..width + 20 {
+                        if PtInRegion(original, x, y) != 0 {
+                            assert_ne!(PtInRegion(guard, x, y), 0);
+                        }
+                    }
+                }
+                assert_eq!(PtInRegion(guard, 0, 0), 0);
+                assert_eq!(PtInRegion(guard, 16, 12), 0);
+                assert_ne!(PtInRegion(guard, 16 + width / 2, 11), 0);
+                DeleteObject(original);
+                DeleteObject(guard);
+            }
+        }
     }
 }

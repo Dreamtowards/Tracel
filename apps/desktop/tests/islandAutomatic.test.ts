@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   automaticScene,
+  compactMediaVisible,
   scenePage,
   eventBaseline,
   detectEvents,
@@ -13,6 +14,7 @@ import {
 } from "../src/island/model";
 import type { MediaSnapshot } from "../src/island/mediaModel";
 import { applyPreset, restoreLayout } from "../src/island/presets";
+import { mediaSnapshotStale } from "../src/island/useMedia";
 const now = 100000;
 const media = (playing = true): MediaSnapshot => ({
   capturedAtMs: now,
@@ -32,8 +34,9 @@ const snapshot = (pluggedIn: boolean | null = false): IslandSnapshot =>
       },
     },
   }) as IslandSnapshot;
-test("automatic scenes prioritize active recording and playing media, not paused sessions", () => {
-  assert.equal(automaticScene(media(), snapshot()), "recording");
+test("playing music stays visible beside microphone usage", () => {
+  assert.equal(automaticScene(media(), snapshot()), "music");
+  assert.equal(automaticScene(media(false), snapshot()), "recording");
   assert.equal(automaticScene(media(), null), "music");
   assert.equal(automaticScene(media(false), null), "idle");
   assert.equal(
@@ -45,6 +48,32 @@ test("automatic scenes prioritize active recording and playing media, not paused
   );
   assert.equal(scenePage("idle", "quota"), "quota");
   assert.equal(scenePage("music", "quota"), "media");
+});
+
+test("every preset retains active music; paused music follows the explicit preference", () => {
+  for (const preset of ["work", "music", "monitor"] as const)
+    assert.equal(
+      compactMediaVisible(media(), applyPreset(defaultPreferences, preset)),
+      true,
+    );
+  assert.equal(compactMediaVisible(null, defaultPreferences), false);
+  assert.equal(compactMediaVisible(media(false), defaultPreferences), false);
+  assert.equal(
+    compactMediaVisible(media(false), applyPreset(defaultPreferences, "music")),
+    true,
+  );
+  assert.equal(
+    compactMediaVisible(media(false), applyPreset(defaultPreferences, "work")),
+    false,
+  );
+});
+
+test("media freshness rejects failures and expired/future reads without treating control errors as read failures", () => {
+  assert.equal(mediaSnapshotStale(media(), now, ""), false);
+  assert.equal(mediaSnapshotStale(media(), now + 10001, ""), true);
+  assert.equal(mediaSnapshotStale(media(), now, "read failed"), true);
+  assert.equal(mediaSnapshotStale(media(), now - 1, ""), true);
+  assert.equal(mediaSnapshotStale(null, now, ""), true);
 });
 test("system hints ignore startup, recovery, unavailable states and sub-percent volume jitter", () => {
   const m = media(),

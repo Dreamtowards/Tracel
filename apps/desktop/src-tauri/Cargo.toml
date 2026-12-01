@@ -1,6 +1,6 @@
 [package]
 name = "tracel-desktop"
-version = "0.2.54"
+version = "0.2.55"
 edition.workspace = true
 publish = false
 
@@ -21,7 +21,7 @@ tracel-agent = { path = "../../../crates/tracel-agent" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_System_Power", "Win32_System_Registry", "Win32_System_RestartManager", "Win32_System_Threading", "Win32_UI_Shell", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_Security"] }
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_UI_Shell_PropertiesSystem", "Media_Control", "Storage_Streams", "Foundation", "Win32_System_WinRT", "UI_Composition", "UI_Composition_Desktop", "System", "Win32_System_WinRT_Composition", "Win32_Graphics_Dwm"] }
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_UI_Shell_PropertiesSystem", "Media_Control", "Storage_Streams", "Foundation", "Win32_System_WinRT", "UI_Composition", "UI_Composition_Desktop", "System", "Win32_System_WinRT_Composition", "Win32_Graphics_Dwm", "Graphics", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_System_WinRT_Graphics_Direct2D"] }
 windows-core = "0.62"
 
 windows-numerics = "0.3"

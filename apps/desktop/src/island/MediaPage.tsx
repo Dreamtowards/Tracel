@@ -27,10 +27,10 @@ export default function MediaPage({
     if (!active) setVolumeOpen(false);
   }, [active]);
   useEffect(() => {
-    if (!active || !track?.playing) return;
+    if (!active || !track?.playing || media.stale) return;
     const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
-  }, [active, track?.playing]);
+  }, [active, track?.playing, media.stale]);
   useEffect(() => {
     setSeek(null);
   }, [track?.key]);
@@ -38,9 +38,11 @@ export default function MediaPage({
     seek ??
     mediaPosition(
       media.snapshot,
-      Math.max(now, media.snapshot?.capturedAtMs ?? 0),
+      media.stale
+        ? (media.snapshot?.capturedAtMs ?? now)
+        : Math.max(now, media.snapshot?.capturedAtMs ?? 0),
     );
-  const disabled = !islandNative || media.busy || !!media.error;
+  const disabled = !islandNative || media.busy || media.stale;
   const commitSeek = (value: string) => {
     const expected = seekTrack.current;
     seekTrack.current = null;
@@ -81,12 +83,15 @@ export default function MediaPage({
               <SolidIcon name="music" size={26} />
             )}
           </div>
-          <div>
-            <strong>{track?.title || "未在播放"}</strong>
-            <span>{track?.artist || track?.source || ""}</span>
+          <div className="island-player-metadata">
+            <strong title={track?.title}>{track?.title || "未在播放"}</strong>
+            <span>
+              {media.stale && track ? "上次播放 · " : ""}
+              {track?.artist || track?.source || ""}
+            </span>
             {track?.album && <small>{track.album}</small>}
           </div>
-          {track?.playing && <Spectrum active={active} />}
+          {track?.playing && <Spectrum active={active && !media.stale} />}
         </div>
         <div className="island-player-progress">
           <input

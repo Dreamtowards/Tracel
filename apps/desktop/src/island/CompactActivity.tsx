@@ -7,11 +7,13 @@ export default function CompactActivity({
   microphone,
   expanded,
   recordingLabel = false,
+  stale = false,
 }: {
   media: MediaSnapshot | null;
   microphone?: { apps: string[]; available: boolean };
   expanded: boolean;
   recordingLabel?: boolean;
+  stale?: boolean;
 }) {
   const track = media?.track;
   const art = useArtwork(track?.artwork);
@@ -31,9 +33,12 @@ export default function CompactActivity({
           )}
           <div>
             <strong>{track.title || "正在播放"}</strong>
-            <span>{track.artist || track.source}</span>
+            <span>
+              {stale ? "上次播放 · " : ""}
+              {track.artist || track.source}
+            </span>
           </div>
-          <Spectrum active={track.playing} />
+          <Spectrum active={track.playing && !stale} />
         </div>
       )}
       {recording.length > 0 && (

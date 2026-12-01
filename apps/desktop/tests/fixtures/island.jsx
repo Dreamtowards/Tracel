@@ -28,6 +28,8 @@ let fixtureOpen = false;
 let captured = Date.now();
 let outputVolume = 45;
 let outputMuted = false;
+let failMediaRead = false;
+let failMediaControl = false;
 let outputDevice = { id: "speaker", name: "模拟扬声器" };
 const snapshot = () => {
   if (track?.playing)
@@ -46,7 +48,10 @@ const snapshot = () => {
 };
 window.__TAURI_INTERNALS__ = {
   invoke: async (command, args) => {
-    if (command === "media_now_playing") return snapshot();
+    if (command === "media_now_playing") {
+      if (failMediaRead) throw new Error("模拟读取失败");
+      return snapshot();
+    }
     if (command === "island_snapshot") return structuredClone(readSnapshot());
     if (command === "island_is_open") return fixtureOpen;
     if (command === "island_open") {
@@ -64,6 +69,7 @@ window.__TAURI_INTERNALS__ = {
         error: "开发页没有真实输出频谱",
       };
     if (command === "media_control" && track) {
+      if (failMediaControl) throw new Error("模拟操作失败");
       snapshot();
       if (args.action === "toggle") track.playing = !track.playing;
       if (args.action === "seek") track.positionMs = args.value;
@@ -238,6 +244,20 @@ function Fixture() {
           切换常驻组件
         </button>
         <button onClick={() => setMic((v) => !v)}>切换麦克风</button>
+        <button
+          onClick={() => {
+            failMediaRead = !failMediaRead;
+          }}
+        >
+          模拟读取故障
+        </button>
+        <button
+          onClick={() => {
+            failMediaControl = !failMediaControl;
+          }}
+        >
+          模拟控制故障
+        </button>
         <button
           onClick={() => {
             outputVolume = outputVolume === 45 ? 70 : 45;

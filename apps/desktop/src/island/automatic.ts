@@ -1,4 +1,4 @@
-import type { IslandPage, IslandSnapshot } from "./model";
+import type { IslandPage, IslandSnapshot, IslandPreferences } from "./model";
 import { batteryStatus } from "./model";
 import type { MediaSnapshot } from "./mediaModel";
 
@@ -7,9 +7,20 @@ export function automaticScene(
   media: MediaSnapshot | null,
   snapshot: IslandSnapshot | null,
 ): AutoScene {
+  if (media?.track?.playing) return "music";
   if (snapshot?.microphone?.available && snapshot.microphone.apps.length)
     return "recording";
   return media?.track?.playing ? "music" : "idle";
+}
+export function compactMediaVisible(
+  media: MediaSnapshot | null,
+  preferences: IslandPreferences,
+): boolean {
+  return (
+    !!media?.track &&
+    (media.track.playing ||
+      (!preferences.automatic && preferences.compactMedia))
+  );
 }
 export function scenePage(scene: AutoScene, fallback: IslandPage): IslandPage {
   return scene === "music"

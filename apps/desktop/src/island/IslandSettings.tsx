@@ -165,7 +165,7 @@ export default function IslandSettings({
           ))}
         </div>
         <p>
-          选择预设会固定布局；开启自动场景后，录音优先，其次是播放中的音乐。展开操作时保持当前页面。
+          正在播放的音乐始终显示，麦克风状态同时保留。预设调整常驻组件；展开操作时保持当前页面。
         </p>
         <div className="island-automation-options">
           <label>
@@ -259,20 +259,6 @@ export default function IslandSettings({
           ),
         )}
         <section className="island-option-row">
-          <h2 id="island-padding-label">内边距</h2>
-          <div className="island-padding-control">
-            <Slider
-              aria-labelledby="island-padding-label"
-              min={12}
-              max={32}
-              step={1}
-              value={[preferences.padding]}
-              onValueChange={([padding]) => change({ ...preferences, padding })}
-            />
-            <span>{preferences.padding} px</span>
-          </div>
-        </section>
-        <section className="island-option-row">
           <h2>外观</h2>
           <div className="island-segmented">
             {(
@@ -292,7 +278,7 @@ export default function IslandSettings({
           </div>
         </section>
         <section className="island-option-row">
-          <h2 id="island-compact-media-label">收起时显示音乐</h2>
+          <h2 id="island-compact-media-label">暂停后保留音乐</h2>
           <Switch
             aria-labelledby="island-compact-media-label"
             checked={preferences.compactMedia}
