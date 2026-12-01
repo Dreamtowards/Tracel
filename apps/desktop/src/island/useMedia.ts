@@ -36,21 +36,32 @@ export function useMedia(active: boolean) {
   useEffect(() => {
     if (!active || !islandNative) return;
     let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
+    let epoch = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async (started: number) => {
       const expected = version.current;
       try {
         if (!mutation.current) await read(expected);
       } catch (reason) {
         if (alive && expected === version.current) setError(String(reason));
       }
-      if (alive) timer = setTimeout(poll, 1200);
+      if (alive && started === epoch && !document.hidden)
+        timer = setTimeout(() => void poll(started), 1200);
     };
-    void poll();
+    const visibility = () => {
+      epoch++;
+      version.current++;
+      clearTimeout(timer);
+      if (!document.hidden) void poll(epoch);
+    };
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
     return () => {
       alive = false;
+      epoch++;
       clearTimeout(timer);
       version.current++;
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, [active, read]);
   const control = useCallback(

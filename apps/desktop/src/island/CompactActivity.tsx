@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useArtwork } from "./useArtwork";
 import { Mic, Music2 } from "lucide-react";
 import type { MediaSnapshot } from "./mediaModel";
 export default function CompactActivity({
@@ -11,20 +11,7 @@ export default function CompactActivity({
   expanded: boolean;
 }) {
   const track = media?.track;
-  const [art, setArt] = useState("");
-  useEffect(() => {
-    if (!track?.artwork) {
-      setArt("");
-      return;
-    }
-    const url = URL.createObjectURL(
-      new Blob([new Uint8Array(track.artwork.bytes)], {
-        type: track.artwork.mime,
-      }),
-    );
-    setArt(url);
-    return () => URL.revokeObjectURL(url);
-  }, [track?.artwork]);
+  const art = useArtwork(track?.artwork);
   const recording = microphone?.apps ?? [];
   return (
     <>
@@ -34,8 +21,8 @@ export default function CompactActivity({
           key={track.key}
           title={`${track.title} · ${track.artist || track.source}`}
         >
-          {art ? (
-            <img src={art} alt="" onError={() => setArt("")} />
+          {art.url ? (
+            <img src={art.url} alt="" onError={art.onError} />
           ) : (
             <Music2 size={20} />
           )}
@@ -62,7 +49,6 @@ export default function CompactActivity({
           aria-label={`正在使用麦克风：${recording.join("、")}`}
         >
           <Mic size={13} />
-          {expanded && <span>{recording.join("、")}</span>}
         </div>
       )}
     </>

@@ -278,9 +278,7 @@ export default function Island({
   }, []);
 
   const content =
-    tab === "media" ? (
-      <MediaPage active={expanded} media={media} />
-    ) : tab === "overview" ? (
+    tab === "media" ? null : tab === "overview" ? (
       <div className="island-overview" key="overview">
         <div className="island-metrics">
           <div>
@@ -423,7 +421,7 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${media.snapshot?.track ? Math.min(size.width, 300 + groupedWidgets(preferences.widgets).length * 55) : preferences.widgets.length ? Math.min(size.width, 104 + groupedWidgets(preferences.widgets).length * 70) : 104}px`,
+          "--island-compact-width": `${!media.error && media.snapshot?.track ? Math.min(size.width, 300 + groupedWidgets(preferences.widgets).length * 55) : preferences.widgets.length ? Math.min(size.width, 104 + groupedWidgets(preferences.widgets).length * 70) : 104}px`,
           "--island-padding": `${preferences.padding}px`,
           ...(attachment
             ? {
@@ -570,12 +568,26 @@ export default function Island({
         inert={!expanded}
         aria-hidden={!expanded}
       >
+        {!!snapshot?.microphone?.apps.length && (
+          <div
+            className="island-recording-status"
+            title={snapshot.microphone.apps.join("、")}
+          >
+            <span aria-hidden="true" />
+            <span className="island-recording-apps">
+              麦克风使用中 · {snapshot.microphone.apps.join("、")}
+            </span>
+          </div>
+        )}
         <div
           role="tabpanel"
           id="island-tabpanel"
           aria-labelledby={`island-tab-${tab}`}
           className="island-tabpanel"
         >
+          <div hidden={tab !== "media"}>
+            <MediaPage active={expanded && tab === "media"} media={media} />
+          </div>
           {content}
         </div>
         <nav

@@ -1459,3 +1459,77 @@
     animation: none;
   }
 }
+
+.island-lyrics-follow {
+  align-self: center;
+  padding: 3px 9px !important;
+  border-radius: 10px;
+  background: var(--island-card) !important;
+  font-size: 10px !important;
+}
+.tracel-island button.island-lyric-line {
+  display: block;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  line-height: inherit;
+  transition: opacity 150ms;
+}
+.tracel-island button.island-lyric-line:hover {
+  opacity: 0.8;
+}
+.island-lyrics-scroll:focus-visible {
+  outline: 1px solid var(--island-line);
+  outline-offset: -1px;
+  border-radius: 6px;
+}
+.island-tabpanel > [hidden] {
+  display: none;
+}
+.tracel-island:not(.is-expanded)[data-live-media] .island-compact-widgets {
+  flex: none;
+  max-width: 45%;
+}
+.tracel-island:not(.is-expanded)[data-live-media][data-widget-layout="stacked"]
+  .island-live-track {
+  width: 100%;
+}
+
+.is-expanded .island-mic-indicator {
+  position: absolute;
+  left: var(--island-inset);
+  margin: 0;
+}
+.island-recording-status {
+  color: var(--island-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 var(--island-inset) 10px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--island-card);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.island-recording-status > span {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  background: #ffb45e;
+  border-radius: 50%;
+}
+
+.island-recording-status > .island-recording-apps {
+  flex: 1;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  background: none;
+  border-radius: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

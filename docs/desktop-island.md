@@ -1,5 +1,14 @@
 # Desktop island
 
+## Music and lyric refinements (0.2.50)
+
+Media stays mounted when switching tabs, retaining imported lyrics, manual sync and panel state. Manual wheel/touch/keyboard browsing suspends lyric following until “回到当前歌词”; centering scrolls only the lyric container. Timestamped lines can seek through the existing validated media control when supported. Manual sync is bounded to ±30 seconds. Imports accept UTF-8, BOM-tagged UTF-16 LE/BE and legacy GB18030, retaining the 500 KB byte limit. Network responses are capped while streaming. Nonfinite lyric offsets and positions cannot poison synchronization.
+
+Hidden documents suspend media polling and discard obsolete reads; becoming visible requests fresh state. Artwork URLs are tied to their source object and revoked on replacement/unmount, preventing an old song's cover from flashing during track changes. Expanded microphone app names move into a separate status row, keeping header controls clear. Existing databases and collection preferences are unchanged.
+
+The development-only `tests/fixtures/island.html` exercises the real Island component with explicitly labeled fake Windows IPC and synthetic song/recording data. It is not a production build entry. Browser verification covered compact long-title music, expanded controls, glass styling and multiple microphone applications. Automated file chooser and native launch did not return usable results; neither is claimed as passed. Parser, legacy decoding and bounded response streaming have automated tests.
+
+
 ## Music, lyrics and live status (0.2.49)
 
 Design references: [WinIslands](https://github.com/JudeKwong/WinIslands) for compact music metadata and synchronized lyrics; [Crest](https://github.com/andrealo20/crest) for lens highlights over a glass surface; [Sumi](https://github.com/Rateur/sumi) for live music and microphone indicators. These changes are independently implemented; no source from those repositories is copied.

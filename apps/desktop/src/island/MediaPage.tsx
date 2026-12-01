@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import { useArtwork } from "./useArtwork";
 import Lyrics from "./LyricsPanel";
 import SolidIcon from "./SolidIcon";
 import { ListMusic } from "lucide-react";
@@ -15,7 +16,7 @@ export default function MediaPage({
 }) {
   const track = media.snapshot?.track;
   const [now, setNow] = useState(Date.now);
-  const [artworkUrl, setArtworkUrl] = useState("");
+  const artwork = useArtwork(track?.artwork);
   const [seek, setSeek] = useState<number | null>(null);
   const [volume, setVolume] = useState<number | null>(null);
   const [lyricsOpen, setLyricsOpen] = useState(false);
@@ -31,18 +32,6 @@ export default function MediaPage({
   useEffect(() => {
     setSeek(null);
   }, [track?.key]);
-  useEffect(() => {
-    const artwork = track?.artwork;
-    if (!artwork) {
-      setArtworkUrl("");
-      return;
-    }
-    const url = URL.createObjectURL(
-      new Blob([new Uint8Array(artwork.bytes)], { type: artwork.mime }),
-    );
-    setArtworkUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [track?.artwork]);
   const position =
     seek ??
     mediaPosition(
@@ -74,8 +63,8 @@ export default function MediaPage({
       <div className="island-player-main">
         <div className="island-player-track">
           <div className="island-player-art">
-            {artworkUrl ? (
-              <img src={artworkUrl} alt="" onError={() => setArtworkUrl("")} />
+            {artwork.url ? (
+              <img src={artwork.url} alt="" onError={artwork.onError} />
             ) : (
               <SolidIcon name="music" size={26} />
             )}
@@ -214,6 +203,16 @@ export default function MediaPage({
           track={track}
           position={position}
           active={active && lyricsOpen}
+          onSeek={
+            !disabled && track?.canSeek
+              ? (value) => {
+                  void media.control(
+                    "seek",
+                    Math.min(value, track.durationMs ?? value),
+                  );
+                }
+              : undefined
+          }
         />
       </div>
     </div>

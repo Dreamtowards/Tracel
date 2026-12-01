@@ -4281,7 +4281,7 @@ dependencies = [
 
 [[package]]
 name = "tracel-desktop"
-version = "0.2.49"
+version = "0.2.50"
 dependencies = [
  "png 0.17.16",
  "serde",

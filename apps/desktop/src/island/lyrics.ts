@@ -2,7 +2,8 @@ export type LyricLine = { at: number; text: string };
 // Multiple timestamps, fractional seconds, translations at the same timestamp and LRC offset.
 export function parseLrc(raw: string): LyricLine[] {
   if (raw.length > 512_000) throw new Error("歌词文件过大（上限 500 KB）");
-  const offset = Number(raw.match(/\[offset:([+-]?\d+)\]/i)?.[1] ?? 0);
+  const parsedOffset = Number(raw.match(/\[offset:([+-]?\d+)\]/i)?.[1] ?? 0);
+  const offset = Number.isFinite(parsedOffset) ? parsedOffset : 0;
   const lines: LyricLine[] = [];
   for (const line of raw.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     const stamps = [
@@ -37,7 +38,12 @@ export function lyricIndex(
   position: number | null,
   offset = 0,
 ) {
-  if (position === null) return -1;
+  if (
+    position === null ||
+    !Number.isFinite(position) ||
+    !Number.isFinite(offset)
+  )
+    return -1;
   let lo = 0,
     hi = lines.length;
   while (lo < hi) {
@@ -46,4 +52,52 @@ export function lyricIndex(
     else hi = mid;
   }
   return lo - 1;
+}
+
+// UTF-8 is preferred; Windows-created Chinese LRCs also commonly use GB18030.
+export function decodeLyrics(bytes: ArrayBuffer): string {
+  if (bytes.byteLength > 512_000)
+    throw new Error("歌词文件过大（上限 500 KB）");
+  const view = new Uint8Array(bytes);
+  if (view[0] === 0xff && view[1] === 0xfe)
+    return new TextDecoder("utf-16le").decode(view);
+  if (view[0] === 0xfe && view[1] === 0xff)
+    return new TextDecoder("utf-16be").decode(view);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(view);
+  } catch {
+    return new TextDecoder("gb18030", { fatal: true }).decode(view);
+  }
+}
+
+// Bound bytes while receiving instead of checking only after allocating the whole response.
+export async function readLyricsResponse(
+  response: Response,
+  limit = 512_000,
+): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("歌词响应为空");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new Error("歌词响应过大");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(size);
+  let cursor = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, cursor);
+    cursor += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }

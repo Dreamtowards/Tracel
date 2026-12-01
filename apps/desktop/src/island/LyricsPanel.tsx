@@ -1,21 +1,30 @@
 import { useEffect, useRef, useState } from "react";
-import { lyricIndex, parseLrc, type LyricLine } from "./lyrics";
+import {
+  decodeLyrics,
+  readLyricsResponse,
+  lyricIndex,
+  parseLrc,
+  type LyricLine,
+} from "./lyrics";
 import type { MediaTrack } from "./mediaModel";
 
 export default function Lyrics({
   track,
   position,
   active,
+  onSeek,
 }: {
   track: MediaTrack | null | undefined;
   position: number | null;
   active: boolean;
+  onSeek?: (position: number) => void;
 }) {
   const [lines, setLines] = useState<LyricLine[]>([]);
   const [plain, setPlain] = useState("");
   const [offset, setOffset] = useState(0);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [following, setFollowing] = useState(true);
   const request = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const list = useRef<HTMLDivElement>(null);
@@ -28,6 +37,7 @@ export default function Lyrics({
     setLines([]);
     setPlain("");
     setOffset(0);
+    setFollowing(true);
     setMessage("");
     return () => {
       generation.current++;
@@ -35,21 +45,28 @@ export default function Lyrics({
     };
   }, [track?.key]);
   useEffect(() => {
-    if (active)
-      list.current
-        ?.querySelector('[data-current="true"]')
-        ?.scrollIntoView({
-          block: "center",
-          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-            ? "instant"
-            : "smooth",
-        });
-  }, [index, active]);
+    const node = list.current;
+    const line = node?.querySelector<HTMLElement>('[data-current="true"]');
+    if (!active || !following || !node || !line) return;
+    const top =
+      node.scrollTop +
+      line.getBoundingClientRect().top -
+      node.getBoundingClientRect().top -
+      node.clientHeight / 2 +
+      line.offsetHeight / 2;
+    node.scrollTo({
+      top,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }, [index, active, following, lines]);
   const load = (raw: string) => {
     const parsed = parseLrc(raw);
     setLines(parsed);
     setPlain(parsed.length ? "" : raw);
     setOffset(0);
+    setFollowing(true);
   };
   const lookup = async () => {
     if (!track?.title || busy) return;
@@ -79,8 +96,7 @@ export default function Lyrics({
         return;
       }
       if (!response.ok) throw new Error("歌词服务暂不可用");
-      const raw = await response.text();
-      if (raw.length > 512_000) throw new Error("歌词响应过大");
+      const raw = await readLyricsResponse(response);
       const data = JSON.parse(raw);
       if (expected !== generation.current) return;
       const text = data.syncedLyrics || data.plainLyrics;
@@ -128,7 +144,7 @@ export default function Lyrics({
               return;
             }
             try {
-              const raw = await file.text();
+              const raw = decodeLyrics(await file.arrayBuffer());
               if (expected === generation.current) {
                 load(raw);
                 setMessage("本地歌词 · " + file.name);
@@ -140,7 +156,27 @@ export default function Lyrics({
           }}
         />
       </div>
-      <div ref={list} className="island-lyrics-scroll">
+      <div
+        ref={list}
+        className="island-lyrics-scroll"
+        tabIndex={lines.length ? 0 : -1}
+        aria-label="歌词内容"
+        onWheel={() => setFollowing(false)}
+        onTouchStart={() => setFollowing(false)}
+        onKeyDown={(event) => {
+          if (
+            [
+              "ArrowUp",
+              "ArrowDown",
+              "PageUp",
+              "PageDown",
+              "Home",
+              "End",
+            ].includes(event.key)
+          )
+            setFollowing(false);
+        }}
+      >
         {lines.length ? (
           lines.map((line, i) => (
             <p
@@ -148,25 +184,47 @@ export default function Lyrics({
               data-current={i === index}
               className={i === index ? "current" : ""}
             >
-              {line.text || "♪"}
+              {onSeek && track?.canSeek ? (
+                <button
+                  className="island-lyric-line"
+                  aria-current={i === index ? "true" : undefined}
+                  title="跳转到这一句"
+                  onClick={() => {
+                    onSeek(Math.max(0, line.at - offset));
+                    setFollowing(true);
+                  }}
+                >
+                  {line.text || "♪"}
+                </button>
+              ) : (
+                line.text || "♪"
+              )}
             </p>
           ))
         ) : (
           <p className="island-lyrics-empty">{plain || "尚未载入歌词"}</p>
         )}
       </div>
+      {!following && lines.length > 0 && (
+        <button
+          className="island-lyrics-follow"
+          onClick={() => setFollowing(true)}
+        >
+          回到当前歌词
+        </button>
+      )}
       {lines.length > 0 && (
         <div className="island-lyrics-offset">
           <button
             aria-label="歌词延后半秒"
-            onClick={() => setOffset((v) => v - 500)}
+            onClick={() => setOffset((v) => Math.max(-30_000, v - 500))}
           >
             −
           </button>
           <span>同步 {(offset / 1000).toFixed(1)}s</span>
           <button
             aria-label="歌词提前半秒"
-            onClick={() => setOffset((v) => v + 500)}
+            onClick={() => setOffset((v) => Math.min(30_000, v + 500))}
           >
             ＋
           </button>
