@@ -1,5 +1,9 @@
 # Architecture
 
+## Island scenes and activity queue (0.2.53)
+
+Desktop owns provider-specific quota selectors, scene layouts with eight-step undo, and a bounded per-window live activity queue. Preferences synchronize through the existing first-party settings store; sources and databases are unchanged. Scene changes preserve appearance and collection switches. Exact quota window pins remain unknown if unavailable and never fabricate a reset. Queue actions affect transient display only, while microphone privacy indications remain independent. See [desktop-island.md](desktop-island.md) for behavior and validation.
+
 ## Live summaries and recent system trends (0.2.52)
 
 State now shows battery/charging status, a named quota window's used percentage and a two-minute CPU/RAM trace. Quota selects the smallest remaining percentage among fresh enabled windows (all windows are considered); older retained data is explicitly labeled and never triggers a low-quota notice. The Quota page exposes used and remaining values with a bounded scrolling list. Battery and Quota are also optional resident widgets in Island settings. Adding widgets never enables collection.

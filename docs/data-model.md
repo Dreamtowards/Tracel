@@ -1,5 +1,11 @@
 # Data model
 
+## Scene and activity presentation state (0.2.53)
+
+Island preferences add `startPage`, `compactMedia` (legacy default true), `quotaWindows` keyed by supported source, and a bounded `layoutHistory` of widget/layout/page/music-visibility selections. `previousLayout` mirrors the restore target and migrates earlier development preferences. Provider widget IDs are explicit `quota:<provider>` values. Quota pins follow the source's current account and select a published window ID; missing windows stay unknown.
+
+Activity queue candidates and dismissal/snooze rules are bounded transient UI state, never archived events. Dismissals last only for a continuously active condition; quota IDs include account identity. Reset countdowns use source dates without changing measured balances or projections. No database schema changes.
+
 ## Island live summaries (0.2.52)
 
 `battery` and `quota` extend the optional resident widget IDs. CPU/RAM trend points are bounded UI memory containing source UTC timestamps and nullable original percentages, with explicit missing-data gaps. Battery values respect source enablement and freshness; quota usage is 100 minus the selected window's measured remaining percentage. No database schema or collection settings change.

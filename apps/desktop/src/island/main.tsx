@@ -223,6 +223,7 @@ function IslandWindow() {
           appliedSize.current = { ...appliedSize.current, width: size.width };
           change({ ...preferences, width: size.width });
         }}
+        onPreferencesChange={change}
         onWidgetsChange={(widgets) => change({ ...preferences, widgets })}
         onOpenMain={(page) => {
           if (islandNative)

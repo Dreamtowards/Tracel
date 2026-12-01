@@ -60,7 +60,14 @@ export function useIslandSnapshot() {
           setError("");
         }
       } catch {
-        if (active) setError("暂时无法读取数据");
+        if (active) {
+          setError("暂时无法读取数据");
+          setSnapshot((previous) =>
+            previous
+              ? { ...previous, microphone: { available: false, apps: [] } }
+              : previous,
+          );
+        }
       }
       if (active) timer = setTimeout(poll, 2000);
     };

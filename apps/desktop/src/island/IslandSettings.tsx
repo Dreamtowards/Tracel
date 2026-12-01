@@ -1,3 +1,14 @@
+import {
+  quotaProviders,
+  providerLabels,
+  providerWindows,
+} from "./quotaWidgets";
+import {
+  layoutPresets,
+  applyPreset,
+  restoreLayout,
+  matchesPreset,
+} from "./presets";
 import { useEffect, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
@@ -130,6 +141,31 @@ export default function IslandSettings({
           {busy ? "请稍候…" : opened ? "关闭" : "开启"}
         </button>
       </header>
+      <section className="island-presets" aria-label="场景预设">
+        <div className="island-presets-head">
+          <h2>场景预设</h2>
+          <button
+            disabled={!preferences.previousLayout}
+            title="可逐步恢复最近 8 次场景切换前的布局"
+            onClick={() => change(restoreLayout(preferences))}
+          >
+            恢复上次布局
+          </button>
+        </div>
+        <div className="island-preset-cards">
+          {layoutPresets.map((preset) => (
+            <button
+              key={preset.id}
+              aria-pressed={matchesPreset(preferences, preset.id)}
+              onClick={() => change(applyPreset(preferences, preset.id))}
+            >
+              <strong>{preset.name}</strong>
+              <span>{preset.description}</span>
+            </button>
+          ))}
+        </div>
+        <p>预设调整组件与默认页面，数据源按你的设置采集。</p>
+      </section>
       <div className="island-preview-controls" aria-label="预览形态">
         <button
           aria-pressed={!previewAttached}
@@ -162,6 +198,7 @@ export default function IslandSettings({
             onSizeChange={(size) =>
               change({ ...preferences, width: size.width })
             }
+            onPreferencesChange={change}
             onWidgetsChange={(widgets) => change({ ...preferences, widgets })}
           />
         </div>
@@ -219,6 +256,16 @@ export default function IslandSettings({
               </button>
             ))}
           </div>
+        </section>
+        <section className="island-option-row">
+          <h2 id="island-compact-media-label">收起时显示音乐</h2>
+          <Switch
+            aria-labelledby="island-compact-media-label"
+            checked={preferences.compactMedia}
+            onCheckedChange={(compactMedia) =>
+              change({ ...preferences, compactMedia })
+            }
+          />
         </section>
         <section className="island-option-row">
           <h2 id="island-glass-label">磨砂玻璃</h2>
@@ -402,6 +449,70 @@ export default function IslandSettings({
             ))}
           </ol>
         )}
+      </section>
+      <section
+        className="island-quota-pins"
+        aria-labelledby="island-quota-pins-title"
+      >
+        <div className="island-presets-head">
+          <h2 id="island-quota-pins-title">独立 Quota 组件</h2>
+          <button onClick={() => onNavigate("metrics")}>设置数据源</button>
+        </div>
+        <p>
+          固定来源与窗口，跟随当前来源账号，显示已用比例和重置倒计时。暂无读数时保留为空。
+        </p>
+        {quotaProviders.map((provider) => {
+          const id: WidgetId = `quota:${provider}`;
+          const windows = [
+            ...new Map(
+              providerWindows(snapshot?.quota, provider).map((w) => [w.id, w]),
+            ).values(),
+          ];
+          const selected = preferences.quotaWindows[provider] ?? "";
+          const enabled = preferences.widgets.includes(id);
+          return (
+            <div className="island-quota-pin-row" key={provider}>
+              <button
+                aria-pressed={enabled}
+                aria-label={`${enabled ? "取消固定" : "固定"}${providerLabels[provider]}额度`}
+                onClick={() =>
+                  change({
+                    ...preferences,
+                    widgets: enabled
+                      ? preferences.widgets.filter((w) => w !== id)
+                      : [...preferences.widgets, id],
+                  })
+                }
+              >
+                {providerLabels[provider]}
+                <small>{enabled ? "已固定" : "添加"}</small>
+              </button>
+              <select
+                aria-label={`${providerLabels[provider]}额度窗口`}
+                value={selected}
+                onChange={(event) =>
+                  change({
+                    ...preferences,
+                    quotaWindows: {
+                      ...preferences.quotaWindows,
+                      [provider]: event.target.value,
+                    },
+                  })
+                }
+              >
+                <option value="">自动选择最紧张窗口</option>
+                {selected && !windows.some((w) => w.id === selected) && (
+                  <option value={selected}>已固定窗口（当前不可用）</option>
+                )}
+                {windows.map((window) => (
+                  <option value={window.id} key={window.id}>
+                    {window.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          );
+        })}
       </section>
       {(error || preferenceError) && (
         <p className="island-settings-error" role="alert">

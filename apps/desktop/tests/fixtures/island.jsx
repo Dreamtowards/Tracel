@@ -22,6 +22,9 @@ let track = {
   canSeek: true,
   artwork: { mime: "image/svg+xml", bytes: Array.from(cover) },
 };
+const resetBase = Date.now();
+let readSnapshot = () => null;
+let fixtureOpen = false;
 let captured = Date.now();
 const snapshot = () => {
   if (track?.playing)
@@ -40,6 +43,16 @@ const snapshot = () => {
 window.__TAURI_INTERNALS__ = {
   invoke: async (command, args) => {
     if (command === "media_now_playing") return snapshot();
+    if (command === "island_snapshot") return structuredClone(readSnapshot());
+    if (command === "island_is_open") return fixtureOpen;
+    if (command === "island_open") {
+      fixtureOpen = true;
+      return;
+    }
+    if (command === "island_close") {
+      fixtureOpen = false;
+      return;
+    }
     if (command === "output_spectrum")
       return {
         capturedAtMs: Date.now(),
@@ -62,11 +75,20 @@ window.__TAURI_INTERNALS__ = {
 };
 const { default: Island } = await import("../../src/island/Island");
 const { defaultPreferences } = await import("../../src/island/model");
+const { default: IslandSettings } = await import(
+  "../../src/island/IslandSettings"
+);
+const { useIslandPreferences } = await import("../../src/island/useIsland");
 function Fixture() {
-  const [preferences, setPreferences] = useState({
-    ...defaultPreferences,
-    glass: true,
+  useState(() => {
+    if (new URLSearchParams(location.search).has("timer"))
+      localStorage.setItem(
+        "tracel.island.focus.desktop.v1",
+        String(Date.now() + 6000),
+      );
+    return true;
   });
+  const { preferences, change: setPreferences } = useIslandPreferences();
   const [telemetry, setTelemetry] = useState({
     capturedAtMs: Date.now(),
     cpuPercent: 12,
@@ -94,9 +116,74 @@ function Fixture() {
   }, []);
   const [mic, setMic] = useState(true);
   const [attached, setAttached] = useState(null);
+  const currentSnapshot = {
+    collection: {
+      settings: {
+        enabled: true,
+        cpu: true,
+        ram: true,
+        battery: true,
+        network: true,
+        disk: true,
+      },
+      latest: telemetry,
+    },
+    quota: {
+      enabled: ["codex", "cursor"],
+      latest: [
+        {
+          provider: "codex",
+          at: telemetry.capturedAtMs,
+          error: null,
+          reading: {
+            accountId: "demo-codex",
+            accountName: "演示账号",
+            windows: [
+              {
+                id: "5h",
+                name: "5 小时",
+                remaining: 5,
+                resetsAt: resetBase + 40 * 60_000,
+              },
+              {
+                id: "week",
+                name: "每周",
+                remaining: 65,
+                resetsAt: resetBase + 24 * 60 * 60_000,
+              },
+            ],
+          },
+        },
+        {
+          provider: "cursor",
+          at: telemetry.capturedAtMs,
+          error: null,
+          reading: {
+            accountId: "demo-cursor",
+            accountName: "演示账号",
+            windows: [
+              {
+                id: "month",
+                name: "每月",
+                remaining: 38,
+                resetsAt: resetBase + 3 * 24 * 60 * 60_000,
+              },
+            ],
+          },
+        },
+      ],
+      previousReadings: {},
+    },
+    microphone: {
+      available: true,
+      apps: mic ? ["OBS Studio", "VoiceRecorder.exe"] : [],
+    },
+  };
+  readSnapshot = () => currentSnapshot;
+  const settingsMode = new URLSearchParams(location.search).has("settings");
   return (
     <>
-      <style>{`body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 30% 30%,#a9c2bd,transparent 50%),linear-gradient(140deg,#203041,#bba99d);font:14px system-ui;color:white}.fixture-toolbar{display:flex;flex-wrap:wrap;gap:8px;padding:20px}.fixture-toolbar button{padding:7px 12px;border-radius:8px;border:0;background:#ffffffcc;color:#151a23}main{display:flex;justify-content:center;align-items:flex-start;padding:30px 16px;min-height:500px}.fixture-label{padding:0 20px;color:#fff;font-size:12px}`}</style>
+      <style>{`body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 30% 30%,#a9c2bd,transparent 50%),linear-gradient(140deg,#203041,#bba99d);font:14px system-ui;color:white}.fixture-toolbar{display:flex;flex-wrap:wrap;gap:8px;padding:20px}.fixture-toolbar button{padding:7px 12px;border-radius:8px;border:0;background:#ffffffcc;color:#151a23}main:not(.island-settings){display:flex;justify-content:center;align-items:flex-start;padding:30px 16px;min-height:500px}body:has(.island-settings){background:#161619}.fixture-label{padding:0 20px;color:#fff;font-size:12px}`}</style>
       <div className="fixture-toolbar">
         <button
           onClick={() =>
@@ -160,51 +247,19 @@ function Fixture() {
         开发验收 · 模拟 Windows 数据 · 无真实音频或系统控制。歌词可导入同目录
         sample.lrc。
       </p>
-      <main>
-        <Island
-          preferences={preferences}
-          attachment={attached}
-          snapshot={{
-            collection: {
-              settings: {
-                enabled: true,
-                cpu: true,
-                ram: true,
-                battery: true,
-                network: true,
-                disk: true,
-              },
-              latest: telemetry,
-            },
-            quota: {
-              enabled: ["codex"],
-              latest: [
-                {
-                  provider: "codex",
-                  at: telemetry.capturedAtMs,
-                  error: null,
-                  reading: {
-                    windows: [
-                      {
-                        id: "5h",
-                        name: "5 小时",
-                        remaining: 5,
-                        resetsAt: null,
-                      },
-                    ],
-                  },
-                },
-              ],
-              previousReadings: {},
-            },
-            microphone: {
-              available: true,
-              apps: mic ? ["OBS Studio", "VoiceRecorder.exe"] : [],
-            },
-          }}
-          onOpenMain={() => {}}
-        />
-      </main>
+      {settingsMode ? (
+        <IslandSettings onNavigate={() => {}} />
+      ) : (
+        <main>
+          <Island
+            preferences={preferences}
+            attachment={attached}
+            snapshot={currentSnapshot}
+            onPreferencesChange={setPreferences}
+            onOpenMain={() => {}}
+          />
+        </main>
+      )}
     </>
   );
 }

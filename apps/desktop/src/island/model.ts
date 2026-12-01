@@ -1,9 +1,23 @@
+import { providerQuota } from "./quotaWidgets";
 import type {
   CollectionSettings,
   SystemObservation,
 } from "@tracel/timeline/desktop/platformTypes";
 import type { QuotaStatus } from "@tracel/quota/local";
 
+export type IslandPage = "media" | "overview" | "quota" | "focus";
+export type QuotaProviderId =
+  | "codex"
+  | "cursor"
+  | "antigravity"
+  | "qoder"
+  | "opencode-go";
+export type IslandLayout = {
+  widgets: WidgetId[];
+  widgetLayout: "inline" | "stacked";
+  startPage: IslandPage;
+  compactMedia: boolean;
+};
 export type IslandPreferences = {
   dock: "top" | "bottom";
   theme: "midnight" | "cream";
@@ -15,6 +29,11 @@ export type IslandPreferences = {
   overlayBlur: number;
   widgets: WidgetId[];
   widgetLayout: "inline" | "stacked";
+  startPage: IslandPage;
+  compactMedia: boolean;
+  quotaWindows: Partial<Record<QuotaProviderId, string>>;
+  previousLayout: IslandLayout | null;
+  layoutHistory: IslandLayout[];
 };
 export const defaultPreferences: IslandPreferences = {
   dock: "top",
@@ -27,6 +46,11 @@ export const defaultPreferences: IslandPreferences = {
   overlayBlur: 12,
   widgets: [],
   widgetLayout: "inline",
+  startPage: "media",
+  compactMedia: true,
+  quotaWindows: {},
+  previousLayout: null,
+  layoutHistory: [],
 };
 export const preferencesKey = "tracel.island.preferences.v1";
 export type IslandSnapshot = {
@@ -38,9 +62,57 @@ export type IslandSnapshot = {
   quota: QuotaStatus;
 };
 
+function parsePage(value: unknown): IslandPage {
+  return value === "overview" || value === "quota" || value === "focus"
+    ? value
+    : "media";
+}
+function parseWindows(
+  value: unknown,
+): Partial<Record<QuotaProviderId, string>> {
+  if (!value || typeof value !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(value).filter(
+      ([provider, id]) =>
+        ["codex", "cursor", "antigravity", "qoder", "opencode-go"].includes(
+          provider,
+        ) &&
+        typeof id === "string" &&
+        id.length <= 256,
+    ),
+  );
+}
+function parseLayout(value: unknown): IslandLayout | null {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !Array.isArray((value as IslandLayout).widgets)
+  )
+    return null;
+  const layout = value as IslandLayout;
+  return {
+    widgets: [
+      ...new Set(layout.widgets.filter((id) => parseWidgetId(id) !== null)),
+    ].slice(0, 32),
+    widgetLayout: layout.widgetLayout === "stacked" ? "stacked" : "inline",
+    startPage: parsePage(layout.startPage),
+    compactMedia: layout.compactMedia !== false,
+  };
+}
 export function parsePreferences(raw: string | null): IslandPreferences {
   try {
     const value = JSON.parse(raw ?? "null");
+    const history = (
+      Array.isArray(value?.layoutHistory)
+        ? value.layoutHistory
+        : [value?.previousLayout]
+    )
+      .map(parseLayout)
+      .filter(
+        (layout: IslandLayout | null): layout is IslandLayout =>
+          layout !== null,
+      )
+      .slice(-8);
     return {
       dock: value?.dock === "bottom" ? "bottom" : "top",
       theme: value?.theme === "cream" ? "cream" : "midnight",
@@ -66,6 +138,11 @@ export function parsePreferences(raw: string | null): IslandPreferences {
           ] as WidgetId[])
         : [],
       widgetLayout: value?.widgetLayout === "stacked" ? "stacked" : "inline",
+      startPage: parsePage(value?.startPage),
+      compactMedia: value?.compactMedia !== false,
+      quotaWindows: parseWindows(value?.quotaWindows),
+      previousLayout: history.at(-1) ?? null,
+      layoutHistory: history,
     };
   } catch {
     return { ...defaultPreferences };
@@ -97,6 +174,11 @@ export const widgetIds = [
   "diskWrite",
   "battery",
   "quota",
+  "quota:codex",
+  "quota:cursor",
+  "quota:antigravity",
+  "quota:qoder",
+  "quota:opencode-go",
 ] as const;
 export type WidgetId = (typeof widgetIds)[number];
 export const widgetMime = "application/x-tracel-island-widget";
@@ -110,6 +192,11 @@ export const widgetLabels: Record<WidgetId, string> = {
   diskWrite: "磁盘写入",
   battery: "电量",
   quota: "Quota",
+  "quota:codex": "Codex",
+  "quota:cursor": "Cursor",
+  "quota:antigravity": "Antigravity",
+  "quota:qoder": "Qoder",
+  "quota:opencode-go": "OpenCode Go",
 };
 
 export type WidgetGroupId =
@@ -119,7 +206,8 @@ export type WidgetGroupId =
   | "network"
   | "disk"
   | "battery"
-  | "quota";
+  | "quota"
+  | `quota:${QuotaProviderId}`;
 export type WidgetGroup = {
   id: WidgetGroupId;
   widgets: WidgetId[];
@@ -186,7 +274,20 @@ export function widgetValue(
   id: WidgetId,
   snapshot: IslandSnapshot | null,
   now: number,
+  preferences?: IslandPreferences,
 ) {
+  if (id.startsWith("quota:")) {
+    const provider = id.slice(6) as QuotaProviderId;
+    const detail = providerQuota(
+      snapshot?.quota,
+      provider,
+      preferences?.quotaWindows[provider],
+      now,
+    );
+    return detail
+      ? `${detail.stale ? "上次 " : ""}${percent(100 - detail.remaining)}`
+      : "—";
+  }
   if (id === "quota") {
     const summary = quotaSummary(snapshot?.quota, now);
     return summary
@@ -242,6 +343,8 @@ export function widgetValue(
       return settings.disk ? byteRate(sample.diskReadBytesPerSecond) : "—";
     case "diskWrite":
       return settings.disk ? byteRate(sample.diskWriteBytesPerSecond) : "—";
+    default:
+      return "—";
   }
 }
 

@@ -1,4 +1,10 @@
 import {
+  providerQuota,
+  providerLabels,
+  resetLabel,
+  type QuotaProvider,
+} from "./quotaWidgets";
+import {
   ArrowDown,
   ArrowUp,
   HardDrive,
@@ -45,7 +51,7 @@ export function WidgetStrip({
               : group.widgets;
         const values = rows.map((id) => ({
           id,
-          value: widgetValue(id, snapshot, Date.now()),
+          value: widgetValue(id, snapshot, Date.now(), preferences),
         }));
         const label =
           group.id === "network"
@@ -53,6 +59,36 @@ export function WidgetStrip({
             : group.id === "disk"
               ? "磁盘"
               : widgetLabels[group.dragId];
+        if (group.id.startsWith("quota:")) {
+          const provider = group.id.slice(6) as QuotaProvider;
+          const detail = providerQuota(
+            snapshot?.quota,
+            provider,
+            preferences.quotaWindows[provider],
+            Date.now(),
+          );
+          const value = values[0].value;
+          return (
+            <span
+              key={group.id}
+              className="island-widget island-provider-widget"
+              data-widget={group.dragId}
+              data-widget-group={group.id}
+              draggable={editable}
+              title={`${providerLabels[provider]} · ${detail?.accountName ?? "账号未识别"} · ${detail?.name ?? "暂无读数"} · ${resetLabel(detail, Date.now())}`}
+              aria-label={`${providerLabels[provider]} 已用 ${value}，${detail?.name ?? "暂无读数"}，${resetLabel(detail, Date.now())}`}
+            >
+              <span className="island-provider-top">
+                <b>{providerLabels[provider]}</b>
+                <strong>{value}</strong>
+              </span>
+              <small>
+                {detail?.name ? `${detail.name} · ` : ""}
+                {resetLabel(detail, Date.now())}
+              </small>
+            </span>
+          );
+        }
         return (
           <span
             className={`island-widget${paired ? " island-widget-pair" : ""}`}

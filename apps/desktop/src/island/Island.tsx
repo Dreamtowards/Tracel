@@ -1,4 +1,10 @@
 import {
+  applyPreset,
+  layoutPresets,
+  matchesPreset,
+  restoreLayout,
+} from "./presets";
+import {
   useEffect,
   useRef,
   useState,
@@ -25,7 +31,6 @@ import {
   focusRemaining,
   percent,
   quotaCards,
-  islandNotices,
   timerLabel,
   type IslandPreferences,
   type IslandSnapshot,
@@ -38,6 +43,8 @@ import {
   groupMembers,
   reorderWidgetGroup,
 } from "./model";
+import ActivityCenter, { useActivityQueue } from "./ActivityCenter";
+import { activityCandidates } from "./activityQueue";
 import { useMedia } from "./useMedia";
 import CompactActivity from "./CompactActivity";
 import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
@@ -56,6 +63,7 @@ type Props = {
   attachment?: Attachment | null;
   dragging?: boolean;
   onWidgetsChange?: (widgets: WidgetId[]) => void;
+  onPreferencesChange?: (preferences: IslandPreferences) => void;
   onOpenMain: (page: "timeline" | "quota" | "metrics" | "island") => void;
   onClose?: () => void;
   onDrag?: () => void;
@@ -143,6 +151,7 @@ export default function Island({
   attachment,
   dragging = false,
   onWidgetsChange,
+  onPreferencesChange,
   onOpenMain,
   onClose,
   onDrag,
@@ -151,7 +160,6 @@ export default function Island({
 }: Props) {
   const media = useMedia(true);
   const history = useSystemHistory(snapshot);
-  const notices = islandNotices(snapshot, Date.now());
   const [rangeDragging, setRangeDragging] = useState(false);
   useEffect(() => {
     const release = () => setRangeDragging(false);
@@ -180,7 +188,9 @@ export default function Island({
   const [pinned, setPinned] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [tab, setTab] = useState<Tab>("media");
+  const [tab, setTab] = useState<Tab>(preferences.startPage);
+  useEffect(() => setTab(preferences.startPage), [preferences.startPage]);
+  const [activityExpanded, setActivityExpanded] = useState(false);
   const [size, setSize] = useState(() => ({
     width: preferences.width,
     height: 220,
@@ -266,6 +276,9 @@ export default function Island({
     return () => observer.disconnect();
   }, [expanded, preferences.width]);
   const focus = useFocus(preview);
+  const queue = useActivityQueue(
+    activityCandidates(snapshot, focus.finished, Date.now()),
+  );
   const sample = currentSample(snapshot, Date.now());
   const enabled = !!snapshot?.collection.settings.enabled;
   const memory =
@@ -462,7 +475,10 @@ export default function Island({
       className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}`}
       data-attachment={attachment ?? undefined}
       data-glass={preferences.glass || undefined}
-      data-live-media={(!media.error && !!media.snapshot?.track) || undefined}
+      data-live-media={
+        (preferences.compactMedia && !media.error && !!media.snapshot?.track) ||
+        undefined
+      }
       data-shader={preferences.shader || undefined}
       data-drop-active={dropActive || undefined}
       data-has-widgets={preferences.widgets.length > 0 || undefined}
@@ -472,7 +488,7 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${Math.min(size.width, (!media.error && media.snapshot?.track ? 300 + groupedWidgets(preferences.widgets).length * 55 : 104 + groupedWidgets(preferences.widgets).length * 70) + (notices.length ? 26 : 0))}px`,
+          "--island-compact-width": `${Math.min(size.width, (preferences.compactMedia && !media.error && media.snapshot?.track ? 300 + groupedWidgets(preferences.widgets).length * 55 : 104 + groupedWidgets(preferences.widgets).length * 70) + (queue.entries.length ? 26 : 0) + (snapshot?.microphone?.apps.length ? 22 : 0))}px`,
           "--island-padding": `${preferences.padding}px`,
           ...(attachment
             ? {
@@ -583,7 +599,9 @@ export default function Island({
           <span className="island-weekday">{weekday}</span>
         </div>
         <CompactActivity
-          media={media.error ? null : media.snapshot}
+          media={
+            preferences.compactMedia && !media.error ? media.snapshot : null
+          }
           microphone={snapshot?.microphone}
           expanded={expanded}
         />
@@ -645,17 +663,18 @@ export default function Island({
             </button>
           ))}
         </nav>
-        {!!notices.length && (
+        {!!queue.entries.length && (
           <button
             className="island-notice-badge"
-            title={notices.map((n) => n.text).join("；")}
-            aria-label={notices.map((n) => n.text).join("；")}
+            title={`${queue.entries.length} 条活动与提示`}
+            aria-label={`${queue.entries.length} 条活动与提示`}
+            aria-expanded={activityExpanded}
             onClick={() => {
-              setTab(notices[0].page);
+              setActivityExpanded((value) => !value);
               setPinned(true);
             }}
           >
-            <span aria-hidden="true">!</span>
+            <span aria-hidden="true">{queue.entries.length}</span>
           </button>
         )}
         <div className="island-header-actions">
@@ -687,27 +706,15 @@ export default function Island({
         inert={!expanded}
         aria-hidden={!expanded}
       >
-        {!!notices.length && (
-          <div className="island-notice-list">
-            {notices.map((notice) => (
-              <button key={notice.id} onClick={() => setTab(notice.page)}>
-                {notice.text}
-                <ArrowUpRight size={11} />
-              </button>
-            ))}
-          </div>
-        )}
-        {!!snapshot?.microphone?.apps.length && (
-          <div
-            className="island-recording-status"
-            title={snapshot.microphone.apps.join("、")}
-          >
-            <span aria-hidden="true" />
-            <span className="island-recording-apps">
-              麦克风使用中 · {snapshot.microphone.apps.join("、")}
-            </span>
-          </div>
-        )}
+        <ActivityCenter
+          queue={queue}
+          expanded={activityExpanded}
+          onToggle={() => setActivityExpanded((value) => !value)}
+          onView={(page) => {
+            setTab(page);
+            setPinned(true);
+          }}
+        />
         <div
           role="tabpanel"
           id="island-tabpanel"
@@ -832,6 +839,40 @@ export default function Island({
           >
             设置
           </button>
+          {onPreferencesChange && (
+            <div
+              className="island-scene-menu"
+              role="group"
+              aria-label="场景预设"
+            >
+              {layoutPresets.map((preset) => (
+                <button
+                  key={preset.id}
+                  role="menuitemradio"
+                  aria-checked={matchesPreset(preferences, preset.id)}
+                  onClick={() => {
+                    onPreferencesChange(applyPreset(preferences, preset.id));
+                    setTab(preset.layout.startPage);
+                    setMenuOpen(false);
+                  }}
+                >
+                  {preset.name}场景
+                </button>
+              ))}
+              <button
+                role="menuitem"
+                disabled={!preferences.previousLayout}
+                onClick={() => {
+                  const next = restoreLayout(preferences);
+                  onPreferencesChange(next);
+                  setTab(next.startPage);
+                  setMenuOpen(false);
+                }}
+              >
+                恢复上次布局
+              </button>
+            </div>
+          )}
           {onClose && (
             <button role="menuitem" onClick={onClose}>
               关闭灵动岛
