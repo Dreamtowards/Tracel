@@ -1,5 +1,9 @@
 # Architecture
 
+## Music, lyrics and live status (0.2.49)
+
+The island shares one SMTC hook across compact and expanded music. Synchronized LRC lyrics are session-only; online LRCLIB lookup is explicit and cancels on track change. Current-user Windows privacy usage metadata supplies best-effort microphone application indicators without opening the microphone or writing history. Glass adds clipped optical highlights over the existing Composition backdrop. See [desktop-island.md](desktop-island.md) for reference provenance, limitations and acceptance checks.
+
 ## Optional desktop island (0.2.40)
 
 ### Clipped native glass and paired widgets (0.2.47)

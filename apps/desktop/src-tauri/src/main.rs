@@ -11,6 +11,7 @@ mod island_glass;
 #[cfg(windows)]
 mod island_shadow;
 mod media;
+mod microphone;
 mod quota;
 mod screen_timeout;
 mod startup;

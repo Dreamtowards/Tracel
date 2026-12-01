@@ -30,6 +30,7 @@ export const defaultPreferences: IslandPreferences = {
 };
 export const preferencesKey = "tracel.island.preferences.v1";
 export type IslandSnapshot = {
+  microphone?: { apps: string[]; available: boolean };
   collection: {
     settings: CollectionSettings;
     latest: SystemObservation | null;

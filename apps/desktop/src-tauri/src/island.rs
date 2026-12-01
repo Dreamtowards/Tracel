@@ -573,6 +573,7 @@ pub fn island_open_main(app: tauri::AppHandle, page: String) -> Result<(), Strin
 
 #[derive(Serialize)]
 pub struct Snapshot {
+    microphone: crate::microphone::Usage,
     collection: crate::telemetry::IslandStatus,
     quota: crate::quota::Status,
 }
@@ -583,6 +584,7 @@ pub fn island_snapshot(
     quota: tauri::State<'_, crate::quota::Monitor>,
 ) -> Snapshot {
     Snapshot {
+        microphone: crate::microphone::read(),
         collection: telemetry.island_status(),
         quota: quota.status(),
     }

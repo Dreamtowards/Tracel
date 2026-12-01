@@ -1,12 +1,18 @@
 import { useEffect, useState, type CSSProperties } from "react";
+import Lyrics from "./LyricsPanel";
 import SolidIcon from "./SolidIcon";
 import { ListMusic } from "lucide-react";
 import { islandNative } from "./useIsland";
 import { useMedia } from "./useMedia";
 import { mediaPosition, mediaTime } from "./mediaModel";
 
-export default function MediaPage({ active }: { active: boolean }) {
-  const media = useMedia(active);
+export default function MediaPage({
+  active,
+  media,
+}: {
+  active: boolean;
+  media: ReturnType<typeof useMedia>;
+}) {
   const track = media.snapshot?.track;
   const [now, setNow] = useState(Date.now);
   const [artworkUrl, setArtworkUrl] = useState("");
@@ -69,7 +75,7 @@ export default function MediaPage({ active }: { active: boolean }) {
         <div className="island-player-track">
           <div className="island-player-art">
             {artworkUrl ? (
-              <img src={artworkUrl} alt="" />
+              <img src={artworkUrl} alt="" onError={() => setArtworkUrl("")} />
             ) : (
               <SolidIcon name="music" size={26} />
             )}
@@ -203,11 +209,13 @@ export default function MediaPage({ active }: { active: boolean }) {
           </p>
         )}
       </div>
-      {lyricsOpen && (
-        <aside className="island-player-lyrics" aria-label="歌词">
-          <span>暂无歌词</span>
-        </aside>
-      )}
+      <div className="island-lyrics-host" hidden={!lyricsOpen}>
+        <Lyrics
+          track={track}
+          position={position}
+          active={active && lyricsOpen}
+        />
+      </div>
     </div>
   );
 }

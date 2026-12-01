@@ -1,5 +1,20 @@
 # Desktop island
 
+## Music, lyrics and live status (0.2.49)
+
+Design references: [WinIslands](https://github.com/JudeKwong/WinIslands) for compact music metadata and synchronized lyrics; [Crest](https://github.com/andrealo20/crest) for lens highlights over a glass surface; [Sumi](https://github.com/Rateur/sumi) for live music and microphone indicators. These changes are independently implemented; no source from those repositories is copied.
+
+The island now shares one media hook between its compact summary and expanded controls. SMTC remains the source for title, artist, album, artwork and transport capabilities. The compact view shows cover/title/artist and a playback-status animation (decorative, not an audio spectrum). Missing artwork has an icon fallback. Media reads continue while the island is collapsed so status can update.
+
+Lyrics support user-selected UTF-8 LRC/text files (500 KB limit), multiple timestamps, same-time translation lines, file offsets, synchronized scrolling and a per-song manual offset. Lyrics are session-only and cleared when the SMTC track changes. Online lookup is explicit: the button sends title, artist, album and available duration to the fixed HTTPS LRCLIB endpoint. It has a timeout, track-change cancellation, no credentials and no background requests. Unavailable/unmatched lyrics remain explicit. Word-level TTML and direct player-specific lyric adapters are not implemented.
+
+Microphone status reads current-user Windows ConsentStore usage timestamps every island snapshot. Only applications with nonzero start and zero stop timestamps are shown, capped at 16; nonpackaged paths are reduced to executable names. This is best-effort OS privacy metadata, not proof of saved recording or audible input. Unsupported/inaccessible records are unknown, not a negative assertion. No microphone device is opened and no audio is recorded. These observations are not stored in either database.
+
+Glass adds a clipped optical rim and directional sheen over the existing native Composition backdrop. It does not implement desktop refraction; existing glass/shader settings remain independent and unchanged. Playback animation honors reduced motion.
+
+Acceptance: check a real SMTC player, long/Unicode titles, missing artwork, paused playback, seek and song switching; import bilingual LRC, adjust sync, switch track while lookup is pending; check microphone use/release with a real recording app; test both themes and glass on a patterned desktop, attached edges and mixed DPI. Native glass and privacy metadata vary with Windows configuration.
+
+
 ## 0.2.47
 
 The preceding iteration was committed as `313f4f6`. The Windows 11 whole-window Acrylic path is removed: its system backdrop could extend across the reserved HWND despite the island's hit region, exposing a frosted rectangle and nonclient artifacts. `island_glass.rs` now enables a Composition host-backdrop brush and draws only coalesced scanline spans inside the current capsule/notch outline. There are no backdrop visuals in the reserved exterior. Whole-window system material is explicitly cleared, the host uses no redirection bitmap and its unused window title is empty. Material changes force a region/visual refresh. The original native mouse region and separate input-transparent shadow are retained.

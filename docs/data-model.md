@@ -1,5 +1,9 @@
 # Data model
 
+## Island presentation state (0.2.49)
+
+Island snapshots add optional `microphone: { apps, available }` from current-user OS privacy usage metadata. Names and LRC lyrics are transient UI data, not archived observations. Missing/inaccessible privacy metadata is unknown. Lyrics are associated with the SMTC track identity and cleared on song changes; manual timing offsets affect presentation only. No database schema changes.
+
 ## Display curve metadata (0.2.29)
 
 Optional `MetricSample.interpolation` contains a display curve kind, endpoint time and endpoint values. It exists only in derived quota render captures; persisted quota snapshots, measured captures, Activity observations and range statistics remain unchanged. Step mode has no curve metadata; linear and smoothstep stay bounded by measured endpoints. A global quota preference chooses the mode for all account/window tracks. Gap connection remains independently opt-in and never extends the final observation into unmeasured future time.

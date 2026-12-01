@@ -1,5 +1,9 @@
 # Collectors
 
+## Music, lyrics and live status (0.2.49)
+
+Compact music now shares the on-demand SMTC adapter with expanded controls and continues reading while collapsed. Explicit online lyrics lookup sends song metadata to LRCLIB; local LRC files remain in session memory. Microphone application indicators read Windows privacy usage timestamps; they are not microphone signal meters or proof of a saved recording. Neither feature enables passive collection or writes a database. See [desktop-island.md](desktop-island.md).
+
 ## Island interactive media (0.2.43)
 
 The island Media page uses a desktop-owned, on-demand Windows SMTC reader and control adapter. It does not start or enable the passive media collector, write media history or change Audio diagnostics. While that page is expanded it reads the current session, artwork, supported playback controls and timeline; it stops polling when collapsed or another island page is selected. Playing progress is projected between published timeline observations and clamped to the supplied duration. Missing duration/progress remains unknown. The current publisher must implement SMTC for information and transport controls to be available.

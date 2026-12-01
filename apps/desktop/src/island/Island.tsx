@@ -37,6 +37,8 @@ import {
   groupMembers,
   reorderWidgetGroup,
 } from "./model";
+import { useMedia } from "./useMedia";
+import CompactActivity from "./CompactActivity";
 import MediaPage from "./MediaPage";
 import IslandBackdrop from "./IslandBackdrop";
 import { WidgetStrip } from "./Widgets";
@@ -145,6 +147,7 @@ export default function Island({
   onResize,
   onSizeChange,
 }: Props) {
+  const media = useMedia(true);
   const [hover, setHover] = useState(false);
   const localFrame = useRef<HTMLElement | null>(null);
   const [bounds, setBounds] = useState({ width: 104, height: 48 });
@@ -276,7 +279,7 @@ export default function Island({
 
   const content =
     tab === "media" ? (
-      <MediaPage active={expanded} />
+      <MediaPage active={expanded} media={media} />
     ) : tab === "overview" ? (
       <div className="island-overview" key="overview">
         <div className="island-metrics">
@@ -410,6 +413,7 @@ export default function Island({
       className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}`}
       data-attachment={attachment ?? undefined}
       data-glass={preferences.glass || undefined}
+      data-live-media={(!media.error && !!media.snapshot?.track) || undefined}
       data-shader={preferences.shader || undefined}
       data-drop-active={dropActive || undefined}
       data-has-widgets={preferences.widgets.length > 0 || undefined}
@@ -419,7 +423,7 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${preferences.widgets.length ? Math.min(size.width, 104 + groupedWidgets(preferences.widgets).length * 70) : 104}px`,
+          "--island-compact-width": `${media.snapshot?.track ? Math.min(size.width, 300 + groupedWidgets(preferences.widgets).length * 55) : preferences.widgets.length ? Math.min(size.width, 104 + groupedWidgets(preferences.widgets).length * 70) : 104}px`,
           "--island-padding": `${preferences.padding}px`,
           ...(attachment
             ? {
@@ -525,6 +529,11 @@ export default function Island({
           <span className="island-date">{date}</span>
           <span className="island-weekday">{weekday}</span>
         </div>
+        <CompactActivity
+          media={media.error ? null : media.snapshot}
+          microphone={snapshot?.microphone}
+          expanded={expanded}
+        />
         <div className="island-compact-widgets">
           <WidgetStrip
             preferences={preferences}
