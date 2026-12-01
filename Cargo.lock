@@ -4281,7 +4281,7 @@ dependencies = [
 
 [[package]]
 name = "tracel-desktop"
-version = "0.2.46"
+version = "0.2.47"
 dependencies = [
  "png 0.17.16",
  "serde",
@@ -4296,6 +4296,7 @@ dependencies = [
  "tracel-storage",
  "windows",
  "windows-core",
+ "windows-numerics",
  "windows-sys 0.61.2",
 ]
 

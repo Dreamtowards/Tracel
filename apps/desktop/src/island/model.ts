@@ -100,12 +100,64 @@ export const widgetMime = "application/x-tracel-island-widget";
 export const widgetLabels: Record<WidgetId, string> = {
   cpu: "CPU",
   gpu: "GPU",
-  memory: "内存",
+  memory: "RAM",
   networkDown: "网络下行",
   networkUp: "网络上行",
   diskRead: "磁盘读取",
   diskWrite: "磁盘写入",
 };
+
+export type WidgetGroupId = "cpu" | "gpu" | "memory" | "network" | "disk";
+export type WidgetGroup = {
+  id: WidgetGroupId;
+  widgets: WidgetId[];
+  dragId: WidgetId;
+};
+
+export function groupMembers(id: WidgetId): WidgetId[] {
+  return id === "networkUp" || id === "networkDown"
+    ? ["networkUp", "networkDown"]
+    : id === "diskWrite" || id === "diskRead"
+      ? ["diskWrite", "diskRead"]
+      : [id];
+}
+
+/** Pair related I/O values without changing saved identities or their selection. */
+export function groupedWidgets(widgets: readonly WidgetId[]): WidgetGroup[] {
+  const groups: WidgetGroup[] = [];
+  for (const widget of widgets) {
+    const id: WidgetGroupId =
+      widget === "networkUp" || widget === "networkDown"
+        ? "network"
+        : widget === "diskWrite" || widget === "diskRead"
+          ? "disk"
+          : widget;
+    if (groups.some((group) => group.id === id)) continue;
+    groups.push({
+      id,
+      widgets: groupMembers(widget).filter((member) =>
+        widgets.includes(member),
+      ),
+      dragId: widget,
+    });
+  }
+  return groups;
+}
+
+export function reorderWidgetGroup(
+  widgets: WidgetId[],
+  id: WidgetId,
+  before?: WidgetId,
+): WidgetId[] {
+  const members = groupMembers(id);
+  const selected = widgets.filter((widget) => members.includes(widget));
+  if (!selected.length || (before && members.includes(before))) return widgets;
+  const next = widgets.filter((widget) => !members.includes(widget));
+  const targets = before ? groupMembers(before) : [];
+  const index = next.findIndex((widget) => targets.includes(widget));
+  next.splice(index < 0 ? next.length : index, 0, ...selected);
+  return next;
+}
 export function parseWidgetId(value: unknown): WidgetId | null {
   return typeof value === "string" &&
     (widgetIds as readonly string[]).includes(value)

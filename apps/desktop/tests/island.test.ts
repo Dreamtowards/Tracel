@@ -13,8 +13,78 @@ import {
   islandSize,
   widgetValue,
   reorderWidget,
+  groupedWidgets,
+  groupMembers,
+  reorderWidgetGroup,
 } from "../src/island/model";
 import type { QuotaStatus } from "@tracel/quota/local";
+
+test("I/O widgets share one symbol, retain group position and order values up then down", () => {
+  assert.deepEqual(
+    groupedWidgets([
+      "diskRead",
+      "gpu",
+      "networkDown",
+      "cpu",
+      "networkUp",
+      "diskWrite",
+      "memory",
+    ]),
+    [
+      { id: "disk", widgets: ["diskWrite", "diskRead"], dragId: "diskRead" },
+      { id: "gpu", widgets: ["gpu"], dragId: "gpu" },
+      {
+        id: "network",
+        widgets: ["networkUp", "networkDown"],
+        dragId: "networkDown",
+      },
+      { id: "cpu", widgets: ["cpu"], dragId: "cpu" },
+      { id: "memory", widgets: ["memory"], dragId: "memory" },
+    ],
+  );
+  assert.deepEqual(groupedWidgets(["networkDown", "diskWrite"]), [
+    { id: "network", widgets: ["networkDown"], dragId: "networkDown" },
+    { id: "disk", widgets: ["diskWrite"], dragId: "diskWrite" },
+  ]);
+  assert.deepEqual(groupMembers("networkDown"), ["networkUp", "networkDown"]);
+  assert.deepEqual(groupMembers("diskRead"), ["diskWrite", "diskRead"]);
+});
+
+test("moving an I/O widget moves its selected partner without changing selections", () => {
+  const widgets = [
+    "networkDown",
+    "cpu",
+    "networkUp",
+    "diskWrite",
+    "diskRead",
+    "gpu",
+  ] as const;
+  assert.deepEqual(reorderWidgetGroup([...widgets], "networkUp", "gpu"), [
+    "cpu",
+    "diskWrite",
+    "diskRead",
+    "networkDown",
+    "networkUp",
+    "gpu",
+  ]);
+  assert.deepEqual(reorderWidgetGroup([...widgets], "diskRead", "networkUp"), [
+    "diskWrite",
+    "diskRead",
+    "networkDown",
+    "cpu",
+    "networkUp",
+    "gpu",
+  ]);
+  assert.deepEqual(reorderWidgetGroup(["networkDown", "cpu"], "networkUp"), [
+    "cpu",
+    "networkDown",
+  ]);
+  assert.deepEqual(
+    reorderWidgetGroup([...widgets], "networkDown", "networkUp"),
+    widgets,
+  );
+  assert.deepEqual(reorderWidgetGroup(["cpu"], "diskRead", "cpu"), ["cpu"]);
+});
 
 test("island never presents disabled, expired or future system observations as live", () => {
   const snapshot = {

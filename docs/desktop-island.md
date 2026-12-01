@@ -1,5 +1,15 @@
 # Desktop island
 
+## 0.2.47
+
+The preceding iteration was committed as `313f4f6`. The Windows 11 whole-window Acrylic path is removed: its system backdrop could extend across the reserved HWND despite the island's hit region, exposing a frosted rectangle and nonclient artifacts. `island_glass.rs` now enables a Composition host-backdrop brush and draws only coalesced scanline spans inside the current capsule/notch outline. There are no backdrop visuals in the reserved exterior. Whole-window system material is explicitly cleared, the host uses no redirection bitmap and its unused window title is empty. Material changes force a region/visual refresh. The original native mouse region and separate input-transparent shadow are retained.
+
+The new path targets Windows 11 host-backdrop support. Root Rust tests include a hidden, non-activating HWND probe that creates the Composition target, applies a clipped host backdrop and clears it. This verifies native API creation without replacing the user's app; actual desktop pixels, animation and DWM composition still require the user's acceptance. Span geometry tests exclude capsule corners and the exterior.
+
+Preview controls sit above the preview canvas, so attached mode can meet its actual top/bottom boundary without covering header controls. CPU/GPU remain compact labels, memory is RAM, and network/disk each use one Lucide icon beside vertically stacked values: upload/write first, download/read second. Existing single-direction preferences remain readable. Newly adding network or disk adds both directions; add/remove/order/drag actions operate on each visual group. Source measurement semantics are unchanged.
+
+Root typecheck/tests/build and Rust check/tests pass. Isolated browser checks cover paired row order, five visual groups from seven source IDs, group drag-add/reorder/removal, RAM naming and preview edge contact, while retaining shader, automatic height and drag-retention checks. Screenshots and the check script are under ignored `target/island-0.2.47-*` and `target/island-47-review.mjs`. No running client is switched.
+
 ## 0.2.46
 
 The 0.2.45 work was checkpointed in `65df2a9` before this iteration. Settings now keep theme, frosted glass and animated background independent. Glass requests Windows Acrylic on the transparent island WebView; turning it off removes the effect and restores the theme's opaque clear color. Windows controls the native Acrylic radius. The two 0–32px controls affect the generated background and its overlay separately, with zero disabling that blur. CSS backdrop filtering approximates the material inside the settings preview. Native composition is still a user acceptance item: Tauri's effect helper may silently ignore an unsupported OS effect, and Windows transparency settings can affect it.

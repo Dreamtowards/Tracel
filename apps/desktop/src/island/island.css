@@ -552,6 +552,9 @@
 .island-preview-stage.dock-bottom {
   align-items: flex-end;
 }
+.island-preview-stage.is-attached {
+  inset: 0;
+}
 .island-preview-stage .tracel-island {
   max-width: calc(100% - 32px);
 }
@@ -966,12 +969,11 @@
   --island-inset: calc(var(--island-padding, 20px) + 12px);
 }
 .island-preview-controls {
-  position: absolute;
-  z-index: 1;
-  right: 14px;
-  top: 10px;
+  position: relative;
   display: flex;
+  justify-content: flex-end;
   gap: 10px;
+  margin: -6px 2px 10px;
 }
 .island-preview-controls button {
   border: 0;
@@ -1140,6 +1142,32 @@
 }
 .island-widget[draggable="true"] {
   cursor: grab;
+}
+.island-widget-pair {
+  gap: 7px;
+}
+.island-widget-values {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.island-widget-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 1.15;
+}
+.island-widget-pair strong {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: -0.1px;
+}
+.island-widget-pair .island-widget-symbol {
+  opacity: 0.9;
+}
+.island-widgets {
+  column-gap: 14px;
+  row-gap: 7px;
 }
 .island-widget-settings {
   margin-top: 20px;

@@ -36,7 +36,11 @@ function IslandWindow() {
     surfaceReady.current = invoke("island_surface", {
       theme: preferences.theme,
       glass: preferences.glass,
-    }).catch(() => setWindowError("无法更新窗口背景"));
+    })
+      .then(() => {
+        window.dispatchEvent(new Event("resize"));
+      })
+      .catch(() => setWindowError("无法更新窗口背景"));
   }, [preferences.theme, preferences.glass]);
   useEffect(() => {
     if (!islandNative) return;

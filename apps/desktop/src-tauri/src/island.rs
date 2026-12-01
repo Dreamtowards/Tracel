@@ -24,7 +24,10 @@ pub fn shadow_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let Ok(mut shadow) = controller.shadow.lock() {
         match event {
             tauri::WindowEvent::Moved(position) => shadow.follow(position.x, position.y),
-            tauri::WindowEvent::Destroyed => shadow.clear(),
+            tauri::WindowEvent::Destroyed => {
+                shadow.clear();
+                crate::island_glass::clear();
+            }
             _ => {}
         }
     };
@@ -121,10 +124,11 @@ pub async fn island_open(
             return window.minimize().map_err(|e| e.to_string());
         }
         let island = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("island.html".into()))
-            .title("Tracel 灵动岛")
+            .title("")
             .inner_size(width + 32.0, height + 24.0)
             .decorations(false)
             .transparent(true)
+            .no_redirection_bitmap(true)
             .disable_drag_drop_handler()
             // The OS region supplies the transparent exterior. Use the island's
             // surface as the WebView clear color so newly exposed pixels cannot flash white.
@@ -268,27 +272,30 @@ pub fn island_surface(
     };
     #[cfg(windows)]
     if glass.unwrap_or(false) {
-        use tauri::window::{Effect, EffectsBuilder};
         // Acrylic blurs the desktop behind the HWND. CSS backdrop-filter alone
         // cannot reach outside the WebView. The OS owns its blur radius.
         window
             .set_theme(Some(native_theme))
             .map_err(|e| e.to_string())?;
-        let tint = tauri::utils::config::Color(color.0, color.1, color.2, 100);
-        window
-            .set_effects(
-                EffectsBuilder::new()
-                    .effect(Effect::Acrylic)
-                    .color(tint)
-                    .build(),
-            )
-            .map_err(|e| e.to_string())?;
+        window.set_effects(None).map_err(|e| e.to_string())?;
+        crate::island_glass::enable(
+            windows::Win32::Foundation::HWND(window.hwnd().map_err(|e| e.to_string())?.0),
+            true,
+        )
+        .map_err(|e| e.to_string())?;
         return window
             .set_background_color(Some(tauri::utils::config::Color(0, 0, 0, 0)))
             .map_err(|e| e.to_string());
     }
     #[cfg(windows)]
-    window.set_effects(None).map_err(|e| e.to_string())?;
+    {
+        window.set_effects(None).map_err(|e| e.to_string())?;
+        crate::island_glass::enable(
+            windows::Win32::Foundation::HWND(window.hwnd().map_err(|e| e.to_string())?.0),
+            false,
+        )
+        .map_err(|e| e.to_string())?;
+    }
     #[cfg(not(windows))]
     let _ = (glass, native_theme);
     window
@@ -515,6 +522,17 @@ pub fn island_hit_region(
     if let Some(attachment) = attachment {
         align(&window, rect, scale, attachment)?;
     }
+    #[cfg(windows)]
+    crate::island_glass::update(
+        rect.x,
+        rect.y,
+        rect.width,
+        rect.height,
+        rect.radius,
+        outline.as_deref(),
+        scale,
+    )
+    .map_err(|e| e.to_string())?;
     if !window.is_visible().map_err(|e| e.to_string())? {
         window.show().map_err(|e| e.to_string())?;
         if let Some(main) = window.app_handle().get_webview_window("main") {

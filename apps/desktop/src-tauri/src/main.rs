@@ -7,6 +7,8 @@ mod file_usage;
 mod instance;
 mod island;
 #[cfg(windows)]
+mod island_glass;
+#[cfg(windows)]
 mod island_shadow;
 mod media;
 mod quota;

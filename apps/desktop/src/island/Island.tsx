@@ -33,6 +33,9 @@ import {
   type WidgetId,
   parseWidgetId,
   widgetMime,
+  groupedWidgets,
+  groupMembers,
+  reorderWidgetGroup,
 } from "./model";
 import MediaPage from "./MediaPage";
 import IslandBackdrop from "./IslandBackdrop";
@@ -416,7 +419,7 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${preferences.widgets.length ? Math.min(size.width, 104 + preferences.widgets.length * 84) : 104}px`,
+          "--island-compact-width": `${preferences.widgets.length ? Math.min(size.width, 104 + groupedWidgets(preferences.widgets).length * 70) : 104}px`,
           "--island-padding": `${preferences.padding}px`,
           ...(attachment
             ? {
@@ -449,14 +452,14 @@ export default function Island({
         if (!widget || !onWidgetsChange) return;
         event.preventDefault();
         setDropActive(false);
-        const next = preferences.widgets.filter((id) => id !== widget);
+        const base = [
+          ...new Set([...preferences.widgets, ...groupMembers(widget)]),
+        ];
         const target = parseWidgetId(
           (event.target as HTMLElement).closest<HTMLElement>("[data-widget]")
             ?.dataset.widget,
         );
-        const index = target ? next.indexOf(target) : -1;
-        next.splice(index < 0 ? next.length : index, 0, widget);
-        onWidgetsChange(next);
+        onWidgetsChange(reorderWidgetGroup(base, widget, target ?? undefined));
       }}
       onDragStart={(event) => {
         const widget = parseWidgetId(

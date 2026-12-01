@@ -2,6 +2,12 @@
 
 ## Optional desktop island (0.2.40)
 
+### Clipped native glass and paired widgets (0.2.47)
+
+Windows glass uses a Composition DesktopWindowTarget underneath the WebView with a host-backdrop brush. The whole-HWND Acrylic/system-backdrop effect is explicitly disabled because it can ignore the window region and leak across the reserved backing rectangle. A UI-thread Composition state owns only backdrop sprites matching coalesced scanline spans inside the visible capsule/notch. Destruction releases that state; disabling glass clears the visuals. The HWND retains its native shape/hit region and separate shadow, while no-redirection hosting and an empty unused native title avoid exposing a redirection/caption strip. A hidden HWND test verifies native material creation without interacting with the user client; Windows 11 desktop composition remains an acceptance item.
+
+Network/disk source IDs remain compatible but render as paired icon-and-two-row widgets. Settings and drag actions move/remove groups together; RAM replaces the memory caption. Attached previews align to the preview canvas boundary, with mode controls outside the canvas.
+
 ### Materials, resident widgets and content sizing (0.2.46)
 
 The island's theme, native frosted material and optional generated background are independent preferences. `island_surface` applies/clears Tauri Windows Acrylic and switches the WebView between transparent and opaque theme clear colors. Shader and overlay blur are local rendering controls; they do not claim to change the OS-managed Acrylic radius. The optional `IslandBackdrop` WebGL renderer is capped at 24fps/1.5 DPR, stops on document hiding, honors reduced motion and keeps a CSS fallback. Effects stay below unblurred controls and are clipped to the same visible surface.

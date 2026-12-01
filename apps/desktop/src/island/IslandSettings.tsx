@@ -3,11 +3,21 @@ import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
 import { Slider } from "../components/ui/Slider";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
-import { ArrowDown, ArrowUp, GripVertical, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  GripVertical,
+  X,
+  Cpu,
+  MemoryStick,
+  Network,
+  HardDrive,
+} from "lucide-react";
 import {
   parseWidgetId,
-  reorderWidget,
-  widgetIds,
+  reorderWidgetGroup,
+  groupedWidgets,
+  groupMembers,
   widgetLabels,
   widgetMime,
   type WidgetId,
@@ -18,6 +28,17 @@ import {
   useIslandSnapshot,
 } from "./useIsland";
 import "./island.css";
+
+const palette = [
+  { id: "cpu", label: "CPU", Icon: Cpu },
+  { id: "gpu", label: "GPU", Icon: Cpu },
+  { id: "memory", label: "RAM", Icon: MemoryStick },
+  { id: "networkUp", label: "网络", Icon: Network },
+  { id: "diskWrite", label: "磁盘", Icon: HardDrive },
+] as const;
+const groupLabel = (id: WidgetId) =>
+  palette.find((item) => groupMembers(item.id).includes(id))?.label ??
+  widgetLabels[id];
 
 export default function IslandSettings({
   onNavigate,
@@ -35,6 +56,7 @@ export default function IslandSettings({
   const [error, setError] = useState("");
   const [previewAttached, setPreviewAttached] = useState(false);
   const [previewHeight, setPreviewHeight] = useState(240);
+  const groups = groupedWidgets(preferences.widgets);
   useEffect(() => {
     if (!islandNative) return;
     let active = true;
@@ -75,11 +97,18 @@ export default function IslandSettings({
     }
   };
   const moveWidget = (index: number, step: number) => {
-    const next = [...preferences.widgets],
-      target = index + step;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
-    change({ ...preferences, widgets: next });
+    const target = index + step;
+    if (target < 0 || target >= groups.length) return;
+    const before =
+      step < 0 ? groups[target].dragId : groups[target + 1]?.dragId;
+    change({
+      ...preferences,
+      widgets: reorderWidgetGroup(
+        preferences.widgets,
+        groups[index].dragId,
+        before,
+      ),
+    });
   };
   const dragWidget = (event: DragEvent, id: WidgetId) => {
     event.dataTransfer.setData(widgetMime, id);
@@ -97,26 +126,28 @@ export default function IslandSettings({
           {busy ? "请稍候…" : opened ? "关闭" : "开启"}
         </button>
       </header>
+      <div className="island-preview-controls" aria-label="预览形态">
+        <button
+          aria-pressed={!previewAttached}
+          onClick={() => setPreviewAttached(false)}
+        >
+          悬浮
+        </button>
+        <button
+          aria-pressed={previewAttached}
+          onClick={() => setPreviewAttached(true)}
+        >
+          贴边
+        </button>
+      </div>
       <div
         className="island-preview-scene"
         aria-label="灵动岛预览"
         style={{ height: Math.max(280, previewHeight + 72) }}
       >
-        <div className="island-preview-controls" aria-label="预览形态">
-          <button
-            aria-pressed={!previewAttached}
-            onClick={() => setPreviewAttached(false)}
-          >
-            悬浮
-          </button>
-          <button
-            aria-pressed={previewAttached}
-            onClick={() => setPreviewAttached(true)}
-          >
-            贴边
-          </button>
-        </div>
-        <div className={`island-preview-stage dock-${preferences.dock}`}>
+        <div
+          className={`island-preview-stage dock-${preferences.dock}${previewAttached ? " is-attached" : ""}`}
+        >
           <Island
             attachment={previewAttached ? preferences.dock : null}
             preferences={preferences}
@@ -279,30 +310,36 @@ export default function IslandSettings({
           </div>
         </div>
         <div className="island-widget-palette" aria-label="可添加组件">
-          {widgetIds.map((id) => (
+          {palette.map(({ id, label, Icon }) => (
             <button
               key={id}
               draggable
               onDragStart={(event) => dragWidget(event, id)}
-              aria-pressed={preferences.widgets.includes(id)}
+              aria-pressed={groupMembers(id).some((member) =>
+                preferences.widgets.includes(member),
+              )}
               title="拖入预览，或点击添加"
               onClick={() =>
                 change({
                   ...preferences,
-                  widgets: preferences.widgets.includes(id)
-                    ? preferences.widgets.filter((widget) => widget !== id)
-                    : [...preferences.widgets, id],
+                  widgets: groupMembers(id).some((member) =>
+                    preferences.widgets.includes(member),
+                  )
+                    ? preferences.widgets.filter(
+                        (widget) => !groupMembers(id).includes(widget),
+                      )
+                    : [...preferences.widgets, ...groupMembers(id)],
                 })
               }
             >
-              <GripVertical size={12} aria-hidden="true" />
-              {widgetLabels[id]}
+              <Icon size={14} aria-hidden="true" />
+              {label}
             </button>
           ))}
         </div>
         {preferences.widgets.length > 0 && (
           <ol className="island-widget-order" aria-label="组件顺序">
-            {preferences.widgets.map((id, index) => (
+            {groups.map(({ dragId: id }, index) => (
               <li
                 key={id}
                 draggable
@@ -317,40 +354,40 @@ export default function IslandSettings({
                     event.dataTransfer.getData(widgetMime),
                   );
                   if (dragged) {
-                    const next = preferences.widgets.includes(dragged)
-                      ? reorderWidget(preferences.widgets, dragged, id)
-                      : [
-                          ...preferences.widgets.slice(0, index),
-                          dragged,
-                          ...preferences.widgets.slice(index),
-                        ];
+                    const base = [
+                      ...new Set([
+                        ...preferences.widgets,
+                        ...groupMembers(dragged),
+                      ]),
+                    ];
+                    const next = reorderWidgetGroup(base, dragged, id);
                     change({ ...preferences, widgets: next });
                   }
                 }}
               >
                 <GripVertical size={13} aria-hidden="true" />
-                <span>{widgetLabels[id]}</span>
+                <span>{groupLabel(id)}</span>
                 <button
-                  aria-label={`上移${widgetLabels[id]}`}
+                  aria-label={`上移${groupLabel(id)}`}
                   disabled={index === 0}
                   onClick={() => moveWidget(index, -1)}
                 >
                   <ArrowUp size={13} />
                 </button>
                 <button
-                  aria-label={`下移${widgetLabels[id]}`}
-                  disabled={index === preferences.widgets.length - 1}
+                  aria-label={`下移${groupLabel(id)}`}
+                  disabled={index === groups.length - 1}
                   onClick={() => moveWidget(index, 1)}
                 >
                   <ArrowDown size={13} />
                 </button>
                 <button
-                  aria-label={`移除${widgetLabels[id]}`}
+                  aria-label={`移除${groupLabel(id)}`}
                   onClick={() =>
                     change({
                       ...preferences,
                       widgets: preferences.widgets.filter(
-                        (widget) => widget !== id,
+                        (widget) => !groupMembers(id).includes(widget),
                       ),
                     })
                   }
