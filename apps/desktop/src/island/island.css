@@ -1089,11 +1089,17 @@
   height: 24px;
   background: none;
   border-radius: 50%;
-  opacity: 0.55;
+  opacity: 0.6;
   transition:
     opacity 150ms,
     background 150ms,
     color 150ms;
+}
+.tracel-island .island-header-actions .island-icon svg,
+.tracel-island .island-player-controls .island-lyrics-toggle svg,
+.tracel-island .island-player-controls .island-pill-toggle svg,
+.tracel-island .island-mic-indicator svg {
+  display: block;
 }
 .tracel-island .island-header-actions .island-icon:hover {
   opacity: 1;
@@ -1101,6 +1107,7 @@
 }
 .island-header-actions .island-icon[aria-pressed="true"] {
   color: var(--island-text);
+  background: var(--island-card);
   opacity: 1;
 }
 .island-padding-control {
@@ -1503,7 +1510,7 @@
   display: none;
 }
 .tracel-island .island-mic-indicator {
-  color: #ffb45e;
+  color: #ff9f0a;
   display: flex;
   gap: 5px;
   align-items: center;
@@ -1513,6 +1520,9 @@
   height: 28px;
   justify-content: center;
   border-radius: 8px;
+}
+.tracel-island.cream .island-mic-indicator {
+  color: #d97706;
 }
 .tracel-island .island-mic-indicator:hover,
 .tracel-island .island-mic-indicator[aria-expanded="true"] {
@@ -1536,6 +1546,12 @@
   align-items: center;
   gap: 6px;
   color: var(--island-muted);
+}
+.island-microphone-details header span svg {
+  color: #ff9f0a;
+}
+.tracel-island.cream .island-microphone-details header span svg {
+  color: #d97706;
 }
 .island-microphone-details header button {
   width: 24px;

@@ -19,11 +19,7 @@ import {
   CirclePause,
   Cpu,
   Gauge,
-  Pin,
-  PinOff,
-  Settings,
   RotateCcw,
-  Mic,
   X,
   Timer,
 } from "lucide-react";
@@ -58,6 +54,7 @@ import TransientEvent, { useTransientEvent } from "./TransientEvent";
 import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
 import MediaPage from "./MediaPage";
 import IslandBackdrop from "./IslandBackdrop";
+import SolidIcon from "./SolidIcon";
 import Spectrum from "./Spectrum";
 import { WidgetStrip } from "./Widgets";
 import { notchOutline, type Attachment } from "./shape";
@@ -787,7 +784,7 @@ export default function Island({
               aria-controls="island-microphone-details"
               onClick={() => setMicrophoneOpen((value) => !value)}
             >
-              <Mic size={13} />
+              <SolidIcon name="mic" size={14} filled />
             </button>
           )}
           {tab !== "media" && !!queue.entries.length && (
@@ -815,7 +812,7 @@ export default function Island({
                 setKeyboard(false);
               }}
             >
-              {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+              <SolidIcon name="pin" size={14} filled={pinned} />
             </button>
             <button
               className="island-icon"
@@ -823,7 +820,7 @@ export default function Island({
               title="设置"
               onClick={() => onOpenMain("island")}
             >
-              <Settings size={15} />
+              <SolidIcon name="gear" size={15} filled={false} />
             </button>
           </div>
         </div>
@@ -842,7 +839,7 @@ export default function Island({
           >
             <header>
               <span>
-                <Mic size={13} />
+                <SolidIcon name="mic" size={14} filled />
                 正在使用麦克风
               </span>
               <button

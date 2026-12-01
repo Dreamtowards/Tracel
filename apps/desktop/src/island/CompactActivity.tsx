@@ -1,6 +1,7 @@
 import Spectrum from "./Spectrum";
+import SolidIcon from "./SolidIcon";
 import { coverGradient, type MediaSnapshot } from "./mediaModel";
-import { Mic, Music2 } from "lucide-react";
+import { Music2 } from "lucide-react";
 
 export default function CompactActivity({
   media,
@@ -88,7 +89,7 @@ export default function CompactActivity({
           aria-controls="island-microphone-details"
           onClick={onMicrophoneToggle}
         >
-          <Mic size={13} />
+          <SolidIcon name="mic" size={13.5} filled />
         </button>
       )}
     </>

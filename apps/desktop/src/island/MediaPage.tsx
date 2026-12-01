@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Lyrics from "./LyricsPanel";
 import SolidIcon from "./SolidIcon";
-import { Captions, ListMusic } from "lucide-react";
 import { islandNative } from "./useIsland";
 import { useMedia } from "./useMedia";
 import { currentLyric } from "./lyrics";
@@ -228,7 +227,7 @@ export default function MediaPage({
               title="展开/收起歌词"
               onClick={() => setLyricsOpen((value) => !value)}
             >
-              <ListMusic size={17} />
+              <SolidIcon name="lyrics" size={17} filled={lyricsOpen} />
             </button>
             {onToggleIslandLyrics && (
               <button
@@ -246,7 +245,11 @@ export default function MediaPage({
                 }
                 onClick={onToggleIslandLyrics}
               >
-                <Captions size={16} />
+                <SolidIcon
+                  name="islandLyrics"
+                  size={18}
+                  filled={islandLyricsEnabled}
+                />
               </button>
             )}
           </div>
