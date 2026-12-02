@@ -1631,24 +1631,16 @@
 }
 .island-meter-fill {
   stroke: var(--meter-tone, var(--island-accent));
-  transition: stroke-dashoffset 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.island-meter-letter {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--meter-tone, var(--island-text));
-  pointer-events: none;
+.island-meter-letter-path {
+  stroke: var(--meter-tone, var(--island-text));
 }
 .island-widget-meter-values {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: center;
+  text-align: left;
   gap: 1px;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -1751,23 +1743,25 @@
 }
 .island-battery-fill {
   stroke: var(--bat-fill);
-  transition: stroke-dashoffset 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .island-battery-text {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: 8px;
-  font-weight: 600;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font-size: 9px;
+  font-weight: 700;
   line-height: 1;
   letter-spacing: -0.03em;
+  transform: translateY(-0.5px);
   color: var(--bat-text);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 .island-battery-text.is-hundred {
-  font-size: 7px;
+  font-size: 7.5px;
 }
 .island-battery-pill.is-empty .island-battery-text {
   color: var(--island-muted);

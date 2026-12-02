@@ -27,6 +27,17 @@ import {
   type IslandSnapshot,
 } from "./model";
 
+function ringArcPath(cx: number, cy: number, r: number, percent: number) {
+  const clamped = Math.max(0.4, Math.min(99.9, percent));
+  const angle = (clamped / 100) * 2 * Math.PI - Math.PI / 2;
+  const startX = cx;
+  const startY = cy - r;
+  const endX = cx + r * Math.cos(angle);
+  const endY = cy + r * Math.sin(angle);
+  const largeArc = clamped > 50 ? 1 : 0;
+  return `M ${startX.toFixed(3)} ${startY.toFixed(3)} A ${r} ${r} 0 ${largeArc} 1 ${endX.toFixed(3)} ${endY.toFixed(3)}`;
+}
+
 function BatteryPill({ battery }: { battery: BatteryObservation | null }) {
   if (battery?.present === false) {
     return (
@@ -47,10 +58,7 @@ function BatteryPill({ battery }: { battery: BatteryObservation | null }) {
   const low = !charging && !battery?.pluggedIn && rawPercent != null && pct <= 20;
   const label = rawPercent === null ? "—" : `${pct}`;
   const toneClass = charging ? " is-charging" : low ? " is-low" : "";
-  const radius = 8;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset =
-    rawPercent === null ? circumference : circumference * (1 - pct / 100);
+  const radius = 7.8;
 
   return (
     <span
@@ -70,20 +78,25 @@ function BatteryPill({ battery }: { battery: BatteryObservation | null }) {
           cy="10"
           r={radius}
           fill="none"
-          strokeWidth="1.85"
+          strokeWidth="2.1"
         />
-        {rawPercent !== null && pct > 0 && (
+        {rawPercent !== null && pct >= 99.6 && (
           <circle
             className="island-battery-fill"
             cx="10"
             cy="10"
             r={radius}
             fill="none"
-            strokeWidth="1.85"
+            strokeWidth="2.1"
+          />
+        )}
+        {rawPercent !== null && pct > 0 && pct < 99.6 && (
+          <path
+            className="island-battery-fill"
+            d={ringArcPath(10, 10, radius, pct)}
+            fill="none"
+            strokeWidth="2.1"
             strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            transform="rotate(-90 10 10)"
           />
         )}
       </svg>
@@ -151,21 +164,23 @@ function MiniMeterRing({
   id: "cpu" | "gpu" | "memory";
   percent: number | null;
 }) {
-  const radius = 8;
-  const circumference = 2 * Math.PI * radius;
+  const radius = 7.8;
   const clamped =
     percent != null && Number.isFinite(percent)
       ? Math.max(0, Math.min(100, percent))
       : null;
-  const dashOffset =
-    clamped === null ? circumference : circumference * (1 - clamped / 100);
   const tone =
     id === "cpu"
       ? "var(--perf-cpu)"
       : id === "gpu"
         ? "var(--perf-gpu)"
         : "var(--perf-ram)";
-  const letter = id === "cpu" ? "C" : id === "gpu" ? "G" : "M";
+  const glyphPath =
+    id === "cpu"
+      ? "M12.2 8.18A2.5 2.9 0 1 0 12.2 11.82"
+      : id === "gpu"
+        ? "M12.2 8.18A2.5 2.9 0 1 0 12.45 11.4V10.1H10.4"
+        : "M7.35 12.65V7.35L10 10.45L12.65 7.35V12.65";
 
   return (
     <span
@@ -185,24 +200,36 @@ function MiniMeterRing({
           cy="10"
           r={radius}
           fill="none"
-          strokeWidth="1.85"
+          strokeWidth="2.1"
         />
-        {clamped !== null && clamped > 0 && (
+        {clamped !== null && clamped >= 99.6 && (
           <circle
             className="island-meter-fill"
             cx="10"
             cy="10"
             r={radius}
             fill="none"
-            strokeWidth="1.85"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            transform="rotate(-90 10 10)"
+            strokeWidth="2.1"
           />
         )}
+        {clamped !== null && clamped > 0 && clamped < 99.6 && (
+          <path
+            className="island-meter-fill"
+            d={ringArcPath(10, 10, radius, clamped)}
+            fill="none"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+        )}
+        <path
+          className="island-meter-letter-path"
+          d={glyphPath}
+          fill="none"
+          strokeWidth={id === "memory" ? "1.35" : "1.45"}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </svg>
-      <span className="island-meter-letter">{letter}</span>
     </span>
   );
 }

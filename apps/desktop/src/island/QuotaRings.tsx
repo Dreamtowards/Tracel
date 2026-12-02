@@ -103,6 +103,17 @@ export function ProviderBrandLogo({
   );
 }
 
+function quotaArcPath(cx: number, cy: number, r: number, fraction: number) {
+  const clamped = Math.max(0.004, Math.min(0.999, fraction));
+  const angle = clamped * 2 * Math.PI - Math.PI / 2;
+  const startX = cx;
+  const startY = cy - r;
+  const endX = cx + r * Math.cos(angle);
+  const endY = cy + r * Math.sin(angle);
+  const largeArc = clamped > 0.5 ? 1 : 0;
+  return `M ${startX.toFixed(3)} ${startY.toFixed(3)} A ${r} ${r} 0 ${largeArc} 1 ${endX.toFixed(3)} ${endY.toFixed(3)}`;
+}
+
 export function ActivityRing({
   rings,
   brand,
@@ -152,13 +163,14 @@ export function ActivityRing({
         shapeRendering="geometricPrecision"
         aria-hidden="true"
       >
-        <g transform="rotate(-90 32 32)">
+        <g>
           {rings.slice(0, 3).map((ring, index) => {
             const radius = outerRadius - index * (stroke + gap);
-            const circumference = 2 * Math.PI * radius;
             const fraction = Math.max(0, Math.min(100, ring.remaining)) / 100;
-            const offset = circumference * (1 - fraction);
             const tone = ringToneColor(ring.remaining, ring.color);
+            const glowStyle = compact
+              ? undefined
+              : { filter: `drop-shadow(0 0 2.5px ${tone}44)` };
             return (
               <g key={ring.id}>
                 <circle
@@ -170,7 +182,7 @@ export function ActivityRing({
                   strokeOpacity={compact ? 0.24 : 0.16}
                   strokeWidth={stroke}
                 />
-                {fraction > 0.004 && (
+                {fraction >= 0.996 && (
                   <circle
                     cx="32"
                     cy="32"
@@ -178,14 +190,17 @@ export function ActivityRing({
                     fill="none"
                     stroke={tone}
                     strokeWidth={stroke}
+                    style={glowStyle}
+                  />
+                )}
+                {fraction > 0.004 && fraction < 0.996 && (
+                  <path
+                    d={quotaArcPath(32, 32, radius, fraction)}
+                    fill="none"
+                    stroke={tone}
+                    strokeWidth={stroke}
                     strokeLinecap="round"
-                    strokeDasharray={circumference}
-                    strokeDashoffset={offset}
-                    style={
-                      compact
-                        ? undefined
-                        : { filter: `drop-shadow(0 0 2.5px ${tone}44)` }
-                    }
+                    style={glowStyle}
                   />
                 )}
               </g>
