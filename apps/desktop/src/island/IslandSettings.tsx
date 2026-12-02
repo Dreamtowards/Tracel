@@ -624,6 +624,21 @@ export default function IslandSettings({
                 }
               />
             </div>
+            <div className="island-option-row">
+              <div className="island-option-label">
+                <label htmlFor="island-widget-nav-switch">
+                  点击收起组件直达详情
+                </label>
+                <small>点击 CPU、GPU、内存、网络、磁盘、额度或专注微件直接展开对应页面</small>
+              </div>
+              <Switch
+                id="island-widget-nav-switch"
+                checked={preferences.widgetClickNavigation}
+                onCheckedChange={(widgetClickNavigation) =>
+                  change({ ...preferences, widgetClickNavigation })
+                }
+              />
+            </div>
           </div>
         </section>
       </div>

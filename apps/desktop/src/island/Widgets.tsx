@@ -15,6 +15,7 @@ import { ArrowDown, ArrowUp, Gauge, Plug } from "lucide-react";
 import type { BatteryObservation } from "@tracel/timeline/desktop/platformTypes";
 import {
   currentSample,
+  focusCompactMinutes,
   groupedWidgets,
   batteryStatus,
   quotaSummary,
@@ -26,6 +27,30 @@ import {
   type WidgetId,
   type IslandSnapshot,
 } from "./model";
+import type { PerformanceView } from "./performanceModel";
+
+export type WidgetNavigateTarget =
+  | { tab: "overview"; perfView: PerformanceView }
+  | { tab: "quota" };
+
+function widgetNavigateTarget(groupId: string): WidgetNavigateTarget | null {
+  if (
+    groupId === "cpu" ||
+    groupId === "gpu" ||
+    groupId === "memory" ||
+    groupId === "disk" ||
+    groupId === "network"
+  ) {
+    return { tab: "overview", perfView: groupId };
+  }
+  if (groupId === "battery") {
+    return { tab: "overview", perfView: "overview" };
+  }
+  if (groupId === "quota" || groupId.startsWith("quota:")) {
+    return { tab: "quota" };
+  }
+  return null;
+}
 
 function ringArcPath(cx: number, cy: number, r: number, percent: number) {
   const clamped = Math.max(0.4, Math.min(99.9, percent));
@@ -234,14 +259,95 @@ function MiniMeterRing({
   );
 }
 
+export function CompactFocusPill({
+  remaining,
+  totalSeconds,
+  onClick,
+}: {
+  remaining: number;
+  totalSeconds: number;
+  onClick?: () => void;
+}) {
+  const radius = 7.6;
+  const safeTotal = Math.max(remaining, totalSeconds, 1);
+  const pct = Math.max(0, Math.min(100, (remaining / safeTotal) * 100));
+  const label = focusCompactMinutes(remaining);
+  const title = `专注计时中 · 剩余 ${label}`;
+  const ariaLabel = `专注计时中，剩余 ${label}`;
+  const body = (
+    <>
+      <svg
+        className="island-compact-focus-svg"
+        width="18"
+        height="18"
+        viewBox="0 0 20 20"
+        shapeRendering="geometricPrecision"
+        aria-hidden="true"
+      >
+        <circle
+          className="island-compact-focus-track"
+          cx="10"
+          cy="10"
+          r={radius}
+          fill="none"
+          strokeWidth="2.2"
+        />
+        {pct >= 99.6 && (
+          <circle
+            className="island-compact-focus-fill"
+            cx="10"
+            cy="10"
+            r={radius}
+            fill="none"
+            strokeWidth="2.2"
+          />
+        )}
+        {pct > 0 && pct < 99.6 && (
+          <path
+            className="island-compact-focus-fill"
+            d={ringArcPath(10, 10, radius, pct)}
+            fill="none"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+        )}
+        <circle className="island-compact-focus-dot" cx="10" cy="10" r="2.1" />
+      </svg>
+      <span>{label}</span>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className="island-compact-focus is-clickable"
+        title={title}
+        aria-label={ariaLabel}
+        onClick={onClick}
+      >
+        {body}
+      </button>
+    );
+  }
+
+  return (
+    <span className="island-compact-focus" title={title} aria-label={ariaLabel}>
+      {body}
+    </span>
+  );
+}
+
 export function WidgetStrip({
   preferences,
   snapshot,
   editable = false,
+  onNavigate,
 }: {
   preferences: IslandPreferences;
   snapshot: IslandSnapshot | null;
   editable?: boolean;
+  onNavigate?: (target: WidgetNavigateTarget) => void;
 }) {
   const groups = groupedWidgets(preferences.widgets);
   if (!groups.length) return null;
@@ -302,25 +408,16 @@ export function WidgetStrip({
             },
           ];
           const showLabels = preferences.compactQuotaLabels === true;
-          return (
-            <span
-              key={group.id}
-              className={
-                showLabels
-                  ? "island-widget island-provider-ring-widget"
-                  : "island-widget island-provider-ring-only"
-              }
-              data-widget={group.dragId}
-              data-widget-group={group.id}
-              draggable={editable}
-              onDragStart={(event) => {
-                if (!editable) return;
-                event.dataTransfer.setData(widgetMime, group.dragId);
-                event.dataTransfer.effectAllowed = "move";
-              }}
-              title={`${provider === "codex" ? "ChatGPT" : providerLabels[provider]} · ${detail?.accountName ?? "账号未识别"} · ${detail?.name ?? "暂无读数"} · ${detail ? `剩余 ${Math.round(detail.remaining)}%` : "暂无读数"} · ${resetLabel(detail, now)}`}
-              aria-label={`${provider === "codex" ? "ChatGPT" : providerLabels[provider]} 剩余 ${displayValue}，${detail?.name ?? "暂无读数"}，${resetLabel(detail, now)}`}
-            >
+          const canNavigate = !editable && !!onNavigate;
+          const providerClassName = `${
+            showLabels
+              ? "island-widget island-provider-ring-widget"
+              : "island-widget island-provider-ring-only"
+          }${canNavigate ? " is-clickable" : ""}`;
+          const providerTitle = `${provider === "codex" ? "ChatGPT" : providerLabels[provider]} · ${detail?.accountName ?? "账号未识别"} · ${detail?.name ?? "暂无读数"} · ${detail ? `剩余 ${Math.round(detail.remaining)}%` : "暂无读数"} · ${resetLabel(detail, now)}`;
+          const providerAriaLabel = `${provider === "codex" ? "ChatGPT" : providerLabels[provider]} 剩余 ${displayValue}，${detail?.name ?? "暂无读数"}，${resetLabel(detail, now)}`;
+          const providerInner = (
+            <>
               <ActivityRing
                 rings={ringCard?.rings ?? fallbackRings}
                 brand={ringCard?.brand ?? fallbackBrand}
@@ -333,6 +430,40 @@ export function WidgetStrip({
                   <strong>{displayValue}</strong>
                 </span>
               )}
+            </>
+          );
+          if (canNavigate) {
+            return (
+              <button
+                key={group.id}
+                type="button"
+                className={providerClassName}
+                data-widget={group.dragId}
+                data-widget-group={group.id}
+                title={providerTitle}
+                aria-label={providerAriaLabel}
+                onClick={() => onNavigate({ tab: "quota" })}
+              >
+                {providerInner}
+              </button>
+            );
+          }
+          return (
+            <span
+              key={group.id}
+              className={providerClassName}
+              data-widget={group.dragId}
+              data-widget-group={group.id}
+              draggable={editable}
+              onDragStart={(event) => {
+                if (!editable) return;
+                event.dataTransfer.setData(widgetMime, group.dragId);
+                event.dataTransfer.effectAllowed = "move";
+              }}
+              title={providerTitle}
+              aria-label={providerAriaLabel}
+            >
+              {providerInner}
             </span>
           );
         }
@@ -364,26 +495,17 @@ export function WidgetStrip({
               : group.id === "gpu"
                 ? "GPU 占用（最高适配器）"
                 : label;
-        return (
-          <span
-            className={`island-widget${paired ? " island-widget-pair" : ""}${meterId ? " island-widget-meter" : ""}${group.id === "battery" ? " island-widget-battery" : ""}${pureSummaryRing ? " island-provider-ring-only" : ""}`}
-            data-widget={group.dragId}
-            data-widget-group={group.id}
-            draggable={editable}
-            onDragStart={(event) => {
-              if (!editable) return;
-              event.dataTransfer.setData(widgetMime, group.dragId);
-              event.dataTransfer.effectAllowed = "move";
-            }}
-            key={group.id}
-            title={titleText}
-            aria-label={values
-              .map(
-                ({ id, value, detail }) =>
-                  `${widgetLabels[id]} ${value}${detail ? ` ${detail}` : ""}`,
-              )
-              .join("，")}
-          >
+        const navTarget =
+          !editable && onNavigate ? widgetNavigateTarget(group.id) : null;
+        const itemClassName = `island-widget${paired ? " island-widget-pair" : ""}${meterId ? " island-widget-meter" : ""}${group.id === "battery" ? " island-widget-battery" : ""}${pureSummaryRing ? " island-provider-ring-only" : ""}${navTarget ? " is-clickable" : ""}`;
+        const itemAriaLabel = values
+          .map(
+            ({ id, value, detail }) =>
+              `${widgetLabels[id]} ${value}${detail ? ` ${detail}` : ""}`,
+          )
+          .join("，");
+        const itemBody = (
+          <>
             {group.id === "battery" ? (
               <BatteryPill battery={battery} />
             ) : group.id === "quota" ? (
@@ -439,6 +561,40 @@ export function WidgetStrip({
             ) : (
               <strong>{values[0].value}</strong>
             )}
+          </>
+        );
+        if (navTarget) {
+          return (
+            <button
+              key={group.id}
+              type="button"
+              className={itemClassName}
+              data-widget={group.dragId}
+              data-widget-group={group.id}
+              title={titleText}
+              aria-label={itemAriaLabel}
+              onClick={() => onNavigate?.(navTarget)}
+            >
+              {itemBody}
+            </button>
+          );
+        }
+        return (
+          <span
+            className={itemClassName}
+            data-widget={group.dragId}
+            data-widget-group={group.id}
+            draggable={editable}
+            onDragStart={(event) => {
+              if (!editable) return;
+              event.dataTransfer.setData(widgetMime, group.dragId);
+              event.dataTransfer.effectAllowed = "move";
+            }}
+            key={group.id}
+            title={titleText}
+            aria-label={itemAriaLabel}
+          >
+            {itemBody}
           </span>
         );
       })}

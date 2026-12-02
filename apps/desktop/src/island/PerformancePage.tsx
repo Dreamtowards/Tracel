@@ -1602,16 +1602,22 @@ export default function PerformancePage({
   perf,
   snapshot,
   error,
+  view: controlledView,
+  onViewChange,
   onQuota,
   onSources,
 }: {
   perf: PerformanceSnapshot | null;
   snapshot: IslandSnapshot | null;
   error?: string;
+  view?: PerformanceView;
+  onViewChange?: (view: PerformanceView) => void;
   onQuota: () => void;
   onSources: () => void;
 }) {
-  const [view, setView] = useState<PerformanceView>("overview");
+  const [localView, setLocalView] = useState<PerformanceView>("overview");
+  const view = controlledView ?? localView;
+  const setView = onViewChange ?? setLocalView;
 
   return (
     <div className="island-perf-root" key="overview">

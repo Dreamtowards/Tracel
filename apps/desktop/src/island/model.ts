@@ -7,6 +7,8 @@ import type {
 import type { QuotaStatus } from "@tracel/quota/local";
 
 export type IslandPage = "media" | "shelf" | "overview" | "quota" | "focus";
+export const focusDurations = [15, 25, 45, 60] as const;
+export type FocusDurationMinutes = (typeof focusDurations)[number];
 export type QuotaProviderId =
   | "codex"
   | "cursor"
@@ -36,6 +38,8 @@ export type IslandPreferences = {
   islandLyrics: boolean;
   compactQuotaLabels: boolean;
   verboseWidgets: boolean;
+  widgetClickNavigation: boolean;
+  focusMinutes: FocusDurationMinutes;
   spectrumGain: number;
   spectrumSmoothing: number;
   spectrumContrast: number;
@@ -62,6 +66,8 @@ export const defaultPreferences: IslandPreferences = {
   islandLyrics: true,
   compactQuotaLabels: false,
   verboseWidgets: true,
+  widgetClickNavigation: true,
+  focusMinutes: 25,
   spectrumGain: 100,
   spectrumSmoothing: 55,
   spectrumContrast: 1.2,
@@ -89,6 +95,12 @@ function parsePage(value: unknown): IslandPage {
     value === "focus"
     ? value
     : "media";
+}
+
+function parseFocusMinutes(value: unknown): FocusDurationMinutes {
+  return value === 15 || value === 25 || value === 45 || value === 60
+    ? value
+    : defaultPreferences.focusMinutes;
 }
 function parseWindows(
   value: unknown,
@@ -164,6 +176,8 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       islandLyrics: value?.islandLyrics !== false,
       compactQuotaLabels: value?.compactQuotaLabels === true,
       verboseWidgets: value?.verboseWidgets !== false,
+      widgetClickNavigation: value?.widgetClickNavigation !== false,
+      focusMinutes: parseFocusMinutes(value?.focusMinutes),
       spectrumGain: boundedRange(
         value?.spectrumGain,
         50,
@@ -524,6 +538,11 @@ export function timerLabel(seconds: number) {
     .padStart(2, "0")}:${(seconds % 60).toString().padStart(2, "0")}`;
 }
 
+export function focusCompactMinutes(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0m";
+  return `${Math.ceil(seconds / 60)}m`;
+}
+
 export function quotaCards(
   status: QuotaStatus | undefined,
   now: number,
@@ -606,11 +625,14 @@ export function compactIslandWidth(options: {
   musicContentWidth: number;
   micVisible: boolean;
   badgeVisible: boolean;
+  focusVisible?: boolean;
 }): number {
   if (options.transient) return 320;
   const paddingX = options.attached ? 48 : 28;
   const extrasWidth =
-    (options.micVisible ? 30 : 0) + (options.badgeVisible ? 24 : 0);
+    (options.micVisible ? 30 : 0) +
+    (options.badgeVisible ? 24 : 0) +
+    (options.focusVisible ? 58 : 0);
 
   if (options.compactMusic) {
     const minMusic = options.hasLyrics ? 210 : 192;

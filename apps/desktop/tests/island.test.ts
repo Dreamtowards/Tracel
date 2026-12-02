@@ -6,6 +6,7 @@ import {
   compactGigabytes,
   compactIslandWidth,
   currentSample,
+  focusCompactMinutes,
   focusRemaining,
   parsePreferences,
   percent,
@@ -588,4 +589,68 @@ test("verboseWidgets preference, compact parameter formatting and widgetDetail r
   snapshot.collection.settings.cpuFrequency = false;
   assert.equal(widgetDetail("cpu", snapshot, 22_000, defaultPreferences), null);
   assert.equal(widgetDetail("memory", snapshot, 28_001, defaultPreferences), null);
+});
+
+test("widgetClickNavigation, focusMinutes and compact focus pill helpers validate and size cleanly", () => {
+  assert.equal(defaultPreferences.widgetClickNavigation, true);
+  assert.equal(defaultPreferences.focusMinutes, 25);
+
+  const custom = parsePreferences(
+    JSON.stringify({
+      widgetClickNavigation: false,
+      focusMinutes: 45,
+    }),
+  );
+  assert.equal(custom.widgetClickNavigation, false);
+  assert.equal(custom.focusMinutes, 45);
+
+  for (const valid of [15, 25, 45, 60]) {
+    assert.equal(
+      parsePreferences(JSON.stringify({ focusMinutes: valid })).focusMinutes,
+      valid,
+    );
+  }
+  const fallback = parsePreferences(
+    JSON.stringify({
+      widgetClickNavigation: "yes",
+      focusMinutes: 30,
+    }),
+  );
+  assert.equal(fallback.widgetClickNavigation, true);
+  assert.equal(fallback.focusMinutes, 25);
+
+  assert.equal(focusCompactMinutes(25 * 60), "25m");
+  assert.equal(focusCompactMinutes(17 * 60 + 1), "18m");
+  assert.equal(focusCompactMinutes(15), "1m");
+  assert.equal(focusCompactMinutes(0), "0m");
+
+  const baseWidth = compactIslandWidth({
+    transient: false,
+    attached: false,
+    compactMusic: false,
+    hasLyrics: false,
+    stackedWidgets: false,
+    hasWidgets: true,
+    clockWidth: 42,
+    widgetsWidth: 60,
+    musicContentWidth: 0,
+    micVisible: false,
+    badgeVisible: false,
+    focusVisible: false,
+  });
+  const withFocus = compactIslandWidth({
+    transient: false,
+    attached: false,
+    compactMusic: false,
+    hasLyrics: false,
+    stackedWidgets: false,
+    hasWidgets: true,
+    clockWidth: 42,
+    widgetsWidth: 60,
+    musicContentWidth: 0,
+    micVisible: false,
+    badgeVisible: false,
+    focusVisible: true,
+  });
+  assert.equal(withFocus - baseWidth, 58);
 });

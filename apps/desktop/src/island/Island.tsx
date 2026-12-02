@@ -21,8 +21,10 @@ import {
 } from "lucide-react";
 import {
   compactIslandWidth,
+  focusDurations,
   focusRemaining,
   timerLabel,
+  type FocusDurationMinutes,
   type IslandPage,
   type IslandPreferences,
   type IslandSnapshot,
@@ -50,13 +52,18 @@ import CompactActivity from "./CompactActivity";
 import { automaticScene, compactMediaVisible, scenePage } from "./automatic";
 import TransientEvent, { useTransientEvent } from "./TransientEvent";
 import PerformancePage from "./PerformancePage";
+import type { PerformanceView } from "./performanceModel";
 import MediaPage from "./MediaPage";
 import QuotaRingPage from "./QuotaRings";
 import ShelfPage, { type ShelfSubTab } from "./ShelfPage";
 import IslandBackdrop from "./IslandBackdrop";
 import SolidIcon from "./SolidIcon";
 import Spectrum from "./Spectrum";
-import { WidgetStrip } from "./Widgets";
+import {
+  CompactFocusPill,
+  WidgetStrip,
+  type WidgetNavigateTarget,
+} from "./Widgets";
 import { notchOutline, type Attachment } from "./shape";
 
 type Tab = IslandPage;
@@ -81,14 +88,14 @@ type Props = {
   onSizeChange?: (size: { width: number; height: number }) => void;
 };
 
-function useFocus(preview: boolean) {
+function useFocus(preview: boolean, configuredMinutes: FocusDurationMinutes) {
   const key = `tracel.island.focus.${preview ? "preview" : "desktop"}.v1`;
   const [deadline, setDeadline] = useState<number | null>(() => {
     try {
       const value = Number(localStorage.getItem(key));
       return Number.isFinite(value) &&
         value > Date.now() &&
-        value <= Date.now() + 25 * 60_000
+        value <= Date.now() + 60 * 60_000
         ? value
         : null;
     } catch {
@@ -98,6 +105,7 @@ function useFocus(preview: boolean) {
   const [paused, setPaused] = useState<number | null>(null);
   const [finished, setFinished] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const totalSeconds = configuredMinutes * 60;
   useEffect(() => {
     const update = () => setNow(Date.now());
     const timer = setInterval(update, deadline ? 1000 : 15_000);
@@ -125,15 +133,16 @@ function useFocus(preview: boolean) {
   const remaining =
     deadline !== null
       ? focusRemaining(deadline, now)
-      : (paused ?? (finished ? 0 : 25 * 60));
+      : (paused ?? (finished ? 0 : totalSeconds));
   return {
     now,
     remaining,
+    totalSeconds,
     running: deadline !== null,
     finished,
     start: () => {
       setFinished(false);
-      setDeadline(Date.now() + (paused ?? 25 * 60) * 1000);
+      setDeadline(Date.now() + (paused ?? totalSeconds) * 1000);
       setPaused(null);
       setNow(Date.now());
     },
@@ -142,6 +151,11 @@ function useFocus(preview: boolean) {
       setDeadline(null);
     },
     reset: () => {
+      setDeadline(null);
+      setPaused(null);
+      setFinished(false);
+    },
+    selectDuration: () => {
       setDeadline(null);
       setPaused(null);
       setFinished(false);
@@ -201,7 +215,14 @@ export default function Island({
   const [keyboard, setKeyboard] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [tab, setTab] = useState<Tab>(preferences.startPage);
+  const [perfView, setPerfView] = useState<PerformanceView>("overview");
   useEffect(() => setTab(preferences.startPage), [preferences.startPage]);
+  const [localFocusMinutes, setLocalFocusMinutes] =
+    useState<FocusDurationMinutes>(preferences.focusMinutes);
+  useEffect(
+    () => setLocalFocusMinutes(preferences.focusMinutes),
+    [preferences.focusMinutes],
+  );
   const [activityExpanded, setActivityExpanded] = useState(false);
   const [microphoneOpen, setMicrophoneOpen] = useState(false);
   const microphoneApps = snapshot?.microphone?.available
@@ -274,6 +295,9 @@ export default function Island({
     void flush();
   };
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const openTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
   const lastPointer = useRef({ x: 0, y: 0 });
@@ -401,7 +425,29 @@ export default function Island({
   const [dropActive, setDropActive] = useState(false);
   const applyRef = useRef(applySize);
   applyRef.current = applySize;
-  const focus = useFocus(preview);
+  const focus = useFocus(preview, localFocusMinutes);
+  const compactFocusVisible = focus.running && !transient.event && !locating;
+  const widgetClickEnabled = preferences.widgetClickNavigation && !preview;
+  const openFromCompactWidget = (
+    target: WidgetNavigateTarget | { tab: "focus" },
+  ) => {
+    if (openTimer.current) {
+      clearTimeout(openTimer.current);
+      openTimer.current = undefined;
+    }
+    if (closeTimer.current) {
+      clearTimeout(closeTimer.current);
+      closeTimer.current = undefined;
+    }
+    collapseGuard.current.active = false;
+    if (target.tab === "overview") {
+      setPerfView(target.perfView);
+      setTab("overview");
+    } else {
+      setTab(target.tab);
+    }
+    setHover(true);
+  };
   const queue = useActivityQueue(
     activityCandidates(snapshot, focus.finished, Date.now()).filter(
       (entry) => !entry.id.startsWith("microphone:"),
@@ -445,6 +491,7 @@ export default function Island({
     musicContentWidth: hasCompactLyrics ? 268 : 220,
     micVisible: microphoneApps.length > 0,
     badgeVisible: false,
+    focusVisible: compactFocusVisible,
   });
   const compactWidth = measuredCompactWidth ?? fallbackCompactWidth;
   useEffect(() => {
@@ -490,6 +537,7 @@ export default function Island({
           musicContentWidth: hasCompactLyrics ? 268 : 64 + metaWidth,
           micVisible: microphoneApps.length > 0,
           badgeVisible: false,
+          focusVisible: compactFocusVisible,
         });
         setMeasuredCompactWidth((prev) =>
           prev === nextCompact ? prev : nextCompact,
@@ -541,6 +589,7 @@ export default function Island({
     attachment,
     microphoneApps.length,
     queue.entries.length,
+    focus.running,
     tab,
     fallbackCompactWidth,
     estimatedWidgetsWidth,
@@ -556,9 +605,18 @@ export default function Island({
     day: "numeric",
   });
   const weekday = time.toLocaleDateString("zh-CN", { weekday: "short" });
-  useEffect(() => () => clearTimeout(closeTimer.current), []);
+  useEffect(() => {
+    return () => {
+      clearTimeout(closeTimer.current);
+      clearTimeout(openTimer.current);
+    };
+  }, []);
   useEffect(() => {
     const dismiss = () => {
+      if (openTimer.current) {
+        clearTimeout(openTimer.current);
+        openTimer.current = undefined;
+      }
       setMicrophoneOpen(false);
       setMenuOpen(false);
       setKeyboard(false);
@@ -615,6 +673,8 @@ export default function Island({
         perf={perf}
         snapshot={snapshot}
         error={error}
+        view={perfView}
+        onViewChange={setPerfView}
         onQuota={() => setTab("quota")}
         onSources={() => onOpenMain("metrics")}
       />
@@ -635,6 +695,30 @@ export default function Island({
             已完成
           </span>
         )}
+        <div
+          className="island-focus-durations"
+          role="group"
+          aria-label="专注时长"
+        >
+          {focusDurations.map((minutes) => (
+            <button
+              key={minutes}
+              type="button"
+              className="island-focus-duration"
+              aria-pressed={localFocusMinutes === minutes}
+              onClick={() => {
+                setLocalFocusMinutes(minutes);
+                focus.selectDuration();
+                onPreferencesChange?.({
+                  ...preferences,
+                  focusMinutes: minutes,
+                });
+              }}
+            >
+              {minutes} 分钟
+            </button>
+          ))}
+        </div>
         <div className="island-focus-actions">
           <button
             className="island-primary"
@@ -674,6 +758,7 @@ export default function Island({
       data-shader={preferences.shader || undefined}
       data-drop-active={dropActive || undefined}
       data-has-widgets={preferences.widgets.length > 0 || undefined}
+      data-focus-running={compactFocusVisible || undefined}
       data-event={!!transient.event || locating || undefined}
       data-locating={locating || undefined}
       data-music-page={tab === "media" || undefined}
@@ -703,6 +788,16 @@ export default function Island({
       onPointerDownCapture={(event) => {
         if ((event.target as HTMLElement).matches('input[type="range"]'))
           setRangeDragging(true);
+        if (
+          widgetClickEnabled &&
+          openTimer.current &&
+          (event.target as Element).closest(
+            ".island-widget.is-clickable,.island-compact-focus.is-clickable",
+          )
+        ) {
+          clearTimeout(openTimer.current);
+          openTimer.current = undefined;
+        }
       }}
       onDragOver={(event) => {
         if (onWidgetsChange && event.dataTransfer.types.includes(widgetMime)) {
@@ -768,10 +863,39 @@ export default function Island({
           if (moved < 8 && inset < 8) return;
           collapseGuard.current.active = false;
         }
+        const overClickable =
+          widgetClickEnabled &&
+          event.target instanceof Element &&
+          Boolean(
+            event.target.closest(
+              ".island-widget.is-clickable,.island-compact-focus.is-clickable",
+            ),
+          );
+        if (!hover && overClickable) {
+          if (!openTimer.current) {
+            openTimer.current = setTimeout(() => {
+              openTimer.current = undefined;
+              setHover(true);
+            }, 320);
+          }
+          return;
+        }
+        if (openTimer.current) {
+          clearTimeout(openTimer.current);
+          openTimer.current = undefined;
+        }
         setHover(true);
       }}
       onPointerMove={(event) => {
         lastPointer.current = { x: event.clientX, y: event.clientY };
+        const overClickable =
+          widgetClickEnabled &&
+          event.target instanceof Element &&
+          Boolean(
+            event.target.closest(
+              ".island-widget.is-clickable,.island-compact-focus.is-clickable",
+            ),
+          );
         if (!hover && collapseGuard.current.active) {
           const moved = Math.hypot(
             event.clientX - collapseGuard.current.x,
@@ -786,6 +910,21 @@ export default function Island({
           );
           if (moved < 8 && inset < 8) return;
           collapseGuard.current.active = false;
+          if (overClickable) {
+            if (!openTimer.current) {
+              openTimer.current = setTimeout(() => {
+                openTimer.current = undefined;
+                setHover(true);
+              }, 320);
+            }
+            return;
+          }
+          setHover(true);
+          return;
+        }
+        if (!hover && openTimer.current && !overClickable) {
+          clearTimeout(openTimer.current);
+          openTimer.current = undefined;
           setHover(true);
         }
       }}
@@ -799,6 +938,10 @@ export default function Island({
           event.clientY >= rect.top - 4 &&
           event.clientY <= rect.bottom + 4;
         if (stillInFringe) return;
+        if (openTimer.current) {
+          clearTimeout(openTimer.current);
+          openTimer.current = undefined;
+        }
         if (closeTimer.current) return;
         closeTimer.current = setTimeout(() => {
           closeTimer.current = undefined;
@@ -899,8 +1042,20 @@ export default function Island({
             preferences={preferences}
             snapshot={snapshot}
             editable={preview}
+            onNavigate={widgetClickEnabled ? openFromCompactWidget : undefined}
           />
         </div>
+        {!expanded && compactFocusVisible && (
+          <CompactFocusPill
+            remaining={focus.remaining}
+            totalSeconds={focus.totalSeconds}
+            onClick={
+              widgetClickEnabled
+                ? () => openFromCompactWidget({ tab: "focus" })
+                : undefined
+            }
+          />
+        )}
         <nav
           role="tablist"
           aria-label="灵动岛页面"
@@ -1254,7 +1409,7 @@ export default function Island({
           className="island-focus-progress"
           style={
             {
-              "--focus-progress": `${100 * (1 - focus.remaining / 1500)}%`,
+              "--focus-progress": `${Math.max(0, Math.min(100, 100 * (1 - focus.remaining / Math.max(focus.remaining, focus.totalSeconds))))}%`,
             } as CSSProperties
           }
         />
