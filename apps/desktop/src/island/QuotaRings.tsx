@@ -129,12 +129,15 @@ export function ActivityRing({
   const gap = compact ? (count === 3 ? 1.8 : 2.3) : count === 3 ? 2.0 : 2.4;
   const outerRadius = compact ? 27.6 : 27.6;
   const logoSize = compact
-    ? Math.round(size * (count === 3 ? 0.43 : 0.49))
+    ? Math.max(
+        8,
+        Math.round(size * (count === 3 ? 0.31 : count === 2 ? 0.35 : 0.4)),
+      )
     : count === 3
-      ? 16
+      ? Math.round(size * 0.23)
       : count === 2
-        ? 21
-        : 24;
+        ? Math.round(size * 0.28)
+        : Math.round(size * 0.34);
 
   return (
     <div

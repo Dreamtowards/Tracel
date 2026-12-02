@@ -1256,6 +1256,8 @@
 .island-compact-widgets {
   min-width: 0;
   flex: 1;
+  display: flex;
+  justify-content: flex-end;
 }
 .is-expanded .island-compact-widgets,
 .tracel-island:not([data-has-widgets]) .island-compact-widgets {
@@ -1278,6 +1280,7 @@
 .tracel-island:not(.is-expanded)[data-widget-layout="stacked"]
   .island-compact-widgets {
   width: 100%;
+  justify-content: center;
 }
 .tracel-island[data-drop-active] {
   outline: 2px solid #c3d8ec;
@@ -1292,16 +1295,23 @@
   row-gap: 4px;
   font-variant-numeric: tabular-nums;
 }
-.tracel-island:not(.is-expanded) .island-widgets {
-  display: flex;
+.tracel-island:not(.is-expanded) .island-widgets:not(.layout-stacked) {
+  display: inline-flex;
+  justify-content: flex-end;
   flex-wrap: nowrap;
   white-space: nowrap;
+  width: max-content;
   flex: none;
   gap: 8px;
 }
 .island-widgets.layout-stacked {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.tracel-island:not(.is-expanded) .island-widgets.layout-stacked {
+  grid-template-columns: repeat(2, max-content);
+  justify-content: center;
+  width: max-content;
 }
 .island-widget {
   display: inline-flex;
@@ -1461,7 +1471,8 @@
   align-items: center;
   gap: 9px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 0%;
+  overflow: hidden;
   height: 40px;
   animation: island-arrive 260ms ease-out;
 }
@@ -1839,8 +1850,8 @@
   max-width: none;
 }
 .tracel-island:not(.is-expanded)[data-live-media] .island-live-track {
-  flex: 1 1 auto;
-  min-width: 140px;
+  flex: 1 1 0%;
+  min-width: 120px;
 }
 
 .tracel-island .island-header-spectrum {
@@ -3026,13 +3037,22 @@
 .island-ring-svg {
   display: block;
 }
-.island-ring-center {
+.tracel-island .island-ring-center {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--island-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  color: #ffffff;
   pointer-events: none;
+}
+.tracel-island.cream .island-ring-center {
+  color: #1d1d1f;
+}
+.tracel-island .island-ring-center svg {
+  display: block;
+  color: inherit;
 }
 .island-brand-badge-bg {
   fill: #1b1b1f;

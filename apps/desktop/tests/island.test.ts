@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   byteRate,
+  compactIslandWidth,
   currentSample,
   focusRemaining,
   parsePreferences,
@@ -410,4 +411,81 @@ test("quota ring normalization, short reset durations and compactQuotaLabels def
     now,
   );
   assert.deepEqual(cards[0].rings.map((r) => r.label), ["5小时", "每周"]);
+});
+
+test("compactIslandWidth keeps idle widgets tight and caps long music titles/lyrics", () => {
+  const idleNoWidgets = compactIslandWidth({
+    transient: false,
+    attached: false,
+    compactMusic: false,
+    hasLyrics: false,
+    stackedWidgets: false,
+    hasWidgets: false,
+    clockWidth: 42,
+    widgetsWidth: 0,
+    musicContentWidth: 0,
+    micVisible: false,
+    badgeVisible: false,
+  });
+  assert.equal(idleNoWidgets, 88);
+
+  const idleWithWidgets = compactIslandWidth({
+    transient: false,
+    attached: false,
+    compactMusic: false,
+    hasLyrics: false,
+    stackedWidgets: false,
+    hasWidgets: true,
+    clockWidth: 40,
+    widgetsWidth: 106,
+    musicContentWidth: 0,
+    micVisible: false,
+    badgeVisible: false,
+  });
+  assert.equal(idleWithWidgets, 186);
+
+  const longSongNoLyrics = compactIslandWidth({
+    transient: false,
+    attached: false,
+    compactMusic: true,
+    hasLyrics: false,
+    stackedWidgets: false,
+    hasWidgets: false,
+    clockWidth: 40,
+    widgetsWidth: 0,
+    musicContentWidth: 620,
+    micVisible: false,
+    badgeVisible: false,
+  });
+  assert.equal(longSongNoLyrics, 282);
+
+  const shortSongNoLyrics = compactIslandWidth({
+    transient: false,
+    attached: false,
+    compactMusic: true,
+    hasLyrics: false,
+    stackedWidgets: false,
+    hasWidgets: false,
+    clockWidth: 40,
+    widgetsWidth: 0,
+    musicContentWidth: 130,
+    micVisible: false,
+    badgeVisible: false,
+  });
+  assert.equal(shortSongNoLyrics, 220);
+
+  const longSongWithLyrics = compactIslandWidth({
+    transient: false,
+    attached: false,
+    compactMusic: true,
+    hasLyrics: true,
+    stackedWidgets: false,
+    hasWidgets: false,
+    clockWidth: 40,
+    widgetsWidth: 0,
+    musicContentWidth: 500,
+    micVisible: false,
+    badgeVisible: false,
+  });
+  assert.equal(longSongWithLyrics, 314);
 });

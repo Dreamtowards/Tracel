@@ -19,6 +19,7 @@ import {
   Timer,
 } from "lucide-react";
 import {
+  compactIslandWidth,
   focusRemaining,
   timerLabel,
   type IslandPage,
@@ -332,7 +333,9 @@ export default function Island({
   const contentRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const [compactHeight, setCompactHeight] = useState(40);
-  const [compactExtraWidth, setCompactExtraWidth] = useState(0);
+  const [measuredCompactWidth, setMeasuredCompactWidth] = useState<number | null>(
+    null,
+  );
   const [dropActive, setDropActive] = useState(false);
   const applyRef = useRef(applySize);
   applyRef.current = applySize;
@@ -343,53 +346,92 @@ export default function Island({
     ),
   );
   const compactGroups = groupedWidgets(preferences.widgets);
+  const hasCompactLyrics = Boolean(
+    preferences.islandLyrics &&
+      activeCompactLyric &&
+      !media.stale &&
+      media.snapshot?.track?.playing,
+  );
   const estimatedWidgetsWidth = compactGroups.reduce((sum, group, index) => {
-    const gap = index > 0 ? 10 : 0;
+    const gap = index > 0 ? 8 : 0;
     if (group.id.startsWith("quota:")) {
-      return sum + gap + (preferences.compactQuotaLabels ? 86 : 30);
+      return sum + gap + (preferences.compactQuotaLabels ? 78 : 28);
     }
     if (group.id === "quota" && !preferences.compactQuotaLabels) {
-      return sum + gap + 30;
+      return sum + gap + 28;
     }
     if (group.id === "network" || group.id === "disk") {
-      return sum + gap + 78;
+      return sum + gap + 70;
     }
-    return sum + gap + 60;
+    return sum + gap + 50;
   }, 0);
-  const estimatedCompactWidth = Math.min(
-    760,
-    transient.event
-      ? 340
-      : (compactMusic
-          ? (preferences.islandLyrics &&
-            activeCompactLyric &&
-            !media.stale &&
-            media.snapshot?.track?.playing
-              ? 336
-              : 296) + (compactGroups.length ? estimatedWidgetsWidth + 14 : 0)
-          : 98 + (compactGroups.length ? estimatedWidgetsWidth + 14 : 0)) +
-          (tab !== "media" && queue.entries.length ? 26 : 0) +
-          (microphoneApps.length ? 26 : 0),
-  );
-  const compactWidth = Math.min(760, estimatedCompactWidth + compactExtraWidth);
-  useEffect(() => {
-    setCompactExtraWidth(0);
-  }, [
-    preferences.widgets,
-    preferences.compactQuotaLabels,
+  const fallbackCompactWidth = compactIslandWidth({
+    transient: !!transient.event,
+    attached: !!attachment,
     compactMusic,
-    preferences.islandLyrics,
-  ]);
+    hasLyrics: hasCompactLyrics,
+    stackedWidgets: preferences.widgetLayout === "stacked",
+    hasWidgets: compactGroups.length > 0,
+    clockWidth: 42,
+    widgetsWidth: estimatedWidgetsWidth,
+    musicContentWidth: hasCompactLyrics ? 268 : 220,
+    micVisible: microphoneApps.length > 0,
+    badgeVisible: false,
+  });
+  const compactWidth = measuredCompactWidth ?? fallbackCompactWidth;
   useEffect(() => {
     const content = contentRef.current,
       header = headerRef.current;
     if (!content || !header) return;
+    const textWidthOf = (el: HTMLElement | null) => {
+      if (!el || !el.textContent) return 0;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return Math.ceil(range.getBoundingClientRect().width);
+      } catch {
+        return el.scrollWidth;
+      }
+    };
     const measure = () => {
+      let nextCompact = fallbackCompactWidth;
+      if (!expanded) {
+        const clockTimeEl = header.querySelector<HTMLElement>(
+          ".island-clockline time",
+        );
+        const widgetsEl = header.querySelector<HTMLElement>(".island-widgets");
+        const metaTitle = header.querySelector<HTMLElement>(
+          ".island-live-meta strong",
+        );
+        const metaArtist = header.querySelector<HTMLElement>(
+          ".island-live-meta span",
+        );
+        const metaWidth = metaTitle
+          ? textWidthOf(metaTitle) +
+            (metaArtist ? 6 + textWidthOf(metaArtist) : 0)
+          : 180;
+        nextCompact = compactIslandWidth({
+          transient: !!transient.event,
+          attached: !!attachment,
+          compactMusic,
+          hasLyrics: hasCompactLyrics,
+          stackedWidgets: preferences.widgetLayout === "stacked",
+          hasWidgets: compactGroups.length > 0,
+          clockWidth: textWidthOf(clockTimeEl) || 42,
+          widgetsWidth: widgetsEl?.offsetWidth || estimatedWidgetsWidth,
+          musicContentWidth: hasCompactLyrics ? 268 : 64 + metaWidth,
+          micVisible: microphoneApps.length > 0,
+          badgeVisible: false,
+        });
+        setMeasuredCompactWidth((prev) =>
+          prev === nextCompact ? prev : nextCompact,
+        );
+      }
       const height = Math.ceil(header.offsetHeight + content.offsetHeight);
       const nativeHeight = Math.max(64, height);
       const nativeWidth = expanded
         ? preferences.width
-        : Math.min(800, Math.max(preferences.width, compactWidth));
+        : Math.min(800, Math.max(preferences.width, nextCompact));
       if (
         nativeHeight !== sizeRef.current.height ||
         nativeWidth !== sizeRef.current.width
@@ -398,18 +440,35 @@ export default function Island({
       }
       if (!expanded) {
         setCompactHeight(Math.max(40, Math.ceil(header.offsetHeight)));
-        const overflow = Math.ceil(header.scrollWidth - header.clientWidth);
-        if (overflow > 2) {
-          setCompactExtraWidth((prev) => Math.min(360, prev + overflow + 6));
-        }
       }
     };
     const observer = new ResizeObserver(measure);
     observer.observe(content);
     observer.observe(header);
+    const widgetsEl = header.querySelector<HTMLElement>(".island-widgets");
+    if (widgetsEl) observer.observe(widgetsEl);
     measure();
     return () => observer.disconnect();
-  }, [expanded, preferences.width, compactWidth]);
+  }, [
+    expanded,
+    preferences.width,
+    preferences.widgets,
+    preferences.widgetLayout,
+    preferences.compactQuotaLabels,
+    compactMusic,
+    hasCompactLyrics,
+    media.snapshot?.track?.key,
+    media.snapshot?.track?.title,
+    media.snapshot?.track?.artist,
+    media.stale,
+    transient.event,
+    attachment,
+    microphoneApps.length,
+    queue.entries.length,
+    tab,
+    fallbackCompactWidth,
+    estimatedWidgetsWidth,
+  ]);
   const time = new Date(focus.now);
   const clock = time.toLocaleTimeString("zh-CN", {
     hour: "2-digit",

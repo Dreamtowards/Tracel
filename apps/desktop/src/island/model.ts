@@ -481,3 +481,54 @@ export function islandNotices(snapshot: IslandSnapshot | null, now: number) {
     });
   return notices;
 }
+
+export function compactIslandWidth(options: {
+  transient: boolean;
+  attached: boolean;
+  compactMusic: boolean;
+  hasLyrics: boolean;
+  stackedWidgets: boolean;
+  hasWidgets: boolean;
+  clockWidth: number;
+  widgetsWidth: number;
+  musicContentWidth: number;
+  micVisible: boolean;
+  badgeVisible: boolean;
+}): number {
+  if (options.transient) return 320;
+  const paddingX = options.attached ? 48 : 28;
+  const extrasWidth =
+    (options.micVisible ? 30 : 0) + (options.badgeVisible ? 24 : 0);
+
+  if (options.compactMusic) {
+    const minMusic = options.hasLyrics ? 210 : 192;
+    const maxMusic = options.hasLyrics ? 286 : 254;
+    const boundedMusic = Math.max(
+      minMusic,
+      Math.min(maxMusic, Math.ceil(options.musicContentWidth)),
+    );
+    const widgetsPart =
+      options.hasWidgets && !options.stackedWidgets && options.widgetsWidth > 0
+        ? 12 + Math.ceil(options.widgetsWidth)
+        : 0;
+    return Math.min(760, paddingX + boundedMusic + widgetsPart + extrasWidth);
+  }
+
+  if (options.hasWidgets && options.stackedWidgets) {
+    const inner = Math.max(
+      Math.ceil(options.clockWidth) + extrasWidth,
+      Math.ceil(options.widgetsWidth),
+    );
+    return Math.min(760, Math.max(112, paddingX + inner));
+  }
+
+  const clock = Math.max(42, Math.ceil(options.clockWidth));
+  const widgetsPart =
+    options.hasWidgets && options.widgetsWidth > 0
+      ? 10 + Math.ceil(options.widgetsWidth)
+      : 0;
+  return Math.min(
+    760,
+    Math.max(88, paddingX + clock + widgetsPart + extrasWidth),
+  );
+}
