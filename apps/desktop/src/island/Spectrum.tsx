@@ -17,26 +17,31 @@ function fiveBands(raw: number[] | null): number[] | null {
   if (!raw || raw.length !== 8) return null;
   const safe = (v: number) =>
     Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
-  const s = raw.map((v) => Math.max(0, (safe(v) - 0.08) / 0.92));
-  return [
-    s[0],
-    Math.max(s[1], s[2] * 0.92),
-    Math.max(s[3], s[4]),
-    Math.max(s[5], s[6]),
-    Math.max(s[6] * 0.6, s[7]),
+  const s = raw.map((v) => Math.max(0, (safe(v) - 0.1) / 0.9));
+  const rawFive = [
+    s[0] * 0.8 + s[1] * 0.2,
+    s[1] * 0.55 + s[2] * 0.45,
+    s[3] * 0.5 + s[4] * 0.5,
+    s[5] * 0.55 + s[6] * 0.45,
+    s[6] * 0.4 + s[7] * 0.6,
   ];
+  return rawFive.map((v, i) => {
+    const left = rawFive[i - 1] ?? v;
+    const right = rawFive[i + 1] ?? v;
+    return Math.min(1, v * 0.84 + (left + right) * 0.08);
+  });
 }
 
-const BAND_TILT = [0.96, 1.0, 1.04, 1.08, 1.16];
+const BAND_TILT = [0.98, 1.0, 1.02, 1.04, 1.08];
 
 export function useSpectrum(active: boolean) {
   const [state, setState] = useState<SpectrumState | null>(null);
   const smoothed = useRef([0, 0, 0, 0, 0]);
-  const envPeak = useRef(0.28);
+  const envPeak = useRef(0.5);
   useEffect(() => {
     if (!active || !islandNative) {
       smoothed.current = [0, 0, 0, 0, 0];
-      envPeak.current = 0.28;
+      envPeak.current = 0.5;
       setState(null);
       return;
     }
@@ -52,17 +57,17 @@ export function useSpectrum(active: boolean) {
         if (rawBands) {
           const framePeak = Math.max(...rawBands);
           if (framePeak > envPeak.current) {
-            envPeak.current += (framePeak - envPeak.current) * 0.45;
+            envPeak.current += (framePeak - envPeak.current) * 0.35;
           } else {
-            envPeak.current = Math.max(0.26, envPeak.current * 0.985);
+            envPeak.current = Math.max(0.48, envPeak.current * 0.988);
           }
           smoothed.current = smoothed.current.map((prev, i) => {
             const normalized = Math.min(
               1,
               (rawBands[i] / envPeak.current) * BAND_TILT[i],
             );
-            const target = Math.pow(normalized, 1.15);
-            const alpha = target > prev ? 0.82 : 0.38;
+            const target = Math.pow(normalized, 1.2);
+            const alpha = target > prev ? 0.65 : 0.28;
             const blended = prev + (target - prev) * alpha;
             return blended < 0.01 ? 0 : blended;
           });
@@ -84,7 +89,7 @@ export function useSpectrum(active: boolean) {
       epoch++;
       clearTimeout(timer);
       smoothed.current = [0, 0, 0, 0, 0];
-      envPeak.current = 0.28;
+      envPeak.current = 0.5;
       setState(null);
       if (!document.hidden) void poll(epoch);
     };
@@ -117,7 +122,7 @@ export default function Spectrum({ active }: { active: boolean }) {
     >
       {Array.from({ length: 5 }, (_, i) => {
         const level = bands ? bands[i] : 0;
-        const height = active ? 3 + 14 * level : 3;
+        const height = active ? 3 + 13 * level : 3;
         return <i key={i} style={{ height: `${height.toFixed(1)}px` }} />;
       })}
     </div>

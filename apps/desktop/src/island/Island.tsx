@@ -276,7 +276,8 @@ export default function Island({
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
-  const collapseGuard = useRef({ at: 0, x: 0, y: 0 });
+  const lastPointer = useRef({ x: 0, y: 0 });
+  const collapseGuard = useRef({ active: false, x: 0, y: 0 });
   const expanded =
     hover ||
     pinned ||
@@ -287,6 +288,54 @@ export default function Island({
     rangeDragging ||
     microphoneOpen ||
     fileDragOver;
+  useEffect(() => {
+    const clearGuardOnExit = () => {
+      collapseGuard.current.active = false;
+    };
+    document.addEventListener("mouseleave", clearGuardOnExit);
+    return () => document.removeEventListener("mouseleave", clearGuardOnExit);
+  }, []);
+  useEffect(() => {
+    if (!hover) return;
+    const scheduleClose = () => {
+      if (closeTimer.current) return;
+      closeTimer.current = setTimeout(() => {
+        closeTimer.current = undefined;
+        collapseGuard.current = {
+          active: true,
+          x: lastPointer.current.x,
+          y: lastPointer.current.y,
+        };
+        setHover(false);
+      }, 380);
+    };
+    const onDocPointerMove = (event: PointerEvent) => {
+      lastPointer.current = { x: event.clientX, y: event.clientY };
+      const el = localFrame.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const near =
+        event.clientX >= rect.left - 4 &&
+        event.clientX <= rect.right + 4 &&
+        event.clientY >= rect.top - 4 &&
+        event.clientY <= rect.bottom + 4;
+      if (near) {
+        if (closeTimer.current) {
+          clearTimeout(closeTimer.current);
+          closeTimer.current = undefined;
+        }
+      } else {
+        scheduleClose();
+      }
+    };
+    const onDocLeave = () => scheduleClose();
+    document.addEventListener("pointermove", onDocPointerMove);
+    document.addEventListener("mouseleave", onDocLeave);
+    return () => {
+      document.removeEventListener("pointermove", onDocPointerMove);
+      document.removeEventListener("mouseleave", onDocLeave);
+    };
+  }, [hover]);
   const perf = usePerformance(expanded && tab === "overview", snapshot);
   const automatic = preferences.automatic && !pinned;
   const scene = automaticScene(media.stale ? null : media.snapshot, snapshot);
@@ -440,14 +489,20 @@ export default function Island({
       }
       const height = Math.ceil(header.offsetHeight + content.offsetHeight);
       const nativeHeight = Math.max(64, height);
+      const targetWidth = gesture.current
+        ? sizeRef.current.width
+        : preferences.width;
       const nativeWidth = expanded
-        ? preferences.width
-        : Math.min(800, Math.max(preferences.width, nextCompact));
+        ? targetWidth
+        : Math.min(800, Math.max(targetWidth, nextCompact));
       if (
         nativeHeight !== sizeRef.current.height ||
         nativeWidth !== sizeRef.current.width
       ) {
-        applyRef.current({ width: nativeWidth, height: nativeHeight }, "se");
+        applyRef.current(
+          { width: nativeWidth, height: nativeHeight },
+          gesture.current?.edge ?? "se",
+        );
       }
       if (!expanded) {
         setCompactHeight(Math.max(40, Math.ceil(header.offsetHeight)));
@@ -684,8 +739,12 @@ export default function Island({
           setMenuOpen(false);
       }}
       onPointerEnter={(event) => {
-        clearTimeout(closeTimer.current);
-        if (!hover && Date.now() - collapseGuard.current.at < 700) {
+        lastPointer.current = { x: event.clientX, y: event.clientY };
+        if (closeTimer.current) {
+          clearTimeout(closeTimer.current);
+          closeTimer.current = undefined;
+        }
+        if (!hover && collapseGuard.current.active) {
           const moved = Math.hypot(
             event.clientX - collapseGuard.current.x,
             event.clientY - collapseGuard.current.y,
@@ -697,18 +756,50 @@ export default function Island({
             event.clientY - rect.top,
             rect.bottom - event.clientY,
           );
-          if (moved < 6 && inset < 8) return;
+          if (moved < 8 && inset < 8) return;
+          collapseGuard.current.active = false;
         }
         setHover(true);
       }}
+      onPointerMove={(event) => {
+        lastPointer.current = { x: event.clientX, y: event.clientY };
+        if (!hover && collapseGuard.current.active) {
+          const moved = Math.hypot(
+            event.clientX - collapseGuard.current.x,
+            event.clientY - collapseGuard.current.y,
+          );
+          const rect = event.currentTarget.getBoundingClientRect();
+          const inset = Math.min(
+            event.clientX - rect.left,
+            rect.right - event.clientX,
+            event.clientY - rect.top,
+            rect.bottom - event.clientY,
+          );
+          if (moved < 8 && inset < 8) return;
+          collapseGuard.current.active = false;
+          setHover(true);
+        }
+      }}
       onPointerLeave={(event) => {
-        const leaveX = event.clientX;
-        const leaveY = event.clientY;
-        clearTimeout(closeTimer.current);
+        lastPointer.current = { x: event.clientX, y: event.clientY };
+        const rect = event.currentTarget.getBoundingClientRect();
+        const stillInFringe =
+          event.relatedTarget !== null &&
+          event.clientX >= rect.left - 4 &&
+          event.clientX <= rect.right + 4 &&
+          event.clientY >= rect.top - 4 &&
+          event.clientY <= rect.bottom + 4;
+        if (stillInFringe) return;
+        if (closeTimer.current) return;
         closeTimer.current = setTimeout(() => {
-          collapseGuard.current = { at: Date.now(), x: leaveX, y: leaveY };
+          closeTimer.current = undefined;
+          collapseGuard.current = {
+            active: true,
+            x: lastPointer.current.x,
+            y: lastPointer.current.y,
+          };
           setHover(false);
-        }, 360);
+        }, 380);
       }}
       onFocus={(event) => {
         if (event.target.matches(":focus-visible")) setKeyboard(true);
@@ -726,6 +817,10 @@ export default function Island({
           }
           setMenuOpen(false);
           setPinned(false);
+          if (closeTimer.current) {
+            clearTimeout(closeTimer.current);
+            closeTimer.current = undefined;
+          }
           setHover(false);
           setKeyboard(false);
           (document.activeElement as HTMLElement)?.blur();

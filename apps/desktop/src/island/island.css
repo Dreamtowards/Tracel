@@ -2265,7 +2265,7 @@
   border-radius: 999px;
   background: currentColor;
   transition:
-    height 75ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 85ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 200ms ease;
 }
 .island-spectrum[data-available="false"] i {
