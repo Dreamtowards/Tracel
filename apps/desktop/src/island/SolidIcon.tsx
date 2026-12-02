@@ -43,25 +43,23 @@ const ISLAND_PILL_BAR_PATH =
   "M11.2 10.9h6.6a1.1 1.1 0 0 1 0 2.2h-6.6a1.1 1.1 0 0 1 0-2.2Z";
 
 const PIN_BODY_PATH =
-  "M8.5 4.2h7a1.1 1.1 0 0 1 0 2.2l-1 .8v4.2c0 .7 1.7 1.5 2.3 2.6a.85.85 0 0 1-.75 1.2H7.95a.85.85 0 0 1-.75-1.2c.6-1.1 2.3-1.9 2.3-2.6V7.2l-1-.8a1.1 1.1 0 0 1 0-2.2Z";
+  "M8.35 3.75h7.3a1.15 1.15 0 0 1 0 2.3l-1.3.4v4.1c0 1.2 2.3 2.1 2.8 3.2a.9.9 0 0 1-.83 1.2H7.68a.9.9 0 0 1-.83-1.2c.5-1.1 2.8-2 2.8-3.2V6.45l-1.3-.4a1.15 1.15 0 0 1 0-2.3Z";
 
 const GEAR_OUTER_PATH = smoothGearPath();
-const GEAR_HOLE_PATH = "M15.35 12a3.35 3.35 0 1 0-6.7 0 3.35 3.35 0 1 0 6.7 0Z";
+const GEAR_HOLE_PATH = "M15.1 12a3.1 3.1 0 1 0-6.2 0 3.1 3.1 0 1 0 6.2 0Z";
 
 function smoothGearPath() {
   const pts: [number, number][] = [];
   const profile: [number, number][] = [
-    [-25, 7.15],
-    [-18, 7.5],
-    [-13.5, 9.7],
-    [-7, 10.2],
-    [7, 10.2],
-    [13.5, 9.7],
-    [18, 7.5],
-    [25, 7.15],
+    [-18, 7.35],
+    [-13.2, 7.55],
+    [-8.8, 9.75],
+    [8.8, 9.75],
+    [13.2, 7.55],
+    [18, 7.35],
   ];
-  for (let lobe = 0; lobe < 6; lobe++) {
-    const base = lobe * 60 - 90;
+  for (let lobe = 0; lobe < 8; lobe++) {
+    const base = lobe * 45 - 90;
     for (const [offset, radius] of profile) {
       const rad = ((base + offset) * Math.PI) / 180;
       pts.push([12 + Math.cos(rad) * radius, 12 + Math.sin(rad) * radius]);
@@ -186,19 +184,20 @@ function renderGlyph(name: Glyph, filled: boolean) {
       );
     case "pin":
       return (
-        <g transform="rotate(45 12 12)">
+        <g>
           <path
             d={PIN_BODY_PATH}
             fill={filled ? "currentColor" : "none"}
             stroke={filled ? "none" : "currentColor"}
-            strokeWidth={1.65}
+            strokeWidth={1.55}
+            strokeLinecap="round"
             strokeLinejoin="round"
           />
           <path
-            d="M12 15.1v5.5"
+            d="M12 14.95v5.55"
             fill="none"
             stroke="currentColor"
-            strokeWidth={1.7}
+            strokeWidth={filled ? 1.75 : 1.6}
             strokeLinecap="round"
           />
         </g>
@@ -215,7 +214,7 @@ function renderGlyph(name: Glyph, filled: boolean) {
           d={`${GEAR_OUTER_PATH} ${GEAR_HOLE_PATH}`}
           fill="none"
           stroke="currentColor"
-          strokeWidth={1.6}
+          strokeWidth={1.5}
           strokeLinejoin="round"
         />
       );

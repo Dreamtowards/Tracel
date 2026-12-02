@@ -276,6 +276,7 @@ export default function Island({
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
+  const collapseGuard = useRef({ at: 0, x: 0, y: 0 });
   const expanded =
     hover ||
     pinned ||
@@ -682,12 +683,32 @@ export default function Island({
         if (!(event.target as HTMLElement).closest(".island-context-menu"))
           setMenuOpen(false);
       }}
-      onPointerEnter={() => {
+      onPointerEnter={(event) => {
         clearTimeout(closeTimer.current);
+        if (!hover && Date.now() - collapseGuard.current.at < 700) {
+          const moved = Math.hypot(
+            event.clientX - collapseGuard.current.x,
+            event.clientY - collapseGuard.current.y,
+          );
+          const rect = event.currentTarget.getBoundingClientRect();
+          const inset = Math.min(
+            event.clientX - rect.left,
+            rect.right - event.clientX,
+            event.clientY - rect.top,
+            rect.bottom - event.clientY,
+          );
+          if (moved < 6 && inset < 8) return;
+        }
         setHover(true);
       }}
-      onPointerLeave={() => {
-        closeTimer.current = setTimeout(() => setHover(false), 280);
+      onPointerLeave={(event) => {
+        const leaveX = event.clientX;
+        const leaveY = event.clientY;
+        clearTimeout(closeTimer.current);
+        closeTimer.current = setTimeout(() => {
+          collapseGuard.current = { at: Date.now(), x: leaveX, y: leaveY };
+          setHover(false);
+        }, 360);
       }}
       onFocus={(event) => {
         if (event.target.matches(":focus-visible")) setKeyboard(true);
