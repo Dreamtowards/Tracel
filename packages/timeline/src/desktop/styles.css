@@ -205,12 +205,16 @@ a { color: inherit; text-decoration: none; }
 .desktop-ui .tx-icon-button:active:not(:disabled) { background: var(--fill-active); }
 
 .desktop-ui .tx-segmented {
+  align-items: center;
   background: var(--fill-subtle);
   border-radius: calc(var(--radius-control) + 1px);
   padding: 2px;
   gap: 2px;
 }
 .desktop-ui .tx-segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: calc(var(--control-height) - 4px);
   padding: 2px 10px;
   border-radius: var(--radius-item);
@@ -218,6 +222,10 @@ a { color: inherit; text-decoration: none; }
   font-size: 12px;
   font-weight: 500;
   transition: background-color 130ms ease, color 130ms ease;
+}
+.desktop-ui .tx-tools button {
+  min-width: 28px;
+  padding: 2px 8px;
 }
 .desktop-ui .tx-segmented button:hover:not(.active) { color: var(--text-secondary); background: rgba(255, 255, 255, 0.03); }
 .desktop-ui .tx-segmented button.active {
@@ -231,6 +239,14 @@ a { color: inherit; text-decoration: none; }
 }
 .desktop-ui .tx-text-button { color: var(--text-secondary) !important; }
 .desktop-ui .tx-text-button:hover { color: var(--text) !important; }
+.desktop-ui .tx-toolbar .tx-text-button {
+  min-height: var(--control-height);
+  padding: 0 9px;
+  border-radius: var(--radius-control);
+  font-size: 12px !important;
+}
+.desktop-ui .tx-live-button { color: var(--muted) !important; }
+.desktop-ui .tx-live-button[aria-pressed="true"] { color: var(--text) !important; }
 
 /* Timeline layout: clean flush regions separated by quiet structural hairlines */
 .desktop-ui .tx-main-timeline {
@@ -285,19 +301,13 @@ a { color: inherit; text-decoration: none; }
   background: var(--surface);
 }
 .desktop-ui .tx-main-timeline .tx-timeline-heading,
-.desktop-ui .tx-main-timeline .tx-timeline-bottom,
-.desktop-ui .tx-main-timeline .tx-inspector-title,
-.desktop-ui .tx-main-timeline .tx-inspector-foot { flex-shrink: 0; }
+.desktop-ui .tx-main-timeline .tx-inspector-title { flex-shrink: 0; }
 .desktop-ui .tx-timeline-heading,
 .desktop-ui .tx-inspector-title {
   height: 34px;
+  padding-right: 6px;
   background: var(--surface);
   border-bottom: 1px solid var(--border-hairline);
-}
-.desktop-ui .tx-timeline-bottom,
-.desktop-ui .tx-inspector-foot {
-  border-top: 1px solid var(--border-hairline);
-  background: var(--surface);
 }
 .desktop-ui .tx-main-timeline .tx-timeline-scroll { flex: 1; height: auto; min-height: 0; max-height: none; }
 .desktop-ui .tx-main-timeline .tx-inspector {
@@ -314,6 +324,7 @@ a { color: inherit; text-decoration: none; }
   .desktop-ui .tx-main-timeline .tx-timeline-scroll { flex: none; height: 420px; }
   .desktop-ui .tx-main-timeline .tx-inspector { width: 100%; border-left: 0; border-top: 1px solid var(--border-hairline); }
   .desktop-ui .tx-main-timeline .tx-inspector-body { max-height: 320px; }
+  .desktop-ui .tx-status-meta { display: none; }
 }
 
 .desktop-ui .tx-summary-strip {
@@ -334,8 +345,8 @@ a { color: inherit; text-decoration: none; }
   border-radius: var(--radius-control);
 }
 .desktop-ui .tx-status {
-  height: 28px;
-  padding: 0 18px;
+  min-height: 28px;
+  padding: 4px 18px;
   background: var(--surface-subtle);
 }
 .desktop-ui .tx-export-error { margin: 0; padding: 8px 12px; color: #eeb8ad; }
@@ -369,11 +380,13 @@ a { color: inherit; text-decoration: none; }
 .desktop-ui .tx-display-settings label,
 .desktop-ui .tx-display-settings header,
 .desktop-ui .tx-media-item div > span,
-.desktop-ui .tx-inspector-foot,
 .desktop-ui .tx-display-settings > p,
 .desktop-ui .tx-display-settings small { color: var(--muted); }
 .desktop-ui .tx-display-settings output { color: var(--text); }
 .desktop-ui .tx-display-settings input { accent-color: var(--primary); }
+.desktop-ui .ui-slider-track { background: rgba(255, 255, 255, 0.14); }
+.desktop-ui .ui-slider-range { background: var(--primary); }
+.desktop-ui .ui-slider-thumb { border-color: var(--primary); background: var(--surface); }
 .desktop-ui .tx-hover-cursor {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 55%, transparent);
@@ -394,21 +407,20 @@ a { color: inherit; text-decoration: none; }
 
 /* Unified typography & tabular numerals */
 .desktop-ui .tx-overview-heading, .desktop-ui .tx-overview-days button, .desktop-ui .tx-axis-label,
-.desktop-ui .tx-zoom-label, .desktop-ui .tx-timeline-heading small, .desktop-ui .tx-timeline-hint,
-.desktop-ui .tx-track-label small, .desktop-ui .tx-timeline-bottom, .desktop-ui .tx-status,
-.desktop-ui .tx-inspector-foot, .desktop-ui .tx-section-heading, .desktop-ui .tx-display-settings output,
+.desktop-ui .tx-timeline-heading small, .desktop-ui .tx-timeline-hint,
+.desktop-ui .tx-track-label small, .desktop-ui .tx-status,
+.desktop-ui .tx-section-heading, .desktop-ui .tx-display-settings output,
 .desktop-ui .tx-summary-strip label, .desktop-ui .tx-summary-detail {
   font-family: var(--font-ui);
   letter-spacing: 0;
 }
 .desktop-ui .tx-overview-heading, .desktop-ui .tx-axis-label, .desktop-ui .tx-track-label small,
-.desktop-ui .tx-timeline-bottom, .desktop-ui .tx-status, .desktop-ui .tx-inspector-foot,
+.desktop-ui .tx-status,
 .desktop-ui .tx-section-heading, .desktop-ui .tx-summary-detail { font-size: 10px; }
 .desktop-ui .tx-axis-label span { font-size: 9px; }
 .desktop-ui .tx-small-badge { font-size: 8px; }
 .desktop-ui .tx-track-label.tx-group button { font: 500 10px var(--font-ui); letter-spacing: .2px; }
 
-.desktop-ui .tx-zoom-label,
 .desktop-ui .tx-range > strong,
 .desktop-ui .tx-active-summary strong,
 .desktop-ui .tx-summary-strip strong,
@@ -782,5 +794,5 @@ a { color: inherit; text-decoration: none; }
   .audio-defaults { grid-template-columns: 1fr; gap: 20px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .ui-switch, .ui-switch-thumb, .desktop-navigation button, .ui-button, .desktop-ui .tx-button, .desktop-ui .tx-icon-button, .desktop-ui .tx-segmented button, .ui-select-trigger, .ui-date-trigger, .accent-swatch { transition: none; }
+  .ui-switch, .ui-switch-thumb, .ui-slider-thumb, .desktop-navigation button, .ui-button, .desktop-ui .tx-button, .desktop-ui .tx-icon-button, .desktop-ui .tx-segmented button, .ui-select-trigger, .ui-date-trigger, .accent-swatch { transition: none; }
 }

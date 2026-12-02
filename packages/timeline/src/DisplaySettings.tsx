@@ -1,5 +1,7 @@
+import { useId } from "react";
 import { useI18n } from "./i18n";
 import { RotateCcw, SlidersHorizontal, X } from "lucide-react";
+import { Slider } from "./desktop/components/ui/Slider";
 
 export type TimelineAppearance = {
   padding: number;
@@ -30,6 +32,7 @@ export function DisplaySettings({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const baseId = useId();
   return (
     <section
       className="tx-display-settings"
@@ -50,47 +53,53 @@ export function DisplaySettings({
         </button>
       </header>
       <p>{t("Less space. More context. Changes apply immediately.")}</p>
-      <label>
-        {t("Lane vertical padding")}{" "}<output>{value.padding} px</output>
-        <input
-          aria-label={t("Lane vertical padding")}
-          type="range"
+      <div className="tx-setting-slider">
+        <div className="tx-setting-slider-head">
+          <label id={`${baseId}-padding`}>{t("Lane vertical padding")}</label>
+          <output>{value.padding} px</output>
+        </div>
+        <Slider
+          aria-labelledby={`${baseId}-padding`}
           min={0}
           max={12}
-          value={value.padding}
-          onChange={(e) =>
-            onChange({ ...value, padding: Number(e.target.value) })
-          }
+          step={1}
+          value={[value.padding]}
+          onValueChange={([padding]) => onChange({ ...value, padding })}
         />
         <small>{t("Applied above and below each lane’s content.")}</small>
-      </label>
-      <label>
-        {t("App row height")}{" "}<output>{value.backgroundHeight} px</output>
-        <input
-          aria-label={t("App row height")}
-          type="range"
+      </div>
+      <div className="tx-setting-slider">
+        <div className="tx-setting-slider-head">
+          <label id={`${baseId}-row-height`}>{t("App row height")}</label>
+          <output>{value.backgroundHeight} px</output>
+        </div>
+        <Slider
+          aria-labelledby={`${baseId}-row-height`}
           min={14}
           max={32}
           step={2}
-          value={value.backgroundHeight}
-          onChange={(e) =>
-            onChange({ ...value, backgroundHeight: Number(e.target.value) })
+          value={[value.backgroundHeight]}
+          onValueChange={([backgroundHeight]) =>
+            onChange({ ...value, backgroundHeight })
           }
         />
-      </label>
-      <label>
-        {t("Context brightness")}{" "}<output>{value.contextOpacity}%</output>
-        <input
-          aria-label={t("Context brightness")}
-          type="range"
+      </div>
+      <div className="tx-setting-slider">
+        <div className="tx-setting-slider-head">
+          <label id={`${baseId}-context-opacity`}>{t("Context brightness")}</label>
+          <output>{value.contextOpacity}%</output>
+        </div>
+        <Slider
+          aria-labelledby={`${baseId}-context-opacity`}
           min={35}
           max={100}
-          value={value.contextOpacity}
-          onChange={(e) =>
-            onChange({ ...value, contextOpacity: Number(e.target.value) })
+          step={1}
+          value={[value.contextOpacity]}
+          onValueChange={([contextOpacity]) =>
+            onChange({ ...value, contextOpacity })
           }
         />
-      </label>
+      </div>
       <label className="tx-setting-check">
         <span>
           {t("Show duration in app lanes")}<small>{t("When there is enough horizontal space.")}</small>

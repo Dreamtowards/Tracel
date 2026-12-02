@@ -30,6 +30,7 @@
     "./desktop/components/ui/ContextMenu": "./src/desktop/components/ui/ContextMenu.tsx",
     "./desktop/components/ui/Popover": "./src/desktop/components/ui/Popover.tsx",
     "./desktop/components/ui/Select": "./src/desktop/components/ui/Select.tsx",
+    "./desktop/components/ui/Slider": "./src/desktop/components/ui/Slider.tsx",
     "./desktop/components/ui/Switch": "./src/desktop/components/ui/Switch.tsx",
     "./desktop/Audio": "./src/desktop/Audio.tsx",
     "./desktop/gpuNames": "./src/desktop/gpuNames.ts",
@@ -58,6 +59,7 @@
     "@radix-ui/react-context-menu": "^2.4.1",
     "@radix-ui/react-popover": "^1.3.1",
     "@radix-ui/react-select": "^2.4.1",
+    "@radix-ui/react-slider": "^1.6.1",
     "@radix-ui/react-switch": "^1.4.1",
     "react-day-picker": "^10.0.2",
     "@radix-ui/react-tooltip": "^1.4.1"

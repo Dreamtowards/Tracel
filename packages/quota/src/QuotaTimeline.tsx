@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Download, Eraser, Focus, Hand, Info, Maximize2, MousePointer2, PanelRightClose, PanelRightOpen, Pencil, Radio, RotateCcw, TriangleAlert, X, ZoomIn, ZoomOut } from "lucide-react";
-import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, followRange, metricSampleAt, zoomRange, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
+import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Download, Eraser, Focus, Hand, Info, MousePointer2, PanelRightOpen, Pencil, Radio, RotateCcw, TriangleAlert, X, ZoomIn } from "lucide-react";
+import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, followRange, metricSampleAt, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
@@ -179,7 +179,6 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     const day = new Date(`${dateValue}T12:00:00`); day.setDate(day.getDate() + offset);
     chooseDate(quotaDateKey(day.getTime()));
   };
-  const zoom = (factor: number) => changeView(zoomRange(view, factor, (view.start + view.end) / 2, bounds));
   const span = view.end - view.start;
   const delta = stats.change === null ? "—" : `${stats.change > 0 ? "+" : ""}${stats.change.toFixed(1)} ${track.unit === "%" ? "个百分点" : track.unit}`;
   const missingSeconds = stats.elapsedSeconds * (1 - stats.coverage);
@@ -244,19 +243,14 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           <div className="tx-date-controls"><button className="tx-icon-button" aria-label="前一天" title="前一天" disabled={dateValue <= firstDate} onClick={() => shiftDate(-1)}><ChevronLeft size={15} /></button><DatePicker value={dateValue} min={firstDate} max={lastDate} onChange={chooseDate} /><button className="tx-icon-button" aria-label="后一天" title="后一天" disabled={dateValue >= lastDate} onClick={() => shiftDate(1)}><ChevronRight size={15} /></button></div>
           <div className="tx-separator" />
           <div className="tx-segmented">{presets.map(item => <button key={item.label} className={Math.abs(span - item.seconds) < 1 ? "active" : ""} aria-pressed={Math.abs(span - item.seconds) < 1} onClick={() => preset(item.seconds)}>{item.label}</button>)}</div>
+          <div className="tx-separator" />
           <div className="quota-follow-controls">{historical
             ? <button className="tx-text-button quota-follow" onClick={historyControls?.onReturn}><Radio size={14} />返回实时</button>
             : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); setFollowing(value => !value); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button><QuotaFreshness sampledAt={sourceSampledAt} /></>}</div>
           </div>
           <div className="quota-header-end">
           {informationTip}
-          <div className="quota-toolbar-tools">
           <div className="tx-segmented quota-modes"><button className={mode === "select" ? "active" : ""} aria-label="选区模式" title="选择时间范围" aria-pressed={mode === "select"} onClick={() => setMode("select")}><MousePointer2 size={14} /></button><button className={mode === "pan" ? "active" : ""} aria-label="平移模式" title="平移时间轴" aria-pressed={mode === "pan"} onClick={() => setMode("pan")}><Hand size={14} /></button></div>
-          <div className="tx-separator" />
-          <button className="tx-icon-button" aria-label="放大时间轴" onClick={() => zoom(1 / 1.5)}><ZoomIn size={16} /></button><button className="tx-icon-button" aria-label="缩小时间轴" onClick={() => zoom(1.5)}><ZoomOut size={16} /></button>
-          <button className="tx-icon-button" aria-label="全部时间" title="显示全部历史与已知重置" onClick={() => { changeView(bounds); setSelection(null); }}><Maximize2 size={15} /></button>
-          </div>
-            <button className="tx-icon-button" aria-label={inspector ? "收起范围详情" : "展开范围详情"} title={inspector ? "收起范围详情" : "展开范围详情"} aria-expanded={inspector} aria-controls="quota-inspector" onClick={() => setInspector(value => !value)}>{inspector ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}</button>
           </div>
         </header>
         <section className="tx-overview" aria-label="额度总览">

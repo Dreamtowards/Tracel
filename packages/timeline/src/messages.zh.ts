@@ -107,6 +107,8 @@ export const timelineZh: Readonly<Record<string, string>> = {
   "Zoom in": "放大",
   "Fit all data": "显示全部数据",
   "Toggle inspector": "切换分析面板",
+  "Open inspector": "展开分析面板",
+  "Close inspector": "关闭分析面板",
   "OCT 08 – OCT 14, 2026": "2026年10月8日 — 14日",
   "7 days": "7天",
   "Overview viewport position": "概览视口位置",

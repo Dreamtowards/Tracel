@@ -17,19 +17,17 @@ import {
   ChevronRight,
   Code2,
   Command,
+  Eraser,
   Figma,
   Focus,
   Globe,
   Hand,
   HelpCircle,
   Maximize2,
-  Minus,
   Monitor,
   MousePointer2,
   Music2,
-  PanelRightClose,
   PanelRightOpen,
-  Plus,
   Radio,
   SlidersHorizontal,
   Terminal,
@@ -45,7 +43,6 @@ import {
   DAY,
   clampRange,
   followRange,
-  zoomRange,
   clock,
   dateLabel,
   duration,
@@ -256,7 +253,6 @@ export default function Explorer({
       </main>
     );
   const selectedApp = displayApps.find((a) => a.memberIds.includes(focus ?? ""));
-  const coverage = data.kind === "recorded" ? Math.max(0, ...Object.values(stats.metrics).map((metric) => metric.coverage)) : stats.metrics.cpu.coverage;
   const recorded = data.kind === "recorded";
   const transferSize = (value: number) => recorded
     ? value >= 1024 ? `${(value / 1024).toFixed(2)} GiB` : `${value.toFixed(1)} MiB`
@@ -293,10 +289,6 @@ export default function Explorer({
     setPreset("Custom");
     setDay(Math.min(6, Math.floor((next.start + next.end) / 2 / DAY)));
   };
-  const zoom = (factor: number) =>
-    changeView(
-      zoomRange(view, factor, (view.start + view.end) / 2, data.bounds),
-    );
   const exportBlocked = exporting || !!history && (!history.analysis || history.loading || history.analysis.pending || statsRange.start!==range.start || statsRange.end!==range.end);
   const exportSelection = async () => {
     if (exporting) return;
@@ -508,7 +500,7 @@ export default function Explorer({
                 </button>
               ))}
             </div>
-            {recorded && <><div className="tx-separator" /><button className="tx-text-button" aria-pressed={follow} title={t(follow ? "Pause live following" : "Jump to today and follow new records")} onClick={() => {
+            {recorded && <><div className="tx-separator" /><button className="tx-text-button tx-live-button" aria-pressed={follow} title={t(follow ? "Pause live following" : "Jump to today and follow new records")} onClick={() => {
               if (follow) { setFollow(false); return; }
               calendar?.onChange(calendar.max); setFollow(true); setSelection(null);
               if (calendar?.value === calendar?.max) setView(current => followRange(current, data.initialView?.end ?? data.bounds.end, data.bounds));
@@ -522,12 +514,14 @@ export default function Explorer({
             </>}
             <div className="tx-settings-anchor">
               <button
-                className={`tx-button ${settings ? "tx-settings-active" : ""}`}
+                className={`tx-icon-button ${settings ? "tx-settings-active" : ""}`}
                 aria-label={t("Display settings")}
+                title={t("Display settings")}
                 aria-expanded={settings}
                 onClick={() => setSettings(!settings)}
               >
-                <SlidersHorizontal size={14} /> {" "}{t("Display")}</button>
+                <SlidersHorizontal size={16} />
+              </button>
               {settings && (
                 <DisplaySettings
                   categoryColors={categories ? categoryColors : undefined}
@@ -556,44 +550,6 @@ export default function Explorer({
                 <Hand size={14} />
               </button>
             </div>
-            <div className="tx-separator" />
-            <button
-              className="tx-icon-button"
-              aria-label={t("Zoom out")}
-              onClick={() => zoom(1.5)}
-            >
-              <Minus size={15} />
-            </button>
-            <span className="tx-zoom-label">
-              {duration(view.end - view.start)}
-            </span>
-            <button
-              className="tx-icon-button"
-              aria-label={t("Zoom in")}
-              onClick={() => zoom(1 / 1.5)}
-            >
-              <Plus size={15} />
-            </button>
-            <button
-              className="tx-icon-button"
-              aria-label={t("Fit all data")}
-              title={t("Fit all data")}
-              onClick={() => history ? changeView(history.overviewRange) : navigate(day, "Week")}
-            >
-              <Maximize2 size={14} />
-            </button>
-            <button
-              className="tx-icon-button"
-              aria-label={t("Toggle inspector")}
-              title={t("Toggle inspector")}
-              onClick={() => setInspector(!inspector)}
-            >
-              {inspector ? (
-                <PanelRightClose size={17} />
-              ) : (
-                <PanelRightOpen size={17} />
-              )}
-            </button>
           </div>
           {compact && exportError && <p className="tx-export-error" role="alert">{t("Could not save the export. Please try again.")}</p>}
           {dataError && <p role="alert" className="tx-export-error">{dataError}</p>}
@@ -659,13 +615,31 @@ export default function Explorer({
                       : clock(view.end)}
                   </small>
                 </span>
-                <span className="tx-timeline-hint">
-                  {t(recorded ? "Measured system metrics" : view.end - view.start > DAY * 2
-                    ? "Aggregated activity"
-                    : view.end - view.start < 7200
-                      ? "Context detail"
-                      : "Application intervals")}{" "}
-                  <span>·</span> {" "}{t(recorded ? "2s nominal samples" : "30s samples")}</span>
+                <span className="tx-timeline-heading-end">
+                  <span className="tx-timeline-hint">
+                    {t(recorded ? "Measured system metrics" : view.end - view.start > DAY * 2
+                      ? "Aggregated activity"
+                      : view.end - view.start < 7200
+                        ? "Context detail"
+                        : "Application intervals")}{" "}
+                    <span>·</span> {" "}{t(recorded ? "2s nominal samples" : "30s samples")}
+                  </span>
+                  {!inspector && (
+                    <button
+                      className="tx-icon-button"
+                      aria-label={t("Open inspector")}
+                      title={t("Open inspector")}
+                      aria-expanded={false}
+                      aria-controls="tx-inspector"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setInspector(true);
+                      }}
+                    >
+                      <PanelRightOpen size={16} />
+                    </button>
+                  )}
+                </span>
               </div>
               <Timeline
                 renderTrackHeaders={renderTrackHeaders}
@@ -682,35 +656,36 @@ export default function Explorer({
                 onSelect={(range) => { setSelection(range); if (range) setFollow(false); }}
                 onFocus={setFocus}
               />
-              <div className="tx-timeline-bottom">
-                <span>
-                  <MousePointer2 size={12} /> {" "}{t("Drag to select")}{" "}<kbd>Alt</kbd> {" "}{t("drag to pan")}{" "}<span>·</span> {" "}{t("Scroll to zoom")}</span>
-                <button
-                  className="tx-text-button"
-                  onClick={() => setHelp(true)}
-                >
-                  {t("Shortcuts")}{" "}<HelpCircle size={12} />
-                </button>
-              </div>
             </section>
             {inspector && (
-              <aside className="tx-inspector" aria-busy={!!history?.analysis?.pending || statsRange.start!==range.start || statsRange.end!==range.end}>
+              <aside id="tx-inspector" className="tx-inspector" aria-busy={!!history?.analysis?.pending || statsRange.start!==range.start || statsRange.end!==range.end}>
                 <div className="tx-inspector-title">
                   <span>
                     <Focus size={15} />{" "}
                     {t(statsSelected ? "Selection inspector" : "Range overview")}
                   </span>
-                  {selection ? (
+                  <div className="tx-inspector-actions">
+                    {selection ? (
+                      <button
+                        aria-label={t("Clear selection")}
+                        title={t("Clear selection")}
+                        className="tx-icon-button"
+                        onClick={() => setSelection(null)}
+                      >
+                        <Eraser size={14} />
+                      </button>
+                    ) : (
+                      <span className="tx-small-badge">{t("VISIBLE RANGE")}</span>
+                    )}
                     <button
-                      aria-label={t("Clear selection")}
+                      aria-label={t("Close inspector")}
+                      title={t("Close inspector")}
                       className="tx-icon-button"
-                      onClick={() => setSelection(null)}
+                      onClick={() => setInspector(false)}
                     >
                       <X size={14} />
                     </button>
-                  ) : (
-                    <span className="tx-small-badge">{t("VISIBLE RANGE")}</span>
-                  )}
+                  </div>
                 </div>
                 <div className="tx-range">
                   <strong>
@@ -1009,14 +984,6 @@ export default function Explorer({
                     </>
                   )}
                 </div>
-                <div className="tx-inspector-foot">
-                  <span className="tx-live-dot" />{" "}
-                  {(
-                    (coverage / Math.max(0.001, statsRange.end - statsRange.start)) *
-                    100
-                  ).toFixed(1)}
-                  {t(recorded ? "% best metric coverage" : "% metric coverage")}{" "}<span>{t("System subject")}</span>
-                </div>
               </aside>
             )}
           </div>
@@ -1096,7 +1063,16 @@ export default function Explorer({
             <span>
               <span className="tx-live-dot" /> {localDataLabel}{" "}
               <span>·</span> {" "}{t(recorded ? "SQLite · saved locally" : "Deterministic demo")}</span>
-            <span>
+            <span className="tx-status-hints">
+              <MousePointer2 size={12} /> {" "}{t("Drag to select")}{" "}<kbd>Alt</kbd> {" "}{t("drag to pan")}{" "}<span>·</span> {" "}{t("Scroll to zoom")}
+              <button
+                className="tx-text-button"
+                onClick={() => setHelp(true)}
+              >
+                {t("Shortcuts")}{" "}<HelpCircle size={12} />
+              </button>
+            </span>
+            <span className="tx-status-meta">
               {data.metrics.length.toLocaleString(locale === "en" ? "en-US" : locale)} {" "}{t(recorded ? "metric intervals" : "samples")}{" "}
               <span>·</span> {data.activity.length} {" "}{t("intervals")}{" "}<span>·</span>{" "}
               {t(selection ? "Selection statistics" : "Visible range statistics")}
