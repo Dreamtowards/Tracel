@@ -15,7 +15,7 @@ import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
 import "./quota.css";
 
-const palette = { background: "#111113", grid: "#232326", divider: "#29292d", group: "#19191c", focus: "#d4d4d812", selection: "#d4d4d8", text: "#ececef", muted: "#a1a1aa" };
+const palette = { background: "#161619", grid: "#222227", divider: "#232328", group: "#1c1c20", focus: "#d4d4d814", selection: "#d4d4d8", text: "#ededf0", muted: "#8b8b96" };
 const appearance = { padding: 3, backgroundHeight: 16, contextOpacity: 72, durationLabels: true, currentTime: false };
 const presets = [{ label: "1 小时", seconds: 3600 }, { label: "1 天", seconds: 86400 }, { label: "7 天", seconds: 7 * 86400 }, { label: "30 天", seconds: 30 * 86400 }];
 const messages = { "Sample": "采样", "TRACKS": "额度轨道", "Capture date": "日期", "Choose capture date": "选择日期", "Overview time range": "总览时间范围", "Scroll to zoom overview; Shift-scroll to pan": "滚轮缩放总览跨度；Shift + 滚轮平移总览" };

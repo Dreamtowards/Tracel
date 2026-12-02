@@ -1,45 +1,59 @@
-.quota-loading { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 12px; background: #111113; color: #ececef; font: 16px/1.6 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+.quota-loading { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 12px; background: #0e0e10; color: #ededf0; font: 16px/1.6 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
 .quota-loading h1, .quota-loading p { margin: 0; }
-.quota-loading p { color: #a1a1aa; }
-.quota-root { --primary: #d4d4d8; --primary-foreground: #18181b; --surface: #18181b; --border: #27272a; --text: #ececef; --muted: #a1a1aa; }
-.quota-root > .quota-app { min-height: 0; font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
-.quota-header-end { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 8px; color: #a1a1aa; font-size: 12px; }
+.quota-loading p { color: #8b8b96; }
+.quota-root {
+  --bg-frame: #0e0e10;
+  --primary: #d4d4d8;
+  --primary-foreground: #161619;
+  --surface: #161619;
+  --surface-elevated: #1c1c20;
+  --surface-overlay: rgba(28, 28, 32, 0.9);
+  --border-hairline: rgba(255, 255, 255, 0.06);
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border: var(--border-hairline);
+  --text: #ededf0;
+  --muted: #8b8b96;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI Variable", "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+}
+.quota-root > .quota-app { min-height: 0; font-family: var(--font-ui); }
+.quota-header-end { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .quota-header-end > button, .quota-info { flex-shrink: 0; }
 .quota-info { display: flex; }
 .quota-toolbar-tools { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .quota-toolbar-tools > * { flex-shrink: 0; }
 .quota-info > .tx-icon-button { width: 28px; height: 28px; }
-.quota-info-content { display: none; position: absolute; top: calc(100% + 5px); right: 0; z-index: 50; width: 330px; max-width: calc(100vw - 40px); padding: 10px 14px; border: 1px solid #41414a; border-radius: 8px; background: #242429; color: #c4c4cd; box-shadow: 0 8px 24px #0005; font-size: 12px; line-height: 1.7; }
+.quota-info-content { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; width: 330px; max-width: calc(100vw - 40px); padding: 10px 14px; border: 0; border-radius: 10px; background: var(--surface-overlay); backdrop-filter: blur(18px) saturate(140%); color: #c4c4cd; box-shadow: inset 0 0 0 1px var(--border-subtle), inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 12px 32px rgba(0, 0, 0, 0.45); font-size: 12px; line-height: 1.7; }
 .quota-info-content::before { content: ""; position: absolute; inset: -8px 0 auto; height: 8px; }
 .quota-info-content p { margin: 5px 0; }
 .quota-info:hover .quota-info-content, .quota-info:focus-within .quota-info-content { display: block; }
 .quota-main { flex: 1; }
-.quota-root .quota-toolbar { min-height: 44px; flex-shrink: 0; flex-wrap: nowrap; gap: 10px; }
+.quota-root .quota-toolbar { min-height: 40px; flex-shrink: 0; flex-wrap: nowrap; gap: 10px; }
 .quota-toolbar-actions { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .quota-toolbar-actions > * { flex-shrink: 0; }
-.quota-root .tx-segmented button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; font-size: 13px; }
-.quota-root .quota-follow { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; min-height: 30px; white-space: nowrap; color: #a1a1aa; font: inherit !important; }
-.quota-root .quota-follow[aria-pressed="true"] { color: #e4e4e7; }
-.quota-follow-controls { display: flex; align-items: center; font: 12px/16px "Segoe UI", "Microsoft YaHei UI", sans-serif; }
-.quota-freshness { padding-right: 8px; color: #93939f; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.quota-root .quota-modes button { justify-content: center; min-width: 30px; padding: 5px 8px; }
+.quota-root .tx-segmented button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; font-size: 12px; }
+.quota-root .quota-follow { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; min-height: 28px; white-space: nowrap; color: var(--muted); font: inherit !important; }
+.quota-root .quota-follow[aria-pressed="true"] { color: var(--text); }
+.quota-follow-controls { display: flex; align-items: center; font: 12px/16px var(--font-ui); }
+.quota-freshness { padding-right: 8px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.quota-root .quota-modes button { justify-content: center; min-width: 28px; padding: 3px 8px; }
 .quota-root .tx-date-controls { gap: 2px; }
 .quota-root .tx-overview { padding-top: 10px; padding-bottom: 10px; }
 .quota-root .tx-overview-plot { height: 52px; }
 .quota-root .tx-overview-heading { font-size: 12px; gap: 16px; }
 .quota-overview-select { display: flex; position: relative; align-items: center; gap: 14px; color: #b7b7c2; font-size: 13px; }
-.quota-overview-select select { appearance: none; border: 0; border-radius: 3px; padding: 5px 22px 5px 0; background: transparent; color: #c4c4cf; min-width: 0; font-size: 13px; cursor: pointer; }
+.quota-overview-select select { appearance: none; border: 0; border-radius: 5px; padding: 5px 22px 5px 0; background: transparent; color: #c4c4cf; min-width: 0; font-size: 13px; cursor: pointer; }
 .quota-overview-select select:hover { color: #fafafa; }
-.quota-overview-select option { background: #202023; color: #ececef; }
+.quota-overview-select option { background: #1c1c20; color: #ededf0; }
 .quota-overview-select > svg { position: absolute; right: 2px; pointer-events: none; }
-.quota-root .tx-timeline-heading, .quota-root .tx-inspector-title { height: 36px; min-height: 36px; padding-right: 6px; }
-.quota-root .tx-timeline-heading small { font: 400 12px/18px Consolas, "Microsoft YaHei UI", monospace; margin-left: 0; }
-.quota-range-duration { margin-left: 4px; padding-left: 12px; border-left: 1px solid #3a3a42; font: 400 12px/18px Consolas, "Microsoft YaHei UI", monospace; color: #a1a1aa; white-space: nowrap; }
+.quota-root .tx-timeline-heading, .quota-root .tx-inspector-title { height: 34px; min-height: 34px; padding-right: 6px; }
+.quota-root .tx-timeline-heading small { font: 400 12px/18px var(--font-mono); margin-left: 0; font-variant-numeric: tabular-nums; }
+.quota-range-duration { margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--border-subtle); font: 400 12px/18px var(--font-mono); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .quota-root .tx-track-label { padding-right: 6px; }
 .quota-root .tx-track-label button { font-size: 13px; }
-.quota-root .tx-track-label small { font: 11px/1.4 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
-.quota-root .tx-track-label.tx-group button { font: 600 13px/1.3 "Segoe UI", "Microsoft YaHei UI", sans-serif; }
-.quota-root .tx-track-label.tx-metric-active { background: #25252c; box-shadow: inset 2px 0 #b5b5c6; }
+.quota-root .tx-track-label small { font: 11px/1.4 var(--font-ui); }
+.quota-root .tx-track-label.tx-group button { font: 600 13px/1.3 var(--font-ui); }
+.quota-root .tx-track-label.tx-metric-active { background: color-mix(in srgb, var(--primary) 10%, var(--surface)); box-shadow: inset 2px 0 var(--primary); }
 .quota-account-label { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .quota-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .quota-provider-icon { display: none; width: var(--quota-provider-icon-size, 14px); height: var(--quota-provider-icon-size, 14px); flex: none; }
@@ -87,12 +101,13 @@
   border-color: color-mix(in srgb, #a0a0af26, hsl(var(--quota-reset-hue) 78% 60% / .55) var(--quota-urgency));
   color: color-mix(in srgb, #9999a7, hsl(var(--quota-reset-hue) 85% 77%) var(--quota-urgency));
 }
-.quota-rename-dialog { width: min(340px, calc(100% - 32px)); padding: 18px; border: 1px solid #414148; border-radius: 9px; background: #202024; color: #ececef; }
-.quota-rename-dialog::backdrop { background: #0008; }
+.quota-rename-dialog { width: min(340px, calc(100% - 32px)); padding: 18px; border: 0; border-radius: 12px; background: var(--surface-overlay); backdrop-filter: blur(20px) saturate(140%); color: var(--text); box-shadow: inset 0 0 0 1px var(--border-subtle), inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 20px 60px rgba(0, 0, 0, 0.55); }
+.quota-rename-dialog::backdrop { background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(2px); }
 .quota-rename-dialog form { display: grid; gap: 10px; }
 .quota-rename-dialog h2 { margin: 0 0 4px; font-size: 15px; }
 .quota-rename-dialog label { color: #bdbdc7; font-size: 12px; }
-.quota-rename-dialog input { width: 100%; border: 1px solid #51515a; border-radius: 5px; background: #171719; color: inherit; padding: 7px 9px; }
+.quota-rename-dialog input { width: 100%; border: 0; border-radius: 6px; background: rgba(0, 0, 0, 0.28); box-shadow: inset 0 0 0 1px var(--border-subtle); color: inherit; padding: 7px 9px; }
+.quota-rename-dialog input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--primary); }
 .quota-rename-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .quota-credit-expiring {
   background: hsl(var(--quota-credit-hue) 76% 54% / .15);
@@ -112,7 +127,7 @@
 .quota-summary-reading time { color: #9797a4; font-size: 12px; white-space: nowrap; }
 .quota-summary-resets { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .quota-account-info .quota-stale { color: #edc17b; }
-.quota-range-info { border-top: 1px solid #303034; }
+.quota-range-info { border-top: 1px solid var(--border-hairline); }
 .quota-range-heading, .quota-range-heading-end { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .quota-range-heading-end { font-size: 13px; color: #c4c4cf; }
 .quota-range-heading .info-tip-trigger { width: 22px; height: 22px; }
@@ -140,6 +155,7 @@
 
 /* Embedded Desktop page inherits its host zoom and theme. */
 .quota-embedded { height: 100%; min-height: 0; }
-.quota-embedded > .quota-app { height: 100%; display: flex; flex-direction: column; background: #111113; color: #ececef; }
-.quota-empty { display: grid; place-content: center; min-height: 280px; height: 100%; padding: 24px; text-align: center; color: #a1a1aa; font-size: 13px; }
-.quota-empty h2 { font-size: 16px; font-weight: 500; color: #ececef; }
+.quota-embedded > .quota-app { height: 100%; display: flex; flex-direction: column; background: var(--bg-frame); color: var(--text); }
+.quota-embedded .tx-main-timeline { padding-bottom: 8px; }
+.quota-empty { display: grid; place-content: center; min-height: 280px; height: 100%; padding: 24px; text-align: center; color: var(--muted); font-size: 13px; }
+.quota-empty h2 { font-size: 16px; font-weight: 500; color: var(--text); }
