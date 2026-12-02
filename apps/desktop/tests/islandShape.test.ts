@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { notchOutline, type Attachment } from "../src/island/shape";
+import {
+  notchBorderPath,
+  notchOutline,
+  type Attachment,
+} from "../src/island/shape";
 import { parsePreferences } from "../src/island/model";
 
 test("notch outline stays within its window at all edges and supported sizes", () => {
@@ -27,8 +31,26 @@ test("notch outline stays within its window at all edges and supported sizes", (
               : x === width,
       );
       assert(touching.length >= 2);
+      const borderPath = notchBorderPath(width, height, edge);
+      assert(borderPath.startsWith("M "));
+      assert(!borderPath.includes("Z"));
     }
   }
+});
+
+test("top/bottom notch curves remain left-right symmetric and compact side docks avoid height pinch", () => {
+  const top = notchOutline(240, 40, "top");
+  for (let i = 1; i < top.length; i++) {
+    const mirror = top[top.length - i];
+    assert(Math.abs(top[i][0] + mirror[0] - 240) < 1e-6);
+    assert(Math.abs(top[i][1] - mirror[1]) < 1e-6);
+  }
+  const leftCompact = notchOutline(180, 40, "left");
+  assert(leftCompact.some(([x, y]) => x === 0 && y === 0));
+  assert(leftCompact.some(([x, y]) => x === 0 && y === 40));
+  // Compact left-docked capsule stays 40px tall along its straight body instead of pinching to 30px.
+  assert(leftCompact.some(([x, y]) => x === 160 && y === 0));
+  assert(leftCompact.some(([x, y]) => x === 160 && y === 40));
 });
 
 test("legacy adjustable padding migrates to the fixed island inset", () => {

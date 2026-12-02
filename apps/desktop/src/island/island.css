@@ -162,6 +162,12 @@
 .tracel-island[data-attachment]:not(.is-expanded) .island-header {
   padding: 0 24px;
 }
+.tracel-island[data-attachment="left"]:not(.is-expanded) .island-header {
+  padding: 0 22px 0 14px;
+}
+.tracel-island[data-attachment="right"]:not(.is-expanded) .island-header {
+  padding: 0 14px 0 22px;
+}
 .tracel-island .island-icon {
   display: inline-flex;
   align-items: center;
@@ -1482,6 +1488,41 @@
 }
 .tracel-island[data-attachment] {
   --island-inset: 30px;
+  box-shadow: none;
+}
+.tracel-island.cream[data-attachment] {
+  box-shadow: none;
+}
+.tracel-island[data-attachment="left"],
+.tracel-island[data-attachment="right"] {
+  --island-inset: 22px;
+}
+.tracel-island.is-expanded[data-attachment="left"] .island-header,
+.tracel-island.is-expanded[data-attachment="right"] .island-header {
+  padding: 18px var(--island-inset) 0;
+}
+.tracel-island.is-expanded[data-attachment="left"] .island-expanded-content,
+.tracel-island.is-expanded[data-attachment="right"] .island-expanded-content {
+  padding: 14px var(--island-inset) 22px;
+}
+.island-attachment-border {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
+}
+.island-attachment-border path {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.11);
+  stroke-width: 1.5;
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+.cream .island-attachment-border path {
+  stroke: rgba(0, 0, 0, 0.08);
 }
 .island-preview-stage:has(.tracel-island[data-attachment]) {
   filter: drop-shadow(0 5px 12px #00000040);

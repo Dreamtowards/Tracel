@@ -6,6 +6,7 @@ import {
 } from "./presets";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -64,7 +65,11 @@ import {
   WidgetStrip,
   type WidgetNavigateTarget,
 } from "./Widgets";
-import { notchOutline, type Attachment } from "./shape";
+import {
+  notchBorderPath,
+  notchOutline,
+  type Attachment,
+} from "./shape";
 
 type Tab = IslandPage;
 type Props = {
@@ -201,14 +206,40 @@ export default function Island({
 
   const [hover, setHover] = useState(false);
   const localFrame = useRef<HTMLElement | null>(null);
-  const [bounds, setBounds] = useState({ width: 104, height: 64 });
+  const borderSvgRef = useRef<SVGSVGElement | null>(null);
+  const borderPathRef = useRef<SVGPathElement | null>(null);
+  const syncAttachmentShape = useRef<
+    (node: HTMLElement, width: number, height: number) => void
+  >(() => {});
+  syncAttachmentShape.current = (node, width, height) => {
+    if (!attachment || width <= 0 || height <= 0) {
+      node.style.clipPath = "";
+      return;
+    }
+    const points = notchOutline(width, height, attachment);
+    node.style.clipPath = `polygon(${points
+      .map(([x, y]) => `${x}px ${y}px`)
+      .join(",")})`;
+    if (borderSvgRef.current) {
+      borderSvgRef.current.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    }
+    if (borderPathRef.current) {
+      borderPathRef.current.setAttribute(
+        "d",
+        notchBorderPath(width, height, attachment),
+      );
+    }
+  };
   useEffect(() => {
-    if (!localFrame.current) return;
+    const node = localFrame.current;
+    if (!node) return;
     const observer = new ResizeObserver(([entry]) => {
       const box = entry.borderBoxSize[0];
-      if (box) setBounds({ width: box.inlineSize, height: box.blockSize });
+      if (box) {
+        syncAttachmentShape.current(node, box.inlineSize, box.blockSize);
+      }
     });
-    observer.observe(localFrame.current);
+    observer.observe(node);
     return () => observer.disconnect();
   }, []);
   const [pinned, setPinned] = useState(false);
@@ -494,6 +525,12 @@ export default function Island({
     focusVisible: compactFocusVisible,
   });
   const compactWidth = measuredCompactWidth ?? fallbackCompactWidth;
+  useLayoutEffect(() => {
+    const node = localFrame.current;
+    if (!node) return;
+    const rect = node.getBoundingClientRect();
+    syncAttachmentShape.current(node, rect.width, rect.height);
+  }, [attachment, expanded, size.width, size.height, compactWidth, compactHeight]);
   useEffect(() => {
     const content = contentRef.current,
       header = headerRef.current;
@@ -770,18 +807,7 @@ export default function Island({
           "--island-compact-height": `${compactHeight}px`,
           "--island-compact-width": `${compactWidth}px`,
           ...(artwork.accent ? { "--art-accent": artwork.accent } : {}),
-          ...(attachment
-            ? {
-                borderRadius: 0,
-                clipPath: `polygon(${notchOutline(
-                  bounds.width,
-                  bounds.height,
-                  attachment,
-                )
-                  .map(([x, y]) => `${x}px ${y}px`)
-                  .join(",")})`,
-              }
-            : {}),
+          ...(attachment ? { borderRadius: 0 } : {}),
         } as CSSProperties
       }
       aria-label="Tracel 灵动岛"
@@ -980,6 +1006,15 @@ export default function Island({
       }}
     >
       <IslandBackdrop preferences={preferences} />
+      {attachment && (
+        <svg
+          ref={borderSvgRef}
+          className="island-attachment-border"
+          aria-hidden="true"
+        >
+          <path ref={borderPathRef} />
+        </svg>
+      )}
       <header
         ref={headerRef}
         className="island-header"
