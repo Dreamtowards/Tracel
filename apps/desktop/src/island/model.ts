@@ -1,6 +1,7 @@
 import { providerQuota } from "./quotaWidgets";
 import type {
   CollectionSettings,
+  GpuObservation,
   SystemObservation,
 } from "@tracel/timeline/desktop/platformTypes";
 import type { QuotaStatus } from "@tracel/quota/local";
@@ -34,6 +35,10 @@ export type IslandPreferences = {
   compactMedia: boolean;
   islandLyrics: boolean;
   compactQuotaLabels: boolean;
+  verboseWidgets: boolean;
+  spectrumGain: number;
+  spectrumSmoothing: number;
+  spectrumContrast: number;
   quotaWindows: Partial<Record<QuotaProviderId, string>>;
   automatic: boolean;
   eventHints: boolean;
@@ -56,6 +61,10 @@ export const defaultPreferences: IslandPreferences = {
   compactMedia: true,
   islandLyrics: true,
   compactQuotaLabels: false,
+  verboseWidgets: true,
+  spectrumGain: 100,
+  spectrumSmoothing: 55,
+  spectrumContrast: 1.2,
   quotaWindows: {},
   automatic: true,
   eventHints: true,
@@ -154,6 +163,26 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       compactMedia: value?.compactMedia !== false,
       islandLyrics: value?.islandLyrics !== false,
       compactQuotaLabels: value?.compactQuotaLabels === true,
+      verboseWidgets: value?.verboseWidgets !== false,
+      spectrumGain: boundedRange(
+        value?.spectrumGain,
+        50,
+        200,
+        defaultPreferences.spectrumGain,
+      ),
+      spectrumSmoothing: boundedRange(
+        value?.spectrumSmoothing,
+        0,
+        85,
+        defaultPreferences.spectrumSmoothing,
+      ),
+      spectrumContrast: boundedRange(
+        value?.spectrumContrast,
+        0.6,
+        2,
+        defaultPreferences.spectrumContrast,
+        10,
+      ),
       quotaWindows: parseWindows(value?.quotaWindows),
       automatic: value?.automatic !== false,
       eventHints: value?.eventHints !== false,
@@ -286,6 +315,17 @@ function boundedBlur(value: unknown, fallback: number) {
     ? Math.round(Math.max(0, Math.min(32, value)))
     : fallback;
 }
+function boundedRange(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+  scale = 1,
+) {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(Math.max(min, Math.min(max, value)) * scale) / scale
+    : fallback;
+}
 
 export function widgetValue(
   id: WidgetId,
@@ -391,6 +431,78 @@ export function percent(value: number | null | undefined) {
   return value != null && Number.isFinite(value) && value >= 0 && value <= 100
     ? `${Math.round(value)}%`
     : "—";
+}
+
+export function compactGhz(mhz: number | null | undefined): string | null {
+  if (mhz == null || !Number.isFinite(mhz) || mhz <= 0) return null;
+  if (mhz < 1000) return `${Math.round(mhz)}MHz`;
+  return `${Number((mhz / 1000).toFixed(1))}GHz`;
+}
+
+export function compactGigabytes(bytes: number | null | undefined): string | null {
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return null;
+  if (bytes === 0) return "0G";
+  const gb = 1024 ** 3;
+  const mb = 1024 ** 2;
+  if (bytes >= 100 * gb) return `${Math.round(bytes / gb)}G`;
+  if (bytes >= gb) return `${Number((bytes / gb).toFixed(1))}G`;
+  if (bytes >= mb) return `${Math.round(bytes / mb)}M`;
+  return "<1M";
+}
+
+export function primaryGpu(
+  gpus: SystemObservation["gpus"],
+): GpuObservation | null {
+  if (!gpus?.length) return null;
+  return gpus.reduce<GpuObservation | null>((best, item) => {
+    if (!best) return item;
+    const bestDed = best.dedicatedUsedBytes ?? -1;
+    const itemDed = item.dedicatedUsedBytes ?? -1;
+    if (itemDed !== bestDed) return itemDed > bestDed ? item : best;
+    return (item.utilizationPercent ?? -1) > (best.utilizationPercent ?? -1)
+      ? item
+      : best;
+  }, null);
+}
+
+export function widgetDetail(
+  id: WidgetId,
+  snapshot: IslandSnapshot | null,
+  now: number,
+  preferences?: IslandPreferences,
+): string | null {
+  if (preferences?.verboseWidgets === false) return null;
+  const sample = currentSample(snapshot, now);
+  const settings = snapshot?.collection.settings;
+  if (!sample || !settings) return null;
+  switch (id) {
+    case "cpu":
+      return settings.cpu && settings.cpuFrequency
+        ? compactGhz(sample.cpuFrequencyMhz)
+        : null;
+    case "memory":
+      return settings.ram &&
+        sample.memoryUsedBytes != null &&
+        Number.isFinite(sample.memoryUsedBytes) &&
+        sample.memoryUsedBytes >= 0 &&
+        sample.memoryTotalBytes != null &&
+        Number.isFinite(sample.memoryTotalBytes) &&
+        sample.memoryTotalBytes > 0
+        ? compactGigabytes(sample.memoryUsedBytes)
+        : null;
+    case "gpu": {
+      if (!settings.gpu) return null;
+      const gpu = primaryGpu(sample.gpus);
+      if (!gpu) return null;
+      const bytes =
+        gpu.dedicatedUsedBytes != null && gpu.dedicatedUsedBytes > 0
+          ? gpu.dedicatedUsedBytes
+          : (gpu.sharedUsedBytes ?? gpu.dedicatedUsedBytes);
+      return compactGigabytes(bytes);
+    }
+    default:
+      return null;
+  }
 }
 
 export function byteRate(value: number | null | undefined) {

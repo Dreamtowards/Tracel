@@ -6,6 +6,7 @@ import {
 import { useEffect, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
+import Spectrum from "./Spectrum";
 import { Slider } from "../components/ui/Slider";
 import { Select } from "../components/ui/Select";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
@@ -21,9 +22,11 @@ import {
   LocateFixed,
   MemoryStick,
   Network,
+  RotateCcw,
   X,
 } from "lucide-react";
 import {
+  defaultPreferences,
   parseWidgetId,
   reorderWidgetGroup,
   groupedWidgets,
@@ -403,6 +406,25 @@ export default function IslandSettings({
             </ol>
           </div>
         )}
+        <div className="island-widget-options">
+          <div className="island-option-row">
+            <div className="island-option-label">
+              <label htmlFor="island-widget-verbose-switch">
+                显示详细参数（Verbose）
+              </label>
+              <small>
+                CPU 附加主频（如 4GHz），RAM 与 GPU 附加占用容量（如 13.4G / 4.5G）
+              </small>
+            </div>
+            <Switch
+              id="island-widget-verbose-switch"
+              checked={preferences.verboseWidgets}
+              onCheckedChange={(verboseWidgets) =>
+                change({ ...preferences, verboseWidgets })
+              }
+            />
+          </div>
+        </div>
       </section>
 
       <div className="island-bento-grid">
@@ -605,6 +627,113 @@ export default function IslandSettings({
           </div>
         </section>
       </div>
+
+      <section
+        className="island-card island-spectrum-card"
+        aria-labelledby="island-spectrum-title"
+      >
+        <div className="island-card-head">
+          <div>
+            <div className="island-spectrum-title-group">
+              <h2 id="island-spectrum-title">实时频谱</h2>
+              <Spectrum
+                active={islandNative}
+                gain={preferences.spectrumGain}
+                smoothing={preferences.spectrumSmoothing}
+                contrast={preferences.spectrumContrast}
+              />
+            </div>
+            <p className="island-card-desc">
+              调节音乐播放时频谱柱的跳动幅度、平滑度与节奏反差，改动会实时同步到灵动岛。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="island-ghost-btn"
+            disabled={
+              preferences.spectrumGain === defaultPreferences.spectrumGain &&
+              preferences.spectrumSmoothing ===
+                defaultPreferences.spectrumSmoothing &&
+              preferences.spectrumContrast ===
+                defaultPreferences.spectrumContrast
+            }
+            onClick={() =>
+              change({
+                ...preferences,
+                spectrumGain: defaultPreferences.spectrumGain,
+                spectrumSmoothing: defaultPreferences.spectrumSmoothing,
+                spectrumContrast: defaultPreferences.spectrumContrast,
+              })
+            }
+          >
+            <RotateCcw size={12} aria-hidden="true" />
+            恢复默认
+          </button>
+        </div>
+
+        <div className="island-card-rows">
+          <div className="island-option-row">
+            <div className="island-option-label">
+              <label id="island-spectrum-gain-label">跳动幅度</label>
+              <small>整体响应灵敏度，越大在轻音下也能跳得更明显</small>
+            </div>
+            <div className="island-padding-control">
+              <Slider
+                aria-labelledby="island-spectrum-gain-label"
+                min={50}
+                max={200}
+                step={5}
+                value={[preferences.spectrumGain]}
+                onValueChange={([spectrumGain]) =>
+                  change({ ...preferences, spectrumGain })
+                }
+              />
+              <span>{preferences.spectrumGain}%</span>
+            </div>
+          </div>
+          <div className="island-option-row">
+            <div className="island-option-label">
+              <label id="island-spectrum-smoothing-label">平滑阻尼</label>
+              <small>越小对鼓点越灵敏，越大起伏越柔顺舒缓</small>
+            </div>
+            <div className="island-padding-control">
+              <Slider
+                aria-labelledby="island-spectrum-smoothing-label"
+                min={0}
+                max={85}
+                step={5}
+                value={[preferences.spectrumSmoothing]}
+                onValueChange={([spectrumSmoothing]) =>
+                  change({ ...preferences, spectrumSmoothing })
+                }
+              />
+              <span>{preferences.spectrumSmoothing}%</span>
+            </div>
+          </div>
+          <div className="island-option-row">
+            <div className="island-option-label">
+              <label id="island-spectrum-contrast-label">节奏反差</label>
+              <small>增大后强弱拍落差更鲜明，减小则各频段更饱满</small>
+            </div>
+            <div className="island-padding-control">
+              <Slider
+                aria-labelledby="island-spectrum-contrast-label"
+                min={0.6}
+                max={2}
+                step={0.1}
+                value={[preferences.spectrumContrast]}
+                onValueChange={([spectrumContrast]) =>
+                  change({
+                    ...preferences,
+                    spectrumContrast: Math.round(spectrumContrast * 10) / 10,
+                  })
+                }
+              />
+              <span>{preferences.spectrumContrast.toFixed(1)}</span>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section
         className="island-card island-quota-card"

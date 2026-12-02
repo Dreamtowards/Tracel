@@ -420,8 +420,17 @@ export default function Island({
     if (group.id === "quota" && !preferences.compactQuotaLabels) {
       return sum + gap + 28;
     }
+    if (group.id === "battery") {
+      return sum + gap + 32;
+    }
     if (group.id === "network" || group.id === "disk") {
-      return sum + gap + 70;
+      return sum + gap + 54;
+    }
+    if (
+      preferences.verboseWidgets &&
+      (group.id === "cpu" || group.id === "gpu" || group.id === "memory")
+    ) {
+      return sum + gap + 84;
     }
     return sum + gap + 50;
   }, 0);
@@ -521,6 +530,7 @@ export default function Island({
     preferences.widgets,
     preferences.widgetLayout,
     preferences.compactQuotaLabels,
+    preferences.verboseWidgets,
     compactMusic,
     hasCompactLyrics,
     media.snapshot?.track?.key,
@@ -871,6 +881,11 @@ export default function Island({
           onArtworkError={artwork.onError}
           lyricLine={activeCompactLyric}
           showIslandLyrics={preferences.islandLyrics}
+          spectrum={{
+            gain: preferences.spectrumGain,
+            smoothing: preferences.spectrumSmoothing,
+            contrast: preferences.spectrumContrast,
+          }}
           microphone={expanded ? undefined : snapshot?.microphone}
           expanded={expanded}
           microphoneOpen={microphoneOpen}
@@ -949,7 +964,12 @@ export default function Island({
                 if (tab !== "media") setTab("media");
               }}
             >
-              <Spectrum active />
+              <Spectrum
+                active
+                gain={preferences.spectrumGain}
+                smoothing={preferences.spectrumSmoothing}
+                contrast={preferences.spectrumContrast}
+              />
             </button>
           )}
           {expanded && microphoneApps.length > 0 && (

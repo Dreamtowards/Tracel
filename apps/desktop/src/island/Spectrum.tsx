@@ -13,6 +13,12 @@ type SpectrumState = {
   levels: number[] | null;
 };
 
+export type SpectrumOptions = {
+  gain?: number;
+  smoothing?: number;
+  contrast?: number;
+};
+
 function fiveBands(raw: number[] | null): number[] | null {
   if (!raw || raw.length !== 8) return null;
   const safe = (v: number) =>
@@ -34,10 +40,16 @@ function fiveBands(raw: number[] | null): number[] | null {
 
 const BAND_TILT = [0.98, 1.0, 1.02, 1.04, 1.08];
 
-export function useSpectrum(active: boolean) {
+export function useSpectrum(active: boolean, options: SpectrumOptions = {}) {
+  const gain = options.gain ?? 100;
+  const smoothing = options.smoothing ?? 55;
+  const contrast = options.contrast ?? 1.2;
   const [state, setState] = useState<SpectrumState | null>(null);
   const smoothed = useRef([0, 0, 0, 0, 0]);
   const envPeak = useRef(0.5);
+  const configRef = useRef({ gain, smoothing, contrast });
+  configRef.current = { gain, smoothing, contrast };
+
   useEffect(() => {
     if (!active || !islandNative) {
       smoothed.current = [0, 0, 0, 0, 0];
@@ -55,19 +67,26 @@ export function useSpectrum(active: boolean) {
         const age = Date.now() - next.capturedAtMs;
         const rawBands = age >= 0 && age < 500 ? fiveBands(next.bands) : null;
         if (rawBands) {
+          const cfg = configRef.current;
+          const gainScale = Math.max(0.5, Math.min(2, cfg.gain / 100));
+          const smoothFrac = Math.max(0, Math.min(0.85, cfg.smoothing / 100));
+          const contrastExp = Math.max(0.6, Math.min(2, cfg.contrast));
+          const envFloor = Math.max(0.22, Math.min(0.9, 0.48 / gainScale));
           const framePeak = Math.max(...rawBands);
           if (framePeak > envPeak.current) {
             envPeak.current += (framePeak - envPeak.current) * 0.35;
           } else {
-            envPeak.current = Math.max(0.48, envPeak.current * 0.988);
+            envPeak.current = Math.max(envFloor, envPeak.current * 0.988);
           }
+          const attackAlpha = 0.92 - 0.52 * smoothFrac;
+          const decayAlpha = 0.52 - 0.42 * smoothFrac;
           smoothed.current = smoothed.current.map((prev, i) => {
             const normalized = Math.min(
               1,
-              (rawBands[i] / envPeak.current) * BAND_TILT[i],
+              (rawBands[i] / envPeak.current) * BAND_TILT[i] * gainScale,
             );
-            const target = Math.pow(normalized, 1.2);
-            const alpha = target > prev ? 0.65 : 0.28;
+            const target = Math.pow(normalized, contrastExp);
+            const alpha = target > prev ? attackAlpha : decayAlpha;
             const blended = prev + (target - prev) * alpha;
             return blended < 0.01 ? 0 : blended;
           });
@@ -105,9 +124,18 @@ export function useSpectrum(active: boolean) {
   return state;
 }
 
-export default function Spectrum({ active }: { active: boolean }) {
-  const state = useSpectrum(active);
+export default function Spectrum({
+  active,
+  gain,
+  smoothing,
+  contrast,
+}: {
+  active: boolean;
+} & SpectrumOptions) {
+  const state = useSpectrum(active, { gain, smoothing, contrast });
   const bands = active ? state?.levels ?? null : null;
+  const smoothFrac = Math.max(0, Math.min(0.85, (smoothing ?? 55) / 100));
+  const transitionMs = Math.round(55 + smoothFrac * 55);
   return (
     <div
       className="island-spectrum"
@@ -123,7 +151,15 @@ export default function Spectrum({ active }: { active: boolean }) {
       {Array.from({ length: 5 }, (_, i) => {
         const level = bands ? bands[i] : 0;
         const height = active ? 3 + 13 * level : 3;
-        return <i key={i} style={{ height: `${height.toFixed(1)}px` }} />;
+        return (
+          <i
+            key={i}
+            style={{
+              height: `${height.toFixed(1)}px`,
+              transitionDuration: `${transitionMs}ms`,
+            }}
+          />
+        );
       })}
     </div>
   );

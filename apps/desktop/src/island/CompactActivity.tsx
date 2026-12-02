@@ -1,4 +1,4 @@
-import Spectrum from "./Spectrum";
+import Spectrum, { type SpectrumOptions } from "./Spectrum";
 import SolidIcon from "./SolidIcon";
 import { coverGradient, type MediaSnapshot } from "./mediaModel";
 import { Music2 } from "lucide-react";
@@ -9,6 +9,7 @@ export default function CompactActivity({
   onArtworkError,
   lyricLine,
   showIslandLyrics = false,
+  spectrum,
   microphone,
   expanded,
   microphoneOpen,
@@ -20,6 +21,7 @@ export default function CompactActivity({
   onArtworkError?: () => void;
   lyricLine?: { index: number; text: string } | null;
   showIslandLyrics?: boolean;
+  spectrum?: SpectrumOptions;
   microphone?: { apps: string[]; available: boolean };
   expanded: boolean;
   microphoneOpen: boolean;
@@ -77,7 +79,7 @@ export default function CompactActivity({
               </div>
             )}
           </div>
-          <Spectrum active={track.playing && !stale} />
+          <Spectrum active={track.playing && !stale} {...spectrum} />
         </div>
       )}
       {recording.length > 0 && (

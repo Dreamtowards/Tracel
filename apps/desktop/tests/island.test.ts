@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   byteRate,
+  compactGhz,
+  compactGigabytes,
   compactIslandWidth,
   currentSample,
   focusRemaining,
@@ -12,6 +14,7 @@ import {
   type IslandSnapshot,
   defaultPreferences,
   islandSize,
+  widgetDetail,
   widgetValue,
   reorderWidget,
   groupedWidgets,
@@ -488,4 +491,101 @@ test("compactIslandWidth keeps idle widgets tight and caps long music titles/lyr
     badgeVisible: false,
   });
   assert.equal(longSongWithLyrics, 314);
+});
+
+test("spectrum preferences validate and clamp tuning parameters", () => {
+  assert.equal(defaultPreferences.spectrumGain, 100);
+  assert.equal(defaultPreferences.spectrumSmoothing, 55);
+  assert.equal(defaultPreferences.spectrumContrast, 1.2);
+
+  const clamped = parsePreferences(
+    JSON.stringify({
+      spectrumGain: 999,
+      spectrumSmoothing: -20,
+      spectrumContrast: 1.56,
+    }),
+  );
+  assert.equal(clamped.spectrumGain, 200);
+  assert.equal(clamped.spectrumSmoothing, 0);
+  assert.equal(clamped.spectrumContrast, 1.6);
+
+  const fallback = parsePreferences(
+    JSON.stringify({
+      spectrumGain: "invalid",
+      spectrumSmoothing: null,
+      spectrumContrast: Number.NaN,
+    }),
+  );
+  assert.equal(fallback.spectrumGain, 100);
+  assert.equal(fallback.spectrumSmoothing, 55);
+  assert.equal(fallback.spectrumContrast, 1.2);
+});
+
+test("verboseWidgets preference, compact parameter formatting and widgetDetail respect source flags and freshness", () => {
+  assert.equal(defaultPreferences.verboseWidgets, true);
+  assert.equal(parsePreferences('{"verboseWidgets":false}').verboseWidgets, false);
+  assert.equal(parsePreferences('{"verboseWidgets":"invalid"}').verboseWidgets, true);
+
+  assert.equal(compactGhz(4000), "4GHz");
+  assert.equal(compactGhz(3840), "3.8GHz");
+  assert.equal(compactGhz(950), "950MHz");
+  for (const bad of [null, undefined, NaN, Infinity, 0, -100]) {
+    assert.equal(compactGhz(bad), null);
+  }
+
+  const GB = 1024 ** 3;
+  const MB = 1024 ** 2;
+  assert.equal(compactGigabytes(13.4 * GB), "13.4G");
+  assert.equal(compactGigabytes(4.5 * GB), "4.5G");
+  assert.equal(compactGigabytes(4 * GB), "4G");
+  assert.equal(compactGigabytes(128 * GB), "128G");
+  assert.equal(compactGigabytes(512 * MB), "512M");
+  assert.equal(compactGigabytes(0), "0G");
+  for (const bad of [null, undefined, NaN, Infinity, -1]) {
+    assert.equal(compactGigabytes(bad), null);
+  }
+
+  const snapshot = {
+    collection: {
+      settings: {
+        enabled: true,
+        cpu: true,
+        cpuFrequency: true,
+        ram: true,
+        gpu: true,
+      },
+      latest: {
+        capturedAtMs: 20_000,
+        cpuPercent: 36,
+        cpuFrequencyMhz: 4000,
+        memoryUsedBytes: 13.4 * GB,
+        memoryTotalBytes: 32 * GB,
+        gpus: [
+          { utilizationPercent: 8, dedicatedUsedBytes: 0, sharedUsedBytes: 1.2 * GB },
+          { utilizationPercent: 45, dedicatedUsedBytes: 4.5 * GB, sharedUsedBytes: 0.3 * GB },
+        ],
+      },
+    },
+  } as IslandSnapshot;
+
+  assert.equal(widgetDetail("cpu", snapshot, 22_000, defaultPreferences), "4GHz");
+  assert.equal(widgetDetail("memory", snapshot, 22_000, defaultPreferences), "13.4G");
+  assert.equal(widgetDetail("gpu", snapshot, 22_000, defaultPreferences), "4.5G");
+  assert.equal(widgetDetail("battery", snapshot, 22_000, defaultPreferences), null);
+
+  const compactPrefs = { ...defaultPreferences, verboseWidgets: false };
+  assert.equal(widgetDetail("cpu", snapshot, 22_000, compactPrefs), null);
+  assert.equal(widgetDetail("memory", snapshot, 22_000, compactPrefs), null);
+  assert.equal(widgetDetail("gpu", snapshot, 22_000, compactPrefs), null);
+
+  // Integrated GPU fallback when dedicated VRAM is 0
+  snapshot.collection.latest!.gpus = [
+    { id: "igpu", name: "iGPU", engines: [], utilizationPercent: 18, dedicatedUsedBytes: 0, sharedUsedBytes: 1.2 * GB },
+  ];
+  assert.equal(widgetDetail("gpu", snapshot, 22_000, defaultPreferences), "1.2G");
+
+  // Source flags and staleness
+  snapshot.collection.settings.cpuFrequency = false;
+  assert.equal(widgetDetail("cpu", snapshot, 22_000, defaultPreferences), null);
+  assert.equal(widgetDetail("memory", snapshot, 28_001, defaultPreferences), null);
 });
