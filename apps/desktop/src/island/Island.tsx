@@ -515,7 +515,7 @@ export default function Island({
     attached: !!attachment,
     compactMusic,
     hasLyrics: hasCompactLyrics,
-    stackedWidgets: preferences.widgetLayout === "stacked",
+    stackedWidgets: false,
     hasWidgets: compactGroups.length > 0,
     clockWidth: 42,
     widgetsWidth: estimatedWidgetsWidth,
@@ -530,7 +530,15 @@ export default function Island({
     if (!node) return;
     const rect = node.getBoundingClientRect();
     syncAttachmentShape.current(node, rect.width, rect.height);
-  }, [attachment, expanded, size.width, size.height, compactWidth, compactHeight]);
+  }, [
+    attachment,
+    expanded,
+    size.width,
+    size.height,
+    compactWidth,
+    compactHeight,
+    preferences.showBorder,
+  ]);
   useEffect(() => {
     const content = contentRef.current,
       header = headerRef.current;
@@ -567,7 +575,7 @@ export default function Island({
           attached: !!attachment,
           compactMusic,
           hasLyrics: hasCompactLyrics,
-          stackedWidgets: preferences.widgetLayout === "stacked",
+          stackedWidgets: false,
           hasWidgets: compactGroups.length > 0,
           clockWidth: textWidthOf(clockTimeEl) || 42,
           widgetsWidth: widgetsEl?.offsetWidth || estimatedWidgetsWidth,
@@ -791,6 +799,7 @@ export default function Island({
       className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}${locating ? " is-locating" : ""}`}
       data-attachment={attachment ?? undefined}
       data-glass={preferences.glass || undefined}
+      data-no-border={!preferences.showBorder || undefined}
       data-live-media={compactMusic || undefined}
       data-shader={preferences.shader || undefined}
       data-drop-active={dropActive || undefined}
@@ -1006,7 +1015,7 @@ export default function Island({
       }}
     >
       <IslandBackdrop preferences={preferences} />
-      {attachment && (
+      {attachment && preferences.showBorder && (
         <svg
           ref={borderSvgRef}
           className="island-attachment-border"

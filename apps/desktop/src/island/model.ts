@@ -18,7 +18,7 @@ export type QuotaProviderId =
 export type IslandLayout = {
   automatic?: boolean;
   widgets: WidgetId[];
-  widgetLayout: "inline" | "stacked";
+  widgetLayout: "inline";
   startPage: IslandPage;
   compactMedia: boolean;
 };
@@ -29,10 +29,11 @@ export type IslandPreferences = {
   padding: number;
   glass: boolean;
   shader: boolean;
+  showBorder: boolean;
   shaderBlur: number;
   overlayBlur: number;
   widgets: WidgetId[];
-  widgetLayout: "inline" | "stacked";
+  widgetLayout: "inline";
   startPage: IslandPage;
   compactMedia: boolean;
   islandLyrics: boolean;
@@ -57,6 +58,7 @@ export const defaultPreferences: IslandPreferences = {
   padding: 18,
   glass: false,
   shader: false,
+  showBorder: true,
   shaderBlur: 8,
   overlayBlur: 12,
   widgets: [],
@@ -69,8 +71,8 @@ export const defaultPreferences: IslandPreferences = {
   widgetClickNavigation: true,
   focusMinutes: 25,
   spectrumGain: 100,
-  spectrumSmoothing: 55,
-  spectrumContrast: 1.2,
+  spectrumSmoothing: 0,
+  spectrumContrast: 2,
   quotaWindows: {},
   automatic: true,
   eventHints: true,
@@ -129,7 +131,7 @@ function parseLayout(value: unknown): IslandLayout | null {
     widgets: [
       ...new Set(layout.widgets.filter((id) => parseWidgetId(id) !== null)),
     ].slice(0, 32),
-    widgetLayout: layout.widgetLayout === "stacked" ? "stacked" : "inline",
+    widgetLayout: "inline",
     startPage: parsePage(layout.startPage),
     compactMedia: layout.compactMedia !== false,
     automatic: layout.automatic === true,
@@ -156,6 +158,7 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       padding: defaultPreferences.padding,
       glass: value?.glass === true,
       shader: value?.shader === true,
+      showBorder: value?.showBorder !== false,
       shaderBlur: boundedBlur(value?.shaderBlur, defaultPreferences.shaderBlur),
       overlayBlur: boundedBlur(
         value?.overlayBlur,
@@ -170,7 +173,7 @@ export function parsePreferences(raw: string | null): IslandPreferences {
             ),
           ] as WidgetId[])
         : [],
-      widgetLayout: value?.widgetLayout === "stacked" ? "stacked" : "inline",
+      widgetLayout: "inline",
       startPage: parsePage(value?.startPage),
       compactMedia: value?.compactMedia !== false,
       islandLyrics: value?.islandLyrics !== false,

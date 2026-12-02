@@ -100,6 +100,16 @@
     0 10px 30px rgba(0, 0, 0, 0.16),
     0 2px 6px rgba(0, 0, 0, 0.08);
 }
+.tracel-island[data-no-border] {
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.45),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+}
+.tracel-island.cream[data-no-border] {
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.16),
+    0 2px 6px rgba(0, 0, 0, 0.08);
+}
 .tracel-island.is-expanded {
   width: min(var(--island-width, 460px), calc(100vw - 12px));
   height: var(--island-height, 220px);
@@ -1641,18 +1651,6 @@
 .tracel-island:not(.is-expanded)[data-focus-running] .island-header {
   gap: 10px;
 }
-.tracel-island:not(.is-expanded)[data-widget-layout="stacked"][data-has-widgets]
-  .island-header {
-  height: auto;
-  flex-direction: column;
-  padding: 8px 14px;
-  gap: 6px;
-}
-.tracel-island:not(.is-expanded)[data-widget-layout="stacked"]
-  .island-compact-widgets {
-  width: 100%;
-  justify-content: center;
-}
 .tracel-island[data-drop-active] {
   outline: 2px solid #c3d8ec;
   outline-offset: -2px;
@@ -1666,7 +1664,7 @@
   row-gap: 4px;
   font-variant-numeric: tabular-nums;
 }
-.tracel-island:not(.is-expanded) .island-widgets:not(.layout-stacked) {
+.tracel-island:not(.is-expanded) .island-widgets {
   display: inline-flex;
   justify-content: flex-end;
   flex-wrap: nowrap;
@@ -1674,15 +1672,6 @@
   width: max-content;
   flex: none;
   gap: 8px;
-}
-.island-widgets.layout-stacked {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.tracel-island:not(.is-expanded) .island-widgets.layout-stacked {
-  grid-template-columns: repeat(2, max-content);
-  justify-content: center;
-  width: max-content;
 }
 .island-widget {
   display: inline-flex;

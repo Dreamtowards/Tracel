@@ -194,6 +194,7 @@ test("island material settings migrate old height and validate widget identities
       height: 600,
       glass: true,
       shader: "yes",
+      showBorder: false,
       shaderBlur: -5,
       overlayBlur: 99,
       widgets: ["gpu", "cpu", "gpu", "invalid", "networkDown"],
@@ -203,9 +204,12 @@ test("island material settings migrate old height and validate widget identities
   assert.equal("height" in preferences, false);
   assert.equal(preferences.glass, true);
   assert.equal(preferences.shader, false);
+  assert.equal(preferences.showBorder, false);
   assert.equal(preferences.shaderBlur, 0);
   assert.equal(preferences.overlayBlur, 32);
-  assert.equal(preferences.widgetLayout, "stacked");
+  assert.equal(preferences.widgetLayout, "inline");
+  assert.equal(defaultPreferences.showBorder, true);
+  assert.equal(parsePreferences('{"showBorder":"no"}').showBorder, true);
   assert.deepEqual(preferences.widgets, ["gpu", "cpu", "networkDown"]);
   assert.equal(
     parsePreferences('{"shaderBlur":"12","overlayBlur":null}').shaderBlur,
@@ -496,8 +500,8 @@ test("compactIslandWidth keeps idle widgets tight and caps long music titles/lyr
 
 test("spectrum preferences validate and clamp tuning parameters", () => {
   assert.equal(defaultPreferences.spectrumGain, 100);
-  assert.equal(defaultPreferences.spectrumSmoothing, 55);
-  assert.equal(defaultPreferences.spectrumContrast, 1.2);
+  assert.equal(defaultPreferences.spectrumSmoothing, 0);
+  assert.equal(defaultPreferences.spectrumContrast, 2);
 
   const clamped = parsePreferences(
     JSON.stringify({
@@ -518,8 +522,8 @@ test("spectrum preferences validate and clamp tuning parameters", () => {
     }),
   );
   assert.equal(fallback.spectrumGain, 100);
-  assert.equal(fallback.spectrumSmoothing, 55);
-  assert.equal(fallback.spectrumContrast, 1.2);
+  assert.equal(fallback.spectrumSmoothing, 0);
+  assert.equal(fallback.spectrumContrast, 2);
 });
 
 test("verboseWidgets preference, compact parameter formatting and widgetDetail respect source flags and freshness", () => {

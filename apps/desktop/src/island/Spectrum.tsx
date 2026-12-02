@@ -42,8 +42,8 @@ const BAND_TILT = [0.98, 1.0, 1.02, 1.04, 1.08];
 
 export function useSpectrum(active: boolean, options: SpectrumOptions = {}) {
   const gain = options.gain ?? 100;
-  const smoothing = options.smoothing ?? 55;
-  const contrast = options.contrast ?? 1.2;
+  const smoothing = options.smoothing ?? 0;
+  const contrast = options.contrast ?? 2;
   const [state, setState] = useState<SpectrumState | null>(null);
   const smoothed = useRef([0, 0, 0, 0, 0]);
   const envPeak = useRef(0.5);
@@ -134,7 +134,7 @@ export default function Spectrum({
 } & SpectrumOptions) {
   const state = useSpectrum(active, { gain, smoothing, contrast });
   const bands = active ? state?.levels ?? null : null;
-  const smoothFrac = Math.max(0, Math.min(0.85, (smoothing ?? 55) / 100));
+  const smoothFrac = Math.max(0, Math.min(0.85, (smoothing ?? 0) / 100));
   const transitionMs = Math.round(55 + smoothFrac * 55);
   return (
     <div

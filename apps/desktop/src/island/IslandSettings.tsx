@@ -212,9 +212,6 @@ export default function IslandSettings({
         <div className="island-preview-toolbar">
           <div className="island-preview-heading">
             <span className="island-preview-title">实时预览</span>
-            <span className="island-preview-tip">
-              悬停展开交互 · 可拖入下方组件
-            </span>
           </div>
           <div className="island-preview-toggles">
             <div className="island-segmented" aria-label="预览形态">
@@ -285,24 +282,6 @@ export default function IslandSettings({
             <p className="island-card-desc">
               点击添加或直接拖入上方预览，支持调整排列顺序。
             </p>
-          </div>
-          <div className="island-segmented" aria-label="组件布局">
-            <button
-              type="button"
-              aria-pressed={preferences.widgetLayout === "inline"}
-              onClick={() => change({ ...preferences, widgetLayout: "inline" })}
-            >
-              横排
-            </button>
-            <button
-              type="button"
-              aria-pressed={preferences.widgetLayout === "stacked"}
-              onClick={() =>
-                change({ ...preferences, widgetLayout: "stacked" })
-              }
-            >
-              紧凑
-            </button>
           </div>
         </div>
 
@@ -410,11 +389,8 @@ export default function IslandSettings({
           <div className="island-option-row">
             <div className="island-option-label">
               <label htmlFor="island-widget-verbose-switch">
-                显示详细参数（Verbose）
+                显示详细参数
               </label>
-              <small>
-                CPU 附加主频（如 4GHz），RAM 与 GPU 附加占用容量（如 13.4G / 4.5G）
-              </small>
             </div>
             <Switch
               id="island-widget-verbose-switch"
@@ -498,6 +474,19 @@ export default function IslandSettings({
                 id="island-shader-switch"
                 checked={preferences.shader}
                 onCheckedChange={(shader) => change({ ...preferences, shader })}
+              />
+            </div>
+            <div className="island-option-row">
+              <div className="island-option-label">
+                <label htmlFor="island-border-switch">灵动岛边框</label>
+                <small>关闭后彻底隐藏胶囊边缘描边</small>
+              </div>
+              <Switch
+                id="island-border-switch"
+                checked={preferences.showBorder}
+                onCheckedChange={(showBorder) =>
+                  change({ ...preferences, showBorder })
+                }
               />
             </div>
             {preferences.shader && (
@@ -644,6 +633,86 @@ export default function IslandSettings({
       </div>
 
       <section
+        className="island-card island-quota-card"
+        aria-labelledby="island-quota-pins-title"
+      >
+        <div className="island-card-head">
+          <div>
+            <h2 id="island-quota-pins-title">独立 Quota 组件</h2>
+            <p className="island-card-desc">
+              固定来源与窗口，显示已用比例和重置倒计时，暂无读数时保留为空。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="island-ghost-btn"
+            onClick={() => onNavigate("metrics")}
+          >
+            设置数据源
+            <ExternalLink size={12} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="island-quota-pins-grid">
+          {quotaProviders.map((provider) => {
+            const id: WidgetId = `quota:${provider}`;
+            const windows = [
+              ...new Map(
+                providerWindows(snapshot?.quota, provider).map((w) => [w.id, w]),
+              ).values(),
+            ];
+            const selected = preferences.quotaWindows[provider] ?? "";
+            const enabled = preferences.widgets.includes(id);
+            const options = [
+              { value: AUTO_WINDOW, label: "自动选择最紧张窗口" },
+              ...(selected && !windows.some((w) => w.id === selected)
+                ? [{ value: selected, label: "已固定窗口（当前不可用）" }]
+                : []),
+              ...windows.map((window) => ({
+                value: window.id,
+                label: window.name,
+              })),
+            ];
+            return (
+              <div className="island-quota-pin-row" key={provider}>
+                <button
+                  type="button"
+                  aria-pressed={enabled}
+                  aria-label={`${enabled ? "取消固定" : "固定"}${providerLabels[provider]}额度`}
+                  onClick={() =>
+                    change({
+                      ...preferences,
+                      widgets: enabled
+                        ? preferences.widgets.filter((w) => w !== id)
+                        : [...preferences.widgets, id],
+                    })
+                  }
+                >
+                  <span>{providerLabels[provider]}</span>
+                  <small>{enabled ? "已固定" : "添加"}</small>
+                </button>
+                <Select
+                  id={`island-quota-select-${provider}`}
+                  label={`${providerLabels[provider]}额度窗口`}
+                  value={selected || AUTO_WINDOW}
+                  options={options}
+                  onValueChange={(nextValue) =>
+                    change({
+                      ...preferences,
+                      quotaWindows: {
+                        ...preferences.quotaWindows,
+                        [provider]: nextValue === AUTO_WINDOW ? "" : nextValue,
+                      },
+                    })
+                  }
+                />
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section
         className="island-card island-spectrum-card"
         aria-labelledby="island-spectrum-title"
       >
@@ -747,86 +816,6 @@ export default function IslandSettings({
               <span>{preferences.spectrumContrast.toFixed(1)}</span>
             </div>
           </div>
-        </div>
-      </section>
-
-      <section
-        className="island-card island-quota-card"
-        aria-labelledby="island-quota-pins-title"
-      >
-        <div className="island-card-head">
-          <div>
-            <h2 id="island-quota-pins-title">独立 Quota 组件</h2>
-            <p className="island-card-desc">
-              固定来源与窗口，显示已用比例和重置倒计时，暂无读数时保留为空。
-            </p>
-          </div>
-          <button
-            type="button"
-            className="island-ghost-btn"
-            onClick={() => onNavigate("metrics")}
-          >
-            设置数据源
-            <ExternalLink size={12} aria-hidden="true" />
-          </button>
-        </div>
-
-        <div className="island-quota-pins-grid">
-          {quotaProviders.map((provider) => {
-            const id: WidgetId = `quota:${provider}`;
-            const windows = [
-              ...new Map(
-                providerWindows(snapshot?.quota, provider).map((w) => [w.id, w]),
-              ).values(),
-            ];
-            const selected = preferences.quotaWindows[provider] ?? "";
-            const enabled = preferences.widgets.includes(id);
-            const options = [
-              { value: AUTO_WINDOW, label: "自动选择最紧张窗口" },
-              ...(selected && !windows.some((w) => w.id === selected)
-                ? [{ value: selected, label: "已固定窗口（当前不可用）" }]
-                : []),
-              ...windows.map((window) => ({
-                value: window.id,
-                label: window.name,
-              })),
-            ];
-            return (
-              <div className="island-quota-pin-row" key={provider}>
-                <button
-                  type="button"
-                  aria-pressed={enabled}
-                  aria-label={`${enabled ? "取消固定" : "固定"}${providerLabels[provider]}额度`}
-                  onClick={() =>
-                    change({
-                      ...preferences,
-                      widgets: enabled
-                        ? preferences.widgets.filter((w) => w !== id)
-                        : [...preferences.widgets, id],
-                    })
-                  }
-                >
-                  <span>{providerLabels[provider]}</span>
-                  <small>{enabled ? "已固定" : "添加"}</small>
-                </button>
-                <Select
-                  id={`island-quota-select-${provider}`}
-                  label={`${providerLabels[provider]}额度窗口`}
-                  value={selected || AUTO_WINDOW}
-                  options={options}
-                  onValueChange={(nextValue) =>
-                    change({
-                      ...preferences,
-                      quotaWindows: {
-                        ...preferences.quotaWindows,
-                        [provider]: nextValue === AUTO_WINDOW ? "" : nextValue,
-                      },
-                    })
-                  }
-                />
-              </div>
-            );
-          })}
         </div>
       </section>
 

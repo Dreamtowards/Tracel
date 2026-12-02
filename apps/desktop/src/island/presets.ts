@@ -36,7 +36,7 @@ export const layoutPresets = [
         "diskRead",
         "diskWrite",
       ],
-      widgetLayout: "stacked",
+      widgetLayout: "inline",
       startPage: "overview",
       compactMedia: false,
     },
