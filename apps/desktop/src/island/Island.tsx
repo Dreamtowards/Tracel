@@ -427,7 +427,7 @@ export default function Island({
       return sum + gap + 66;
     }
     if (group.id === "cpu" || group.id === "gpu" || group.id === "memory") {
-      return sum + gap + (preferences.verboseWidgets ? 78 : 68);
+      return sum + gap + (preferences.verboseWidgets ? 58 : 48);
     }
     return sum + gap + 50;
   }, 0);

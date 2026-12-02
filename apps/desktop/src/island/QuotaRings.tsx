@@ -127,7 +127,7 @@ export function ActivityRing({
         ? 4.9
         : 3.9;
   const gap = compact ? (count === 3 ? 1.8 : 2.3) : count === 3 ? 2.0 : 2.4;
-  const outerRadius = compact ? 27.6 : 27.6;
+  const outerRadius = 26.2;
   const logoSize = compact
     ? Math.max(
         8,
@@ -149,6 +149,7 @@ export function ActivityRing({
         width={size}
         height={size}
         viewBox="0 0 64 64"
+        shapeRendering="geometricPrecision"
         aria-hidden="true"
       >
         <g transform="rotate(-90 32 32)">

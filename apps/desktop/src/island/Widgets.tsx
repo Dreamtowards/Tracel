@@ -11,7 +11,7 @@ import {
   type QuotaRingBrand,
 } from "./quotaRingModel";
 import { ActivityRing } from "./QuotaRings";
-import { ArrowDown, ArrowUp, Cpu, Gauge, MemoryStick, Plug } from "lucide-react";
+import { ArrowDown, ArrowUp, Gauge, Plug } from "lucide-react";
 import type { BatteryObservation } from "@tracel/timeline/desktop/platformTypes";
 import {
   currentSample,
@@ -47,7 +47,7 @@ function BatteryPill({ battery }: { battery: BatteryObservation | null }) {
   const low = !charging && !battery?.pluggedIn && rawPercent != null && pct <= 20;
   const label = rawPercent === null ? "—" : `${pct}`;
   const toneClass = charging ? " is-charging" : low ? " is-low" : "";
-  const radius = 8.4;
+  const radius = 8;
   const circumference = 2 * Math.PI * radius;
   const dashOffset =
     rawPercent === null ? circumference : circumference * (1 - pct / 100);
@@ -57,27 +57,33 @@ function BatteryPill({ battery }: { battery: BatteryObservation | null }) {
       className={`island-battery-pill${toneClass}${rawPercent === null ? " is-empty" : ""}`}
       aria-hidden="true"
     >
-      <svg className="island-battery-svg" width="21" height="21" viewBox="0 0 22 22">
+      <svg
+        className="island-battery-svg"
+        width="20"
+        height="20"
+        viewBox="0 0 20 20"
+        shapeRendering="geometricPrecision"
+      >
         <circle
           className="island-battery-track"
-          cx="11"
-          cy="11"
+          cx="10"
+          cy="10"
           r={radius}
           fill="none"
-          strokeWidth="2.1"
+          strokeWidth="1.85"
         />
         {rawPercent !== null && pct > 0 && (
           <circle
             className="island-battery-fill"
-            cx="11"
-            cy="11"
+            cx="10"
+            cy="10"
             r={radius}
             fill="none"
-            strokeWidth="2.1"
+            strokeWidth="1.85"
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
-            transform="rotate(-90 11 11)"
+            transform="rotate(-90 10 10)"
           />
         )}
       </svg>
@@ -89,8 +95,8 @@ function BatteryPill({ battery }: { battery: BatteryObservation | null }) {
       {charging && (
         <svg
           className="island-battery-bolt"
-          width="8"
-          height="9"
+          width="7"
+          height="8"
           viewBox="0 0 8 9"
         >
           <path d="M4.8.4 1.2 4.8h2.2L2.8 8.6 6.8 4H4.5Z" />
@@ -145,7 +151,7 @@ function MiniMeterRing({
   id: "cpu" | "gpu" | "memory";
   percent: number | null;
 }) {
-  const radius = 7.4;
+  const radius = 8;
   const circumference = 2 * Math.PI * radius;
   const clamped =
     percent != null && Number.isFinite(percent)
@@ -159,6 +165,7 @@ function MiniMeterRing({
       : id === "gpu"
         ? "var(--perf-gpu)"
         : "var(--perf-ram)";
+  const letter = id === "cpu" ? "C" : id === "gpu" ? "G" : "M";
 
   return (
     <span
@@ -166,14 +173,19 @@ function MiniMeterRing({
       style={{ "--meter-tone": tone } as CSSProperties}
       aria-hidden="true"
     >
-      <svg width="19" height="19" viewBox="0 0 20 20">
+      <svg
+        width="20"
+        height="20"
+        viewBox="0 0 20 20"
+        shapeRendering="geometricPrecision"
+      >
         <circle
           className="island-meter-track"
           cx="10"
           cy="10"
           r={radius}
           fill="none"
-          strokeWidth="2"
+          strokeWidth="1.85"
         />
         {clamped !== null && clamped > 0 && (
           <circle
@@ -182,7 +194,7 @@ function MiniMeterRing({
             cy="10"
             r={radius}
             fill="none"
-            strokeWidth="2"
+            strokeWidth="1.85"
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
@@ -190,38 +202,7 @@ function MiniMeterRing({
           />
         )}
       </svg>
-      <span className="island-meter-glyph">
-        {id === "cpu" ? (
-          <Cpu size={9} strokeWidth={2.1} />
-        ) : id === "memory" ? (
-          <MemoryStick size={9} strokeWidth={2.1} />
-        ) : (
-          <svg width="9.5" height="9.5" viewBox="0 0 16 16" fill="none">
-            <rect
-              x="2"
-              y="3.5"
-              width="12"
-              height="9"
-              rx="2"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            />
-            <circle
-              cx="6.2"
-              cy="8"
-              r="1.9"
-              stroke="currentColor"
-              strokeWidth="1.4"
-            />
-            <path
-              d="M10.5 6.4v3.2M12.2 7.2v1.6"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-            />
-          </svg>
-        )}
-      </span>
+      <span className="island-meter-letter">{letter}</span>
     </span>
   );
 }
@@ -390,10 +371,7 @@ export function WidgetStrip({
                 <Gauge size={16} aria-hidden="true" />
               )
             ) : meterId ? (
-              <span className="island-widget-meter-left">
-                <MiniMeterRing id={meterId} percent={meterPercent} />
-                <span className="island-widget-meter-label">{label}</span>
-              </span>
+              <MiniMeterRing id={meterId} percent={meterPercent} />
             ) : paired ? null : (
               <span>{label}</span>
             )}

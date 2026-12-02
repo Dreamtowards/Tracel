@@ -351,7 +351,12 @@ function HeroRing({
   const dashOffset = c * (1 - frac);
   return (
     <div className="island-perf-hero-ring">
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        shapeRendering="geometricPrecision"
+      >
         <g transform={`rotate(-90 ${size / 2} ${size / 2})`}>
           <circle
             cx={size / 2}
