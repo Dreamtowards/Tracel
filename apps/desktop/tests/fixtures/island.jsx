@@ -32,6 +32,104 @@ let outputMuted = false;
 let failMediaRead = false;
 let failMediaControl = false;
 let outputDevice = { id: "speaker", name: "模拟扬声器" };
+const perfHistory = Array.from({ length: 48 }, (_, i) => {
+  const t = Date.now() - (47 - i) * 1000;
+  return {
+    atMs: t,
+    cpuPercent: 18 + Math.round(24 * Math.abs(Math.sin(i * 0.25))),
+    gpuPercent: 12 + Math.round(18 * Math.abs(Math.cos(i * 0.18))),
+    ramPercent: 54 + Math.round(6 * Math.sin(i * 0.1)),
+    diskReadBps: (2 + 6 * Math.abs(Math.sin(i * 0.3))) * 1024 * 1024,
+    diskWriteBps: (0.6 + 2 * Math.abs(Math.cos(i * 0.22))) * 1024 * 1024,
+    netRxBps: (1.2 + 3.4 * Math.abs(Math.sin(i * 0.2))) * 1024 * 1024,
+    netTxBps: (160 + 240 * Math.abs(Math.cos(i * 0.3))) * 1024,
+  };
+});
+const mockPerformance = () => {
+  const now = Date.now();
+  const phase = now / 900;
+  const cpu = Math.round(22 + 20 * Math.abs(Math.sin(phase)));
+  const gpu = Math.round(14 + 16 * Math.abs(Math.cos(phase * 0.7)));
+  const ramPct = 56;
+  const totalMem = 32 * 1024 ** 3;
+  const usedMem = Math.round((totalMem * ramPct) / 100);
+  const diskRead = (2.5 + 5 * Math.abs(Math.sin(phase))) * 1024 ** 2;
+  const diskWrite = (0.8 + 1.5 * Math.abs(Math.cos(phase))) * 1024 ** 2;
+  const netRx = (1.6 + 2.8 * Math.abs(Math.sin(phase * 0.8))) * 1024 ** 2;
+  const netTx = (210 + 180 * Math.abs(Math.cos(phase * 1.1))) * 1024;
+  perfHistory.push({
+    atMs: now,
+    cpuPercent: cpu,
+    gpuPercent: gpu,
+    ramPercent: ramPct,
+    diskReadBps: diskRead,
+    diskWriteBps: diskWrite,
+    netRxBps: netRx,
+    netTxBps: netTx,
+  });
+  while (perfHistory.length > 60) perfHistory.shift();
+  const cores = Array.from({ length: 16 }, (_, idx) =>
+    Math.min(100, Math.round(10 + 70 * Math.abs(Math.sin(phase + idx * 0.45)))),
+  );
+  return {
+    capturedAtMs: now,
+    cpuPercent: cpu,
+    cpuKernelPercent: 4.2,
+    cpuFrequencyMhz: 3840,
+    logicalCores: 16,
+    cores,
+    corePeaks: cores.map((c) => Math.min(100, c + 12)),
+    memoryUsedBytes: usedMem,
+    memoryTotalBytes: totalMem,
+    memoryCacheBytes: 6.4 * 1024 ** 3,
+    memoryKernelBytes: 1.8 * 1024 ** 3,
+    memoryFreeBytes: 7.7 * 1024 ** 3,
+    gpu: {
+      name: "NVIDIA GeForce RTX 4070 Laptop GPU",
+      utilizationPercent: gpu,
+      temperatureC: 58,
+      dedicatedUsedBytes: 3.1 * 1024 ** 3,
+      dedicatedTotalBytes: 8 * 1024 ** 3,
+      sharedUsedBytes: 0.4 * 1024 ** 3,
+      sharedTotalBytes: 16 * 1024 ** 3,
+      engines: [
+        { name: "3D", utilizationPercent: gpu },
+        { name: "视频解码", utilizationPercent: 6 },
+        { name: "复制", utilizationPercent: 3 },
+      ],
+    },
+    diskReadBps: diskRead,
+    diskWriteBps: diskWrite,
+    diskActivePercent: 7,
+    volumes: [
+      { letter: "C", usedBytes: 245 * 1024 ** 3, totalBytes: 512 * 1024 ** 3 },
+      { letter: "D", usedBytes: 680 * 1024 ** 3, totalBytes: 1024 * 1024 ** 3 },
+    ],
+    netRxBps: netRx,
+    netTxBps: netTx,
+    netLinkSpeedBps: 1_000_000_000,
+    netTotalRxBytes: 4.2 * 1024 ** 3,
+    netTotalTxBytes: 980 * 1024 ** 2,
+    byCpu: [
+      { name: "Code", executable: null, pid: 101, cpuPercent: 11.4, memoryBytes: 1.4 * 1024 ** 3, ioBytesPerSec: 1.2 * 1024 ** 2 },
+      { name: "chrome", executable: null, pid: 102, cpuPercent: 6.8, memoryBytes: 2.3 * 1024 ** 3, ioBytesPerSec: 450 * 1024 },
+      { name: "cargo", executable: null, pid: 103, cpuPercent: 4.1, memoryBytes: 640 * 1024 ** 2, ioBytesPerSec: 3.1 * 1024 ** 2 },
+      { name: "cloudmusic", executable: null, pid: 104, cpuPercent: 1.9, memoryBytes: 320 * 1024 ** 2, ioBytesPerSec: 180 * 1024 },
+    ],
+    byMemory: [
+      { name: "chrome", executable: null, pid: 102, cpuPercent: 6.8, memoryBytes: 2.3 * 1024 ** 3, ioBytesPerSec: 450 * 1024 },
+      { name: "Code", executable: null, pid: 101, cpuPercent: 11.4, memoryBytes: 1.4 * 1024 ** 3, ioBytesPerSec: 1.2 * 1024 ** 2 },
+      { name: "cargo", executable: null, pid: 103, cpuPercent: 4.1, memoryBytes: 640 * 1024 ** 2, ioBytesPerSec: 3.1 * 1024 ** 2 },
+      { name: "cloudmusic", executable: null, pid: 104, cpuPercent: 1.9, memoryBytes: 320 * 1024 ** 2, ioBytesPerSec: 180 * 1024 },
+    ],
+    byIo: [
+      { name: "cargo", executable: null, pid: 103, cpuPercent: 4.1, memoryBytes: 640 * 1024 ** 2, ioBytesPerSec: 3.1 * 1024 ** 2 },
+      { name: "Code", executable: null, pid: 101, cpuPercent: 11.4, memoryBytes: 1.4 * 1024 ** 3, ioBytesPerSec: 1.2 * 1024 ** 2 },
+      { name: "chrome", executable: null, pid: 102, cpuPercent: 6.8, memoryBytes: 2.3 * 1024 ** 3, ioBytesPerSec: 450 * 1024 },
+    ],
+    history: [...perfHistory],
+  };
+};
 const snapshot = () => {
   if (track?.playing)
     track.positionMs = Math.min(
@@ -54,6 +152,7 @@ window.__TAURI_INTERNALS__ = {
       return snapshot();
     }
     if (command === "island_snapshot") return structuredClone(readSnapshot());
+    if (command === "island_performance") return mockPerformance();
     if (command === "island_is_open") return fixtureOpen;
     if (command === "island_open") {
       fixtureOpen = true;

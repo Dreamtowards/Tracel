@@ -1,5 +1,12 @@
 # Desktop island
 
+## Apple-minimalist System Performance Status page (0.2.56+)
+
+Inspired by [Daozai](https://github.com/Renly1994/xiaotang-daozai) (`src/performance.rs`, `src/performance_ui.rs`, `src/performance/windows.rs`) and Apple minimalism, the expanded **状态** (`overview`) page has been overhauled into a two-level hardware monitor ([PerformancePage.tsx](apps/desktop/src/island/PerformancePage.tsx), [performanceModel.ts](apps/desktop/src/island/performanceModel.ts), [usePerformance.ts](apps/desktop/src/island/usePerformance.ts)):
+
+- **On-demand ephemeral native sampler (`island_performance.rs`, `island_performance_windows.rs`)**: Uses a 4-second lease-gated worker thread (`1s` cadence, with a 320 ms initial warm-up) that reads live Windows CPU total/per-core/kernel/frequency, DXGI/D3DKMT/PDH GPU utilization/engines/VRAM/temperature, memory breakdown (apps/kernel/cache/free), disk throughput/active time/local fixed volumes, network throughput/link speed/adapter totals, and top processes (using `application_icon` for EXE icons). When collapsed or switched to another tab, the worker releases its OS query handles and sleeps; it never writes to `activity.sqlite3` or alters passive collector settings.
+- **Overview & 5 Hardware Detail Views**: Overview presents 3 top hardware level cards (CPU with per-core bars, GPU with VRAM bar, Memory with segmented Apps/Kernel/Cache bar), 2 throughput cards (Disk & Network with 60s background area curves), a split Top Processes card (`CPU 最高` | `内存最多`), and compact Battery & AI Quota quick pills. Clicking any card drills into its twin-column Detail View (`CPU` / `显卡` / `内存` / `磁盘` / `网络`) with a top live-sparkline tab switcher, left circular progress ring + specs, and right-side 60s area/mirror charts, interactive memory composition bar, partition bars, and scrollable top-process lists. Browser previews without native IPC fall back to existing `island_snapshot` fields.
+
 ## Apple Activity Rings AI quota display (0.2.56+)
 
 Inspired by Apple Fitness activity rings and Daozai (`src/quota_ui.rs`), the expanded **AI 额度** (`quota`) page and collapsed resident quota widgets now use multi-ring brand cards ([quotaRingModel.ts](apps/desktop/src/island/quotaRingModel.ts), [QuotaRings.tsx](apps/desktop/src/island/QuotaRings.tsx), [Widgets.tsx](apps/desktop/src/island/Widgets.tsx)):

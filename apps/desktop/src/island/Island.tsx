@@ -12,21 +12,14 @@ import {
   type RefObject,
 } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   CirclePause,
-  Cpu,
-  Gauge,
   RotateCcw,
   X,
   Timer,
 } from "lucide-react";
 import {
-  byteRate,
-  currentSample,
   focusRemaining,
-  percent,
   timerLabel,
   type IslandPage,
   type IslandPreferences,
@@ -46,6 +39,7 @@ import { useMedia } from "./useMedia";
 import { useArtwork } from "./useArtwork";
 import { useLyrics } from "./useLyrics";
 import { useShelf } from "./useShelf";
+import { usePerformance } from "./usePerformance";
 import { islandNative } from "./useIsland";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { currentLyric } from "./lyrics";
@@ -53,7 +47,7 @@ import { mediaPosition } from "./mediaModel";
 import CompactActivity from "./CompactActivity";
 import { automaticScene, compactMediaVisible, scenePage } from "./automatic";
 import TransientEvent, { useTransientEvent } from "./TransientEvent";
-import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
+import PerformancePage from "./PerformancePage";
 import MediaPage from "./MediaPage";
 import QuotaRingPage from "./QuotaRings";
 import ShelfPage, { type ShelfSubTab } from "./ShelfPage";
@@ -174,7 +168,6 @@ export default function Island({
   const shelf = useShelf(preview);
   const [shelfTab, setShelfTab] = useState<ShelfSubTab>("files");
   const [fileDragOver, setFileDragOver] = useState(false);
-  const history = useSystemHistory(snapshot);
   const [rangeDragging, setRangeDragging] = useState(false);
   useEffect(() => {
     const release = () => setRangeDragging(false);
@@ -289,6 +282,7 @@ export default function Island({
     rangeDragging ||
     microphoneOpen ||
     fileDragOver;
+  const perf = usePerformance(expanded && tab === "overview", snapshot);
   const automatic = preferences.automatic && !pinned;
   const scene = automaticScene(media.stale ? null : media.snapshot, snapshot);
   const compactMusic = compactMediaVisible(media.snapshot, preferences);
@@ -416,15 +410,6 @@ export default function Island({
     measure();
     return () => observer.disconnect();
   }, [expanded, preferences.width, compactWidth]);
-  const sample = currentSample(snapshot, Date.now());
-  const enabled = !!snapshot?.collection.settings.enabled;
-  const memory =
-    snapshot?.collection.settings.ram &&
-    sample?.memoryUsedBytes != null &&
-    sample.memoryTotalBytes != null &&
-    sample.memoryTotalBytes > 0
-      ? (sample.memoryUsedBytes / sample.memoryTotalBytes) * 100
-      : null;
   const time = new Date(focus.now);
   const clock = time.toLocaleTimeString("zh-CN", {
     hour: "2-digit",
@@ -436,9 +421,6 @@ export default function Island({
     day: "numeric",
   });
   const weekday = time.toLocaleDateString("zh-CN", { weekday: "short" });
-  const status =
-    error ||
-    (!preview && (!enabled ? "未开启采集" : !sample ? "等待采样" : ""));
   useEffect(() => () => clearTimeout(closeTimer.current), []);
   useEffect(() => {
     const dismiss = () => {
@@ -494,83 +476,13 @@ export default function Island({
         dragOver={fileDragOver}
       />
     ) : tab === "overview" ? (
-      <div className="island-overview" key="overview">
-        <div className="island-metrics">
-          <div>
-            <span>
-              <Cpu size={13} />
-              CPU
-            </span>
-            <strong>
-              {percent(
-                snapshot?.collection.settings.cpu ? sample?.cpuPercent : null,
-              )}
-            </strong>
-            <i>
-              <b
-                style={{
-                  width:
-                    percent(
-                      snapshot?.collection.settings.cpu
-                        ? sample?.cpuPercent
-                        : null,
-                    ) === "—"
-                      ? "0%"
-                      : percent(
-                          snapshot?.collection.settings.cpu
-                            ? sample?.cpuPercent
-                            : null,
-                        ),
-                }}
-              />
-            </i>
-          </div>
-          <div>
-            <span>
-              <Gauge size={13} />
-              内存
-            </span>
-            <strong>{percent(memory)}</strong>
-            <i>
-              <b
-                style={{
-                  width: percent(memory) === "—" ? "0%" : percent(memory),
-                }}
-              />
-            </i>
-          </div>
-          <div className="island-network">
-            <span>网络</span>
-            <strong>
-              <ArrowDown size={12} />
-              {byteRate(
-                snapshot?.collection.settings.network
-                  ? sample?.networkReceiveBytesPerSecond
-                  : null,
-              )}
-            </strong>
-            <small>
-              <ArrowUp size={12} />
-              {byteRate(
-                snapshot?.collection.settings.network
-                  ? sample?.networkSendBytesPerSecond
-                  : null,
-              )}
-            </small>
-          </div>
-        </div>
-        <LiveSummary
-          snapshot={snapshot}
-          onQuota={() => setTab("quota")}
-          onSources={() => onOpenMain("metrics")}
-        />
-        <SystemTrends points={history} now={Date.now()} />
-        {status && (
-          <p className="island-status" role="status">
-            {status}
-          </p>
-        )}
-      </div>
+      <PerformancePage
+        perf={perf}
+        snapshot={snapshot}
+        error={error}
+        onQuota={() => setTab("quota")}
+        onSources={() => onOpenMain("metrics")}
+      />
     ) : tab === "quota" ? (
       <QuotaRingPage
         status={snapshot?.quota}

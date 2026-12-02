@@ -10,6 +10,7 @@ mod island_clipboard;
 mod island_environment;
 #[cfg(windows)]
 mod island_glass;
+mod island_performance;
 #[cfg(windows)]
 mod island_shadow;
 mod island_shelf;
@@ -296,6 +297,7 @@ fn main() {
             app.manage(telemetry::Telemetry::with_database(path, database_path)?);
             app.manage(audio::Monitor::new()?);
             app.manage(spectrum::Monitor::new()?);
+            app.manage(island_performance::Monitor::new()?);
             app.manage(quota::Monitor::new(
                 app.path().app_local_data_dir()?.join("quota.sqlite3"),
             )?);
@@ -315,6 +317,7 @@ fn main() {
             island::island_snapshot,
             island::island_drag,
             island::island_resize,
+            island_performance::island_performance,
             island_shelf::shelf_list,
             island_shelf::shelf_add_paths,
             island_shelf::shelf_pick_files,
@@ -385,6 +388,7 @@ fn main() {
             app.state::<telemetry::Telemetry>().stop();
             app.state::<audio::Monitor>().stop();
             app.state::<spectrum::Monitor>().stop();
+            app.state::<island_performance::Monitor>().stop();
             app.state::<quota::Monitor>().stop();
         }
     });
