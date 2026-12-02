@@ -26,7 +26,6 @@ let track = {
 const resetBase = Date.now();
 let readSnapshot = () => null;
 let fixtureOpen = false;
-let fixtureMonitor = "display-1";
 let captured = Date.now();
 let outputVolume = 45;
 let outputMuted = false;
@@ -163,50 +162,8 @@ window.__TAURI_INTERNALS__ = {
       fixtureOpen = false;
       return;
     }
-    if (command === "island_display_status") {
-      return {
-        open: fixtureOpen,
-        suppressed: false,
-        edge: "top",
-        islandX: 0.5,
-        islandY: 0.05,
-        monitors: [
-          {
-            id: "display-1",
-            label: "显示器 1",
-            x: 0,
-            y: 0,
-            width: 2560,
-            height: 1440,
-            scaleFactor: 1.5,
-            isPrimary: true,
-            hasMain: true,
-            hasIsland: fixtureOpen && fixtureMonitor === "display-1",
-          },
-          {
-            id: "display-2",
-            label: "显示器 2",
-            x: 2560,
-            y: 0,
-            width: 1920,
-            height: 1080,
-            scaleFactor: 1,
-            isPrimary: false,
-            hasMain: false,
-            hasIsland: fixtureOpen && fixtureMonitor === "display-2",
-          },
-        ],
-      };
-    }
     if (command === "island_locate") {
-      return {
-        suppressed: false,
-        monitorLabel: fixtureMonitor === "display-2" ? "显示器 2" : "显示器 1",
-      };
-    }
-    if (command === "island_move_to_monitor") {
-      fixtureMonitor = args.monitorId;
-      return;
+      return { suppressed: false };
     }
     if (command === "output_spectrum") {
       if (!track?.playing)

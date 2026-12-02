@@ -3,7 +3,7 @@ import {
   providerLabels,
   providerWindows,
 } from "./quotaWidgets";
-import { useCallback, useEffect, useState, type DragEvent } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
 import { Slider } from "../components/ui/Slider";
@@ -20,7 +20,6 @@ import {
   HardDrive,
   LocateFixed,
   MemoryStick,
-  Monitor,
   Network,
   X,
 } from "lucide-react";
@@ -40,31 +39,8 @@ import {
 } from "./useIsland";
 import "./island.css";
 
-type MonitorInfo = {
-  id: string;
-  label: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  scaleFactor: number;
-  isPrimary: boolean;
-  hasMain: boolean;
-  hasIsland: boolean;
-};
-
-type DisplayStatus = {
-  open: boolean;
-  suppressed: boolean;
-  edge: "top" | "bottom" | "left" | "right" | null;
-  islandX: number | null;
-  islandY: number | null;
-  monitors: MonitorInfo[];
-};
-
 type LocateOutcome = {
   suppressed: boolean;
-  monitorLabel: string | null;
 };
 
 const AUTO_WINDOW = "__auto__";
@@ -97,52 +73,36 @@ export default function IslandSettings({
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [locateBusy, setLocateBusy] = useState(false);
-  const [movingMonitor, setMovingMonitor] = useState<string | null>(null);
-  const [displayStatus, setDisplayStatus] = useState<DisplayStatus | null>(
-    null,
-  );
   const [locateNote, setLocateNote] = useState("");
   const [error, setError] = useState("");
   const [previewAttached, setPreviewAttached] = useState(false);
+  const [previewDock, setPreviewDock] = useState<"top" | "bottom">("top");
   const [previewHeight, setPreviewHeight] = useState(220);
   const groups = groupedWidgets(preferences.widgets);
-
-  const refreshStatus = useCallback(async () => {
-    if (!islandNative) return;
-    try {
-      const open = await invoke<boolean>("island_is_open");
-      setOpened(open);
-    } catch {
-      setError("无法读取灵动岛状态");
-      return;
-    }
-    try {
-      const status = await invoke<DisplayStatus>("island_display_status");
-      setDisplayStatus(status);
-      setOpened(status.open);
-    } catch {
-      // Optional in non-native test fixtures that only mock open/close.
-    }
-  }, []);
 
   useEffect(() => {
     if (!islandNative) return;
     let active = true;
-    const poll = async () => {
-      if (!active) return;
-      await refreshStatus();
+    const read = () => {
+      void invoke<boolean>("island_is_open")
+        .then((value) => {
+          if (active) setOpened(value);
+        })
+        .catch(() => {
+          if (active) setError("无法读取灵动岛状态");
+        });
     };
-    void poll();
-    const timer = setInterval(() => void poll(), 2000);
+    read();
+    const timer = setInterval(read, 2000);
     return () => {
       active = false;
       clearInterval(timer);
     };
-  }, [refreshStatus]);
+  }, []);
 
   useEffect(() => {
     if (!locateNote) return;
-    const timer = setTimeout(() => setLocateNote(""), 4200);
+    const timer = setTimeout(() => setLocateNote(""), 4000);
     return () => clearTimeout(timer);
   }, [locateNote]);
 
@@ -161,7 +121,6 @@ export default function IslandSettings({
             },
       );
       setOpened(!opened);
-      await refreshStatus();
     } catch (reason) {
       setError(`无法${opened ? "关闭" : "开启"}灵动岛：${String(reason)}`);
     } finally {
@@ -175,35 +134,15 @@ export default function IslandSettings({
     setError("");
     try {
       const outcome = await invoke<LocateOutcome>("island_locate");
-      const target = outcome.monitorLabel ?? "当前屏幕";
       setLocateNote(
         outcome.suppressed
-          ? `灵动岛位于 ${target}（全屏应用避让中）`
-          : `已在 ${target} 上高亮闪烁提示`,
+          ? "当前因全屏应用避让已隐藏"
+          : "已高亮闪烁提示灵动岛位置",
       );
-      await refreshStatus();
     } catch (reason) {
       setError(`无法定位灵动岛：${String(reason)}`);
     } finally {
       setLocateBusy(false);
-    }
-  };
-
-  const moveToMonitor = async (monitor: MonitorInfo) => {
-    if (!islandNative || !opened) return;
-    setMovingMonitor(monitor.id);
-    setError("");
-    try {
-      await invoke("island_move_to_monitor", {
-        monitorId: monitor.id,
-        dock: preferences.dock,
-      });
-      setLocateNote(`已移至 ${monitor.label}`);
-      await refreshStatus();
-    } catch (reason) {
-      setError(`无法移动到 ${monitor.label}：${String(reason)}`);
-    } finally {
-      setMovingMonitor(null);
     }
   };
 
@@ -227,37 +166,20 @@ export default function IslandSettings({
     event.dataTransfer.effectAllowed = "copyMove";
   };
 
-  const monitors = displayStatus?.monitors ?? [];
-  const islandMonitor = monitors.find((m) => m.hasIsland);
-  const suppressed = Boolean(opened && displayStatus?.suppressed);
-  const islandDockPosition =
-    displayStatus?.edge === "bottom" ||
-    (!displayStatus?.edge &&
-      ((displayStatus?.islandY ?? (preferences.dock === "bottom" ? 0.9 : 0.1)) >
-        0.5))
-      ? "bottom"
-      : "top";
-
   return (
     <main className="island-settings">
       <header className="island-settings-head">
-        <div className="island-settings-title">
-          <div className="island-settings-title-row">
-            <h1>灵动岛</h1>
-            <span
-              className={`island-status-badge${opened ? (suppressed ? " is-suppressed" : " is-active") : ""}`}
-            >
-              <i aria-hidden="true" />
-              {opened
-                ? suppressed
-                  ? `全屏避让中${islandMonitor ? ` · ${islandMonitor.label}` : ""}`
-                  : `运行中${islandMonitor ? ` · ${islandMonitor.label}` : ""}`
-                : "未开启"}
+        <div className="island-settings-title-row">
+          <h1>灵动岛</h1>
+          <span className={`island-status-badge${opened ? " is-active" : ""}`}>
+            <i aria-hidden="true" />
+            {opened ? "运行中" : "未开启"}
+          </span>
+          {locateNote && (
+            <span className="island-locate-note" role="status">
+              {locateNote}
             </span>
-          </div>
-          <p className="island-settings-subtitle">
-            悬浮于桌面的实时信息胶囊，展示播放控制、系统性能与 AI 额度。
-          </p>
+          )}
         </div>
         <div className="island-head-actions">
           {opened && (
@@ -308,38 +230,21 @@ export default function IslandSettings({
                 贴边
               </button>
             </div>
-            <div className="island-segmented" aria-label="停靠位置">
+            <div className="island-segmented" aria-label="预览停靠位置">
               <button
                 type="button"
-                aria-pressed={preferences.dock === "top"}
-                onClick={() => change({ ...preferences, dock: "top" })}
+                aria-pressed={previewDock === "top"}
+                onClick={() => setPreviewDock("top")}
               >
                 顶部
               </button>
               <button
                 type="button"
-                aria-pressed={preferences.dock === "bottom"}
-                onClick={() => change({ ...preferences, dock: "bottom" })}
+                aria-pressed={previewDock === "bottom"}
+                onClick={() => setPreviewDock("bottom")}
               >
                 底部
               </button>
-            </div>
-            <div className="island-segmented" aria-label="外观主题">
-              {(
-                [
-                  ["midnight", "深色"],
-                  ["cream", "浅色"],
-                ] as const
-              ).map(([theme, label]) => (
-                <button
-                  key={theme}
-                  type="button"
-                  aria-pressed={preferences.theme === theme}
-                  onClick={() => change({ ...preferences, theme })}
-                >
-                  {label}
-                </button>
-              ))}
             </div>
           </div>
         </div>
@@ -348,11 +253,11 @@ export default function IslandSettings({
           style={{ height: Math.max(240, previewHeight + 64) }}
         >
           <div
-            className={`island-preview-stage dock-${preferences.dock}${previewAttached ? " is-attached" : ""}`}
+            className={`island-preview-stage dock-${previewDock}${previewAttached ? " is-attached" : ""}`}
           >
             <Island
-              attachment={previewAttached ? preferences.dock : null}
-              preferences={preferences}
+              attachment={previewAttached ? previewDock : null}
+              preferences={{ ...preferences, dock: previewDock }}
               snapshot={snapshot}
               preview
               onResize={async (size) => setPreviewHeight(size.height)}
@@ -367,92 +272,138 @@ export default function IslandSettings({
         </div>
       </section>
 
-      {monitors.length > 0 && (
-        <section
-          className="island-card island-monitors-card"
-          aria-labelledby="island-monitors-title"
-        >
-          <div className="island-card-head">
-            <div>
-              <h2 id="island-monitors-title">屏幕与位置</h2>
-              <p className="island-card-desc">
-                {locateNote ||
-                  (opened
-                    ? suppressed
-                      ? `当前位于 ${islandMonitor?.label ?? "屏幕"}，因检测到全屏应用已自动避让`
-                      : `当前位于 ${islandMonitor?.label ?? "屏幕"} · 点击任意屏幕卡片可快速移至该屏幕`
-                    : "开启后默认出现在当前窗口所在屏幕，可随时拖动或跨屏切换")}
-              </p>
-            </div>
-            {opened && (
+      <section
+        className="island-card island-widgets-card"
+        aria-labelledby="island-widget-title"
+      >
+        <div className="island-card-head">
+          <div>
+            <h2 id="island-widget-title">收起时常驻组件</h2>
+            <p className="island-card-desc">
+              点击添加或直接拖入上方预览，支持调整排列顺序。
+            </p>
+          </div>
+          <div className="island-segmented" aria-label="组件布局">
+            <button
+              type="button"
+              aria-pressed={preferences.widgetLayout === "inline"}
+              onClick={() => change({ ...preferences, widgetLayout: "inline" })}
+            >
+              横排
+            </button>
+            <button
+              type="button"
+              aria-pressed={preferences.widgetLayout === "stacked"}
+              onClick={() =>
+                change({ ...preferences, widgetLayout: "stacked" })
+              }
+            >
+              紧凑
+            </button>
+          </div>
+        </div>
+
+        <div className="island-widget-palette" aria-label="可添加组件">
+          {palette.map(({ id, label, Icon }) => {
+            const active = groupMembers(id).some((member) =>
+              preferences.widgets.includes(member),
+            );
+            return (
               <button
+                key={id}
                 type="button"
-                className="island-ghost-btn"
-                disabled={locateBusy}
-                onClick={() => void locateIsland()}
+                draggable
+                onDragStart={(event) => dragWidget(event, id)}
+                aria-pressed={active}
+                title="拖入预览，或点击添加"
+                onClick={() =>
+                  change({
+                    ...preferences,
+                    widgets: active
+                      ? preferences.widgets.filter(
+                          (widget) => !groupMembers(id).includes(widget),
+                        )
+                      : [...preferences.widgets, ...groupMembers(id)],
+                  })
+                }
               >
-                <LocateFixed size={13} aria-hidden="true" />
-                闪烁定位
+                <Icon size={14} aria-hidden="true" />
+                <span>{label}</span>
               </button>
-            )}
-          </div>
-          <div className="island-monitor-grid">
-            {monitors.map((monitor) => {
-              const canMove = opened && !movingMonitor;
-              return (
-                <button
-                  key={monitor.id}
-                  type="button"
-                  className={`island-monitor-tile${monitor.hasIsland ? " has-island" : ""}${monitor.hasMain ? " has-main" : ""}`}
-                  disabled={!canMove}
-                  aria-pressed={monitor.hasIsland}
-                  onClick={() => void moveToMonitor(monitor)}
-                  title={
-                    opened
-                      ? monitor.hasIsland
-                        ? `${monitor.label}（灵动岛当前所在屏幕）`
-                        : `将灵动岛移至 ${monitor.label}`
-                      : "开启灵动岛后可点击切换屏幕"
-                  }
+            );
+          })}
+        </div>
+
+        {preferences.widgets.length > 0 && (
+          <div className="island-widget-order-wrap">
+            <span className="island-subsection-label">当前顺序</span>
+            <ol className="island-widget-order" aria-label="组件顺序">
+              {groups.map(({ dragId: id }, index) => (
+                <li
+                  key={id}
+                  draggable
+                  onDragStart={(event) => dragWidget(event, id)}
+                  onDragOver={(event) => {
+                    if (event.dataTransfer.types.includes(widgetMime))
+                      event.preventDefault();
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const dragged = parseWidgetId(
+                      event.dataTransfer.getData(widgetMime),
+                    );
+                    if (dragged) {
+                      const base = [
+                        ...new Set([
+                          ...preferences.widgets,
+                          ...groupMembers(dragged),
+                        ]),
+                      ];
+                      const next = reorderWidgetGroup(base, dragged, id);
+                      change({ ...preferences, widgets: next });
+                    }
+                  }}
                 >
-                  <div className="island-monitor-screen">
-                    {monitor.hasMain && (
-                      <span className="island-monitor-window">主窗口</span>
-                    )}
-                    {monitor.hasIsland && (
-                      <span
-                        className={`island-monitor-pill dock-${islandDockPosition}${suppressed ? " is-suppressed" : ""}`}
-                        style={{
-                          left: `${Math.round((displayStatus?.islandX ?? 0.5) * 70 + 15)}%`,
-                        }}
-                      >
-                        {suppressed ? "避让中" : "灵动岛"}
-                      </span>
-                    )}
-                    {!monitor.hasIsland && opened && (
-                      <span className="island-monitor-hover-hint">
-                        {movingMonitor === monitor.id
-                          ? "移动中…"
-                          : "点击移至此处"}
-                      </span>
-                    )}
+                  <GripVertical size={13} aria-hidden="true" />
+                  <span>{groupLabel(id)}</span>
+                  <div className="island-widget-order-actions">
+                    <button
+                      type="button"
+                      aria-label={`上移${groupLabel(id)}`}
+                      disabled={index === 0}
+                      onClick={() => moveWidget(index, -1)}
+                    >
+                      <ArrowLeft size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`下移${groupLabel(id)}`}
+                      disabled={index === groups.length - 1}
+                      onClick={() => moveWidget(index, 1)}
+                    >
+                      <ArrowRight size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`移除${groupLabel(id)}`}
+                      onClick={() =>
+                        change({
+                          ...preferences,
+                          widgets: preferences.widgets.filter(
+                            (widget) => !groupMembers(id).includes(widget),
+                          ),
+                        })
+                      }
+                    >
+                      <X size={12} />
+                    </button>
                   </div>
-                  <div className="island-monitor-meta">
-                    <span className="island-monitor-name">
-                      <Monitor size={12} aria-hidden="true" />
-                      {monitor.label}
-                      {monitor.isPrimary && <em>主屏</em>}
-                    </span>
-                    <small>
-                      {monitor.width} × {monitor.height}
-                    </small>
-                  </div>
-                </button>
-              );
-            })}
+                </li>
+              ))}
+            </ol>
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
       <div className="island-bento-grid">
         <section
@@ -463,6 +414,29 @@ export default function IslandSettings({
             <h2 id="island-appearance-title">外观与材质</h2>
           </div>
           <div className="island-card-rows">
+            <div className="island-option-row">
+              <div className="island-option-label">
+                <span>外观主题</span>
+                <small>切换深色与浅色胶囊外观</small>
+              </div>
+              <div className="island-segmented" aria-label="外观主题">
+                {(
+                  [
+                    ["midnight", "深色"],
+                    ["cream", "浅色"],
+                  ] as const
+                ).map(([theme, label]) => (
+                  <button
+                    key={theme}
+                    type="button"
+                    aria-pressed={preferences.theme === theme}
+                    onClick={() => change({ ...preferences, theme })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="island-option-row">
               <div className="island-option-label">
                 <label id="island-width-label">展开宽度</label>
@@ -633,140 +607,10 @@ export default function IslandSettings({
       </div>
 
       <section
-        className="island-card island-widgets-card"
-        aria-labelledby="island-widget-title"
+        className="island-card island-quota-card"
+        aria-labelledby="island-quota-pins-title"
       >
         <div className="island-card-head">
-          <div>
-            <h2 id="island-widget-title">收起时常驻组件</h2>
-            <p className="island-card-desc">
-              点击添加或直接拖入上方预览，支持调整排列顺序。
-            </p>
-          </div>
-          <div className="island-segmented" aria-label="组件布局">
-            <button
-              type="button"
-              aria-pressed={preferences.widgetLayout === "inline"}
-              onClick={() => change({ ...preferences, widgetLayout: "inline" })}
-            >
-              横排
-            </button>
-            <button
-              type="button"
-              aria-pressed={preferences.widgetLayout === "stacked"}
-              onClick={() =>
-                change({ ...preferences, widgetLayout: "stacked" })
-              }
-            >
-              紧凑
-            </button>
-          </div>
-        </div>
-
-        <div className="island-widget-palette" aria-label="可添加组件">
-          {palette.map(({ id, label, Icon }) => {
-            const active = groupMembers(id).some((member) =>
-              preferences.widgets.includes(member),
-            );
-            return (
-              <button
-                key={id}
-                type="button"
-                draggable
-                onDragStart={(event) => dragWidget(event, id)}
-                aria-pressed={active}
-                title="拖入预览，或点击添加"
-                onClick={() =>
-                  change({
-                    ...preferences,
-                    widgets: active
-                      ? preferences.widgets.filter(
-                          (widget) => !groupMembers(id).includes(widget),
-                        )
-                      : [...preferences.widgets, ...groupMembers(id)],
-                  })
-                }
-              >
-                <Icon size={14} aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {preferences.widgets.length > 0 && (
-          <div className="island-widget-order-wrap">
-            <span className="island-subsection-label">当前顺序</span>
-            <ol className="island-widget-order" aria-label="组件顺序">
-              {groups.map(({ dragId: id }, index) => (
-                <li
-                  key={id}
-                  draggable
-                  onDragStart={(event) => dragWidget(event, id)}
-                  onDragOver={(event) => {
-                    if (event.dataTransfer.types.includes(widgetMime))
-                      event.preventDefault();
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const dragged = parseWidgetId(
-                      event.dataTransfer.getData(widgetMime),
-                    );
-                    if (dragged) {
-                      const base = [
-                        ...new Set([
-                          ...preferences.widgets,
-                          ...groupMembers(dragged),
-                        ]),
-                      ];
-                      const next = reorderWidgetGroup(base, dragged, id);
-                      change({ ...preferences, widgets: next });
-                    }
-                  }}
-                >
-                  <GripVertical size={13} aria-hidden="true" />
-                  <span>{groupLabel(id)}</span>
-                  <div className="island-widget-order-actions">
-                    <button
-                      type="button"
-                      aria-label={`上移${groupLabel(id)}`}
-                      disabled={index === 0}
-                      onClick={() => moveWidget(index, -1)}
-                    >
-                      <ArrowLeft size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`下移${groupLabel(id)}`}
-                      disabled={index === groups.length - 1}
-                      onClick={() => moveWidget(index, 1)}
-                    >
-                      <ArrowRight size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`移除${groupLabel(id)}`}
-                      onClick={() =>
-                        change({
-                          ...preferences,
-                          widgets: preferences.widgets.filter(
-                            (widget) => !groupMembers(id).includes(widget),
-                          ),
-                        })
-                      }
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-
-        <div className="island-quota-divider" />
-
-        <div className="island-card-head island-quota-head">
           <div>
             <h2 id="island-quota-pins-title">独立 Quota 组件</h2>
             <p className="island-card-desc">
