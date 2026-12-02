@@ -34,7 +34,7 @@ export default function Navigation<T extends string = Page>({ page, expanded, wi
     { page: "settings" as const, label: "Settings", text: "Settings", Icon: Settings },
   ];
   const items = customItems ?? defaults as unknown as NavigationItem<T>[];
-  return <nav ref={nav} style={{ "--nav-width": `${displayedWidth}px` } as CSSProperties} className={`desktop-navigation${expanded ? " expanded" : ""}${resizing ? " resizing" : ""}`} aria-label={t("Main navigation")}>
+  return <nav ref={nav} data-tauri-drag-region style={{ "--nav-width": `${displayedWidth}px` } as CSSProperties} className={`desktop-navigation${expanded ? " expanded" : ""}${resizing ? " resizing" : ""}`} aria-label={t("Main navigation")}>
     <Button className="desktop-nav-toggle" title={t(expanded ? "Collapse navigation" : "Expand navigation")} aria-label={t(expanded ? "Collapse navigation" : "Expand navigation")} aria-expanded={expanded} aria-controls="desktop-nav-pages" onClick={onToggle}>
       {expanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}<span>Tracel</span>
     </Button>

@@ -28,6 +28,8 @@
         "label": "main",
         "dragDropEnabled": false,
         "title": "Tracel Activity",
+        "decorations": false,
+        "backgroundColor": "#111114",
         "visible": false,
         "width": 1440,
         "height": 960,

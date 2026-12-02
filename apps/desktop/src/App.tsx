@@ -25,6 +25,7 @@ import { useCollection } from "./useCollection";
 import { useCategories } from "./useCategories";
 import { useAppearance } from "./useAppearance";
 import Navigation, { type Page } from "./Navigation";
+import Titlebar from "./Titlebar";
 import IslandSettings from "./island/IslandSettings";
 import { listen } from "@tauri-apps/api/event";
 
@@ -94,8 +95,9 @@ function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearanc
     setNotice(outcome === "saved" ? "Timeline range saved to your chosen file." : "Export cancelled. No file was written.");
   };
   return (
-    <ClientBoundary>
-      <div ref={ui} className="desktop-ui" style={{ "--ui-scale": appearance.zoom / 100 } as CSSProperties}>
+    <div ref={ui} className={`desktop-ui${nativeClient ? " desktop-frameless" : ""}`} style={{ "--ui-scale": appearance.zoom / 100 } as CSSProperties}>
+      <Titlebar />
+      <ClientBoundary>
       <DesktopExplorer
         hiddenSources={nativeClient ? appearance.hiddenSources : undefined}
         accent={appearance.accent}
@@ -128,7 +130,7 @@ function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearanc
         {infoError && <p role="status">{t("Device information is unavailable. The demo remains available.")}</p>}
         <form method="dialog"><Button type="submit" variant="secondary" autoFocus>{t("Close")}</Button></form>
       </dialog>
-      </div>
-    </ClientBoundary>
+      </ClientBoundary>
+    </div>
   );
 }

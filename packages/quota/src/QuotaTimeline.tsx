@@ -239,8 +239,8 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   return <div className={`${embedded ? "quota-embedded" : "desktop-ui"} quota-root`}>
     <div className="tx-app quota-app">
       <main className="tx-main tx-main-timeline quota-main">
-        <header className="tx-toolbar quota-toolbar" aria-label="时间轴工具栏">
-          <div className="quota-toolbar-actions">
+        <header className="tx-toolbar quota-toolbar" aria-label="时间轴工具栏" data-tauri-drag-region>
+          <div className="quota-toolbar-actions" data-tauri-drag-region>
           <div className="tx-date-controls"><button className="tx-icon-button" aria-label="前一天" title="前一天" disabled={dateValue <= firstDate} onClick={() => shiftDate(-1)}><ChevronLeft size={15} /></button><DatePicker value={dateValue} min={firstDate} max={lastDate} onChange={chooseDate} /><button className="tx-icon-button" aria-label="后一天" title="后一天" disabled={dateValue >= lastDate} onClick={() => shiftDate(1)}><ChevronRight size={15} /></button></div>
           <div className="tx-separator" />
           <div className="tx-segmented">{presets.map(item => <button key={item.label} className={Math.abs(span - item.seconds) < 1 ? "active" : ""} aria-pressed={Math.abs(span - item.seconds) < 1} onClick={() => preset(item.seconds)}>{item.label}</button>)}</div>

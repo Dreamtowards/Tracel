@@ -103,7 +103,7 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
     </article>;
   };
   return <div className="data-sources">
-    <header className="sources-heading"><h1>数据源</h1><div role="tablist" aria-label="数据源分类"><button role="tab" aria-selected={tab==="system"} aria-controls="sources-system" id="tab-system" onClick={()=>{setTab("system");onTabChange("system");}}>系统指标</button><button role="tab" aria-selected={tab==="ai"} aria-controls="sources-ai" id="tab-ai" onClick={()=>{setTab("ai");onTabChange("ai");}}>AI 工具</button></div></header>
+    <header className="sources-heading" data-tauri-drag-region><h1>数据源</h1><div role="tablist" aria-label="数据源分类"><button role="tab" aria-selected={tab==="system"} aria-controls="sources-system" id="tab-system" onClick={()=>{setTab("system");onTabChange("system");}}>系统指标</button><button role="tab" aria-selected={tab==="ai"} aria-controls="sources-ai" id="tab-ai" onClick={()=>{setTab("ai");onTabChange("ai");}}>AI 工具</button></div></header>
     <section id="sources-system" role="tabpanel" aria-labelledby="tab-system" hidden={tab!=="system"}>{system}</section>
     <section id="sources-ai" role="tabpanel" aria-labelledby="tab-ai" hidden={tab!=="ai"} className="sources-ai">
       <div className="sources-intro"><span>连接检测</span><button type="button" className="tx-button" disabled={!nativeClient || detecting} onClick={() => void refreshTools()}><RefreshCw size={13} />{detecting ? "查找工具中…" : "重新检测安装"}</button></div>

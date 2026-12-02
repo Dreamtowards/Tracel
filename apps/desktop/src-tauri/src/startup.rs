@@ -31,6 +31,47 @@ pub fn frontend_ready(window: tauri::WebviewWindow) -> Result<(), String> {
     reveal(window.app_handle())
 }
 
+pub fn configure_main_window(app: &tauri::AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_decorations(false);
+        #[cfg(windows)]
+        if let Ok(raw) = main.hwnd() {
+            use std::mem::size_of;
+            use windows::Win32::{
+                Foundation::HWND,
+                Graphics::Dwm::{
+                    DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+                },
+            };
+            let hwnd = HWND(raw.0);
+            let dark: i32 = 1;
+            let corner = DWMWCP_ROUND;
+            let border: u32 = 0x00262424; // COLORREF (BBGGRR) for subtle #242426 frame
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    &dark as *const _ as *const _,
+                    size_of::<i32>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_WINDOW_CORNER_PREFERENCE,
+                    &corner as *const _ as *const _,
+                    size_of::<i32>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWA_BORDER_COLOR,
+                    &border as *const _ as *const _,
+                    size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+}
+
 pub fn start_watchdog(app: &tauri::AppHandle) {
     app.manage(StartupState::default());
     let app = app.clone();

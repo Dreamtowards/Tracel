@@ -278,7 +278,8 @@ fn main() {
                 // Geometry is restored while hidden; only startup controls visibility.
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::all()
-                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE
+                        & !tauri_plugin_window_state::StateFlags::DECORATIONS,
                 )
                 .build(),
         )
@@ -301,6 +302,7 @@ fn main() {
             app.manage(quota::Monitor::new(
                 app.path().app_local_data_dir()?.join("quota.sqlite3"),
             )?);
+            startup::configure_main_window(app.handle());
             startup::start_watchdog(app.handle());
             Ok(())
         })

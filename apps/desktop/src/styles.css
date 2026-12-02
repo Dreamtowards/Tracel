@@ -1,1 +1,67 @@
 @import "@tracel/timeline/desktop.css";
+
+/* Desktop-only frameless window controls integrated into top-right of pages */
+.desktop-frameless {
+  position: relative;
+}
+.desktop-window-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 90;
+  height: 41px;
+  display: flex;
+  align-items: stretch;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.desktop-window-button {
+  width: 40px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #8b8b96);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.desktop-window-button:hover {
+  background: var(--fill-hover, rgba(255, 255, 255, 0.09));
+  color: var(--text, #ededf0);
+}
+.desktop-window-button:active {
+  background: var(--fill-active, rgba(255, 255, 255, 0.14));
+}
+.desktop-window-button:focus-visible {
+  outline: 2px solid var(--primary, #d4d4d8);
+  outline-offset: -2px;
+}
+.desktop-window-close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+.desktop-window-close:active {
+  background: #a52417;
+  color: #ffffff;
+}
+
+/* Reserve space for the top-right 3 window buttons without adding an extra titlebar row */
+.desktop-frameless .tx-toolbar,
+.desktop-frameless .quota-root .quota-toolbar {
+  padding-right: 132px;
+}
+.desktop-frameless .sources-heading {
+  padding-right: 136px;
+}
+@media (max-width: 1220px) {
+  .desktop-frameless .desktop-page-heading {
+    padding-right: 124px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .desktop-window-button {
+    transition: none;
+  }
+}

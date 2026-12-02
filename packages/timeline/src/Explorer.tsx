@@ -456,7 +456,7 @@ export default function Explorer({
               {exportError && <span role="alert">{t("Could not save the export. Please try again.")}</span>}
             </div>
           </div>}
-          <div className="tx-toolbar">
+          <div className="tx-toolbar" data-tauri-drag-region>
             <div className="tx-date-controls">
               <button
                 className="tx-icon-button"
@@ -513,7 +513,7 @@ export default function Explorer({
               calendar?.onChange(calendar.max); setFollow(true); setSelection(null);
               if (calendar?.value === calendar?.max) setView(current => followRange(current, data.initialView?.end ?? data.bounds.end, data.bounds));
             }}><Radio size={14} opacity={follow ? 1 : 0.35} />{t("Live")}</button></>}
-            <div className="tx-toolbar-space" />
+            <div className="tx-toolbar-space" data-tauri-drag-region />
             {compact && <>
               <button className="tx-icon-button" aria-label={t("Keyboard shortcuts")} title={t("Keyboard shortcuts")} onClick={() => setHelp(true)}><HelpCircle size={16} /></button>
               <button className="tx-icon-button" onClick={exportSelection} disabled={exportBlocked} aria-label={t("Export range")} title={t(exporting ? "Saving range..." : "Export range")}>
