@@ -28,6 +28,7 @@ function IslandWindow() {
   const [windowError, setWindowError] = useState("");
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [locateSignal, setLocateSignal] = useState(0);
   const startSnap = useRef<() => void>(() => {});
   const attached = useRef<Attachment | null>(null);
   const surfaceReady = useRef<Promise<unknown>>(Promise.resolve());
@@ -95,6 +96,9 @@ function IslandWindow() {
     void listen<Attachment | null>("island:attachment", (event) => {
       attached.current = event.payload;
       setAttachment(event.payload);
+    }).then(keep);
+    void listen("island:locate", () => {
+      setLocateSignal((count) => count + 1);
     }).then(keep);
     void getCurrentWindow().onMoved(schedule).then(keep);
     void getCurrentWindow()
@@ -175,8 +179,12 @@ function IslandWindow() {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => void update());
     };
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.target === frame.current) schedule();
+    };
     const observer = new ResizeObserver(schedule);
     observer.observe(frame.current);
+    frame.current.addEventListener("transitionend", onTransitionEnd);
     window.addEventListener("resize", schedule);
     schedule();
     // Hidden WebViews can suspend animation frames. Bootstrap the hit region without waiting on one.
@@ -185,6 +193,7 @@ function IslandWindow() {
       active = false;
       clearTimeout(fallback);
       observer.disconnect();
+      frame.current?.removeEventListener("transitionend", onTransitionEnd);
       window.removeEventListener("resize", schedule);
       cancelAnimationFrame(raf);
     };
@@ -195,6 +204,7 @@ function IslandWindow() {
         frameRef={frame}
         attachment={attachment}
         dragging={dragging}
+        locateSignal={locateSignal}
         preferences={preferences}
         snapshot={snapshot}
         error={windowError || preferenceError || error}

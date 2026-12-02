@@ -53,6 +53,13 @@ impl Environment {
         *slot = Some(Watchdog { signal });
         Ok(())
     }
+    pub(crate) fn wake(&self) {
+        if let Ok(slot) = self.0.lock() {
+            if let Some(worker) = slot.as_ref() {
+                worker.signal.1.notify_all();
+            }
+        }
+    }
     pub fn stop(&self) {
         if let Ok(mut slot) = self.0.lock() {
             if let Some(worker) = slot.take() {
@@ -81,7 +88,7 @@ fn path(window: &WebviewWindow) -> Option<std::path::PathBuf> {
         .ok()
         .map(|p| p.join("island-placement.json"))
 }
-fn visible_center(window: &WebviewWindow, rect: HitRect) -> Option<(f64, f64)> {
+pub(crate) fn visible_center(window: &WebviewWindow, rect: HitRect) -> Option<(f64, f64)> {
     let p = window.outer_position().ok()?;
     let scale = window.scale_factor().ok()?;
     Some((
@@ -89,7 +96,7 @@ fn visible_center(window: &WebviewWindow, rect: HitRect) -> Option<(f64, f64)> {
         p.y as f64 + (rect.y + rect.height / 2.0) * scale,
     ))
 }
-fn monitor_for(window: &WebviewWindow, rect: HitRect) -> Option<tauri::Monitor> {
+pub(crate) fn monitor_for(window: &WebviewWindow, rect: HitRect) -> Option<tauri::Monitor> {
     let (x, y) = visible_center(window, rect)?;
     window.available_monitors().ok()?.into_iter().find(|m| {
         let p = m.position();
@@ -317,7 +324,7 @@ fn covers(rect: (i32, i32, i32, i32), area: (i32, i32, u32, u32)) -> bool {
         && (rect.2 as i64 - area.0 as i64 - area.2 as i64).abs() <= 2
         && (rect.3 as i64 - area.1 as i64 - area.3 as i64).abs() <= 2
 }
-fn visibility(window: &WebviewWindow, visible: bool) -> Result<(), String> {
+pub(crate) fn visibility(window: &WebviewWindow, visible: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         // Tauri's ordinary show can activate an already-created window. Keep its

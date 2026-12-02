@@ -82,12 +82,37 @@ fn main_only(window: &WebviewWindow) -> Result<(), String> {
     }
 }
 
-fn place(window: &WebviewWindow, dock: Dock) -> Result<(), String> {
-    let monitor = window
+fn resolve_monitor_id(monitor: &tauri::Monitor, index: usize) -> String {
+    monitor
+        .name()
+        .cloned()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| format!("display-{index}"))
+}
+
+fn same_monitor(a: &tauri::Monitor, b: &tauri::Monitor) -> bool {
+    a.position() == b.position() && a.size() == b.size() && a.name() == b.name()
+}
+
+fn monitor_label(index: usize) -> String {
+    format!("显示器 {}", index + 1)
+}
+
+fn place_on_monitor(
+    window: &WebviewWindow,
+    monitor: &tauri::Monitor,
+    dock: Dock,
+) -> Result<(), String> {
+    let already_on_monitor = window
         .current_monitor()
         .map_err(|e| e.to_string())?
-        .or(window.primary_monitor().map_err(|e| e.to_string())?)
-        .ok_or("Display unavailable")?;
+        .is_some_and(|current| same_monitor(&current, monitor));
+    if !already_on_monitor {
+        // Move to the target display first so the host updates DPI before positioning.
+        window
+            .set_position(*monitor.position())
+            .map_err(|e| e.to_string())?;
+    }
     let area = monitor.work_area();
     let current = window.inner_size().map_err(|e| e.to_string())?;
     let width = current.width.min(area.size.width);
@@ -103,6 +128,15 @@ fn place(window: &WebviewWindow, dock: Dock) -> Result<(), String> {
     window
         .set_position(PhysicalPosition::new(x, y))
         .map_err(|e| e.to_string())
+}
+
+fn place(window: &WebviewWindow, dock: Dock) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .or(window.primary_monitor().map_err(|e| e.to_string())?)
+        .ok_or("Display unavailable")?;
+    place_on_monitor(window, &monitor, dock)
 }
 
 #[tauri::command]
@@ -126,11 +160,11 @@ pub async fn island_open(
             detach(&island)?;
             place(&island, dock)?;
             island.show().map_err(|e| e.to_string())?;
-            return window.minimize().map_err(|e| e.to_string());
+            return Ok(());
         }
         let island = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("island.html".into()))
             .title("")
-            .inner_size(width + 32.0, height + 24.0)
+            .inner_size(width + 56.0, height + 48.0)
             .decorations(false)
             .transparent(true)
             .no_redirection_bitmap(true)
@@ -217,8 +251,8 @@ pub fn island_resize(
     let old = window.inner_size().map_err(|e| e.to_string())?;
     let position = window.outer_position().map_err(|e| e.to_string())?;
     let size = PhysicalSize::new(
-        ((width + 32.0) * scale).round() as u32,
-        ((height + 24.0) * scale).round() as u32,
+        ((width + 56.0) * scale).round() as u32,
+        ((height + 48.0) * scale).round() as u32,
     );
     let x = position.x
         + if edge.contains('w') {
@@ -564,9 +598,6 @@ pub fn island_hit_region(
         && !window.is_visible().map_err(|e| e.to_string())?
     {
         window.show().map_err(|e| e.to_string())?;
-        if let Some(main) = window.app_handle().get_webview_window("main") {
-            main.minimize().map_err(|e| e.to_string())?;
-        }
     }
     #[cfg(windows)]
     {
@@ -641,6 +672,237 @@ pub(crate) unsafe fn antialias_guard_region(
         }
     }
     result
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorInfo {
+    id: String,
+    label: String,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale_factor: f64,
+    is_primary: bool,
+    has_main: bool,
+    has_island: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayStatus {
+    open: bool,
+    suppressed: bool,
+    edge: Option<Edge>,
+    island_x: Option<f64>,
+    island_y: Option<f64>,
+    monitors: Vec<MonitorInfo>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocateOutcome {
+    suppressed: bool,
+    monitor_label: Option<String>,
+}
+
+fn island_monitor(
+    island: &WebviewWindow,
+    rect: Option<HitRect>,
+) -> Result<Option<tauri::Monitor>, String> {
+    if let Some(rect) = rect {
+        if let Some(monitor) = crate::island_environment::monitor_for(island, rect) {
+            return Ok(Some(monitor));
+        }
+    }
+    island.current_monitor().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn island_display_status(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+) -> Result<DisplayStatus, String> {
+    main_only(&window)?;
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    let primary = window.primary_monitor().map_err(|e| e.to_string())?;
+    let main_monitor = window.current_monitor().map_err(|e| e.to_string())?;
+    let controller = app.state::<Controller>();
+    let island = app.get_webview_window(LABEL);
+    let last_rect = *controller
+        .last_rect
+        .lock()
+        .map_err(|_| "Island state unavailable")?;
+    let suppressed = island.is_some()
+        && controller
+            .suppressed
+            .load(std::sync::atomic::Ordering::SeqCst);
+    let edge = if island.is_some() {
+        controller
+            .attachment
+            .lock()
+            .map_err(|_| "Island state unavailable")?
+            .map(|a| a.edge)
+    } else {
+        None
+    };
+    let current_island_monitor = match &island {
+        Some(island_win) => island_monitor(island_win, last_rect)?,
+        None => None,
+    };
+    let (island_x, island_y) = match (&island, last_rect, &current_island_monitor) {
+        (Some(island_win), Some(rect), Some(monitor)) => {
+            if let Some((cx, cy)) = crate::island_environment::visible_center(island_win, rect) {
+                let area = monitor.work_area();
+                let scale = island_win.scale_factor().unwrap_or(1.0);
+                let top = cy - rect.height * scale / 2.0;
+                (
+                    Some(
+                        ((cx - area.position.x as f64) / area.size.width.max(1) as f64)
+                            .clamp(0.0, 1.0),
+                    ),
+                    Some(
+                        ((top - area.position.y as f64) / area.size.height.max(1) as f64)
+                            .clamp(0.0, 1.0),
+                    ),
+                )
+            } else {
+                (None, None)
+            }
+        }
+        _ => (None, None),
+    };
+    let items = monitors
+        .iter()
+        .enumerate()
+        .map(|(index, monitor)| {
+            let pos = monitor.position();
+            let size = monitor.size();
+            MonitorInfo {
+                id: resolve_monitor_id(monitor, index),
+                label: monitor_label(index),
+                x: pos.x,
+                y: pos.y,
+                width: size.width,
+                height: size.height,
+                scale_factor: monitor.scale_factor(),
+                is_primary: primary
+                    .as_ref()
+                    .is_some_and(|item| same_monitor(item, monitor)),
+                has_main: main_monitor
+                    .as_ref()
+                    .is_some_and(|item| same_monitor(item, monitor)),
+                has_island: current_island_monitor
+                    .as_ref()
+                    .is_some_and(|item| same_monitor(item, monitor)),
+            }
+        })
+        .collect();
+    Ok(DisplayStatus {
+        open: island.is_some(),
+        suppressed,
+        edge,
+        island_x,
+        island_y,
+        monitors: items,
+    })
+}
+
+#[tauri::command]
+pub fn island_locate(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+) -> Result<LocateOutcome, String> {
+    main_only(&window)?;
+    let island = app
+        .get_webview_window(LABEL)
+        .ok_or("灵动岛尚未开启")?;
+    let controller = app.state::<Controller>();
+    let suppressed = controller
+        .suppressed
+        .load(std::sync::atomic::Ordering::SeqCst);
+    let last_rect = *controller
+        .last_rect
+        .lock()
+        .map_err(|_| "Island state unavailable")?;
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    let target_monitor = island_monitor(&island, last_rect)?;
+    let label = target_monitor.as_ref().and_then(|target| {
+        monitors
+            .iter()
+            .position(|m| same_monitor(m, target))
+            .map(monitor_label)
+    });
+    if !suppressed {
+        crate::island_environment::visibility(&island, true)?;
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+            };
+            let hwnd = island.hwnd().map_err(|e| e.to_string())?.0;
+            unsafe {
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
+        island.emit("island:locate", ()).map_err(|e| e.to_string())?;
+    }
+    Ok(LocateOutcome {
+        suppressed,
+        monitor_label: label,
+    })
+}
+
+#[tauri::command]
+pub fn island_move_to_monitor(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    monitor_id: String,
+    dock: Dock,
+) -> Result<(), String> {
+    main_only(&window)?;
+    let island = app
+        .get_webview_window(LABEL)
+        .ok_or("灵动岛尚未开启")?;
+    let monitors = window.available_monitors().map_err(|e| e.to_string())?;
+    let target = monitors
+        .iter()
+        .enumerate()
+        .find(|(index, monitor)| resolve_monitor_id(monitor, *index) == monitor_id)
+        .map(|(_, monitor)| monitor)
+        .ok_or("找不到目标显示器")?;
+    let controller = app.state::<Controller>();
+    controller
+        .restore_pending
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    detach(&island)?;
+    place_on_monitor(&island, target, dock)?;
+    if let Some(rect) = *controller
+        .last_rect
+        .lock()
+        .map_err(|_| "Island state unavailable")?
+    {
+        crate::island_environment::save(&island, rect);
+    }
+    controller.environment.wake();
+    island.emit("island:refresh", ()).map_err(|e| e.to_string())?;
+    if !controller
+        .suppressed
+        .load(std::sync::atomic::Ordering::SeqCst)
+    {
+        crate::island_environment::visibility(&island, true)?;
+        island.emit("island:locate", ()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

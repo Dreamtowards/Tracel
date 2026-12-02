@@ -14,6 +14,7 @@ import {
 import {
   Check,
   CirclePause,
+  LocateFixed,
   RotateCcw,
   X,
   Timer,
@@ -67,6 +68,7 @@ type Props = {
   frameRef?: RefObject<HTMLElement | null>;
   attachment?: Attachment | null;
   dragging?: boolean;
+  locateSignal?: number;
   onWidgetsChange?: (widgets: WidgetId[]) => void;
   onPreferencesChange?: (preferences: IslandPreferences) => void;
   onOpenMain: (page: "timeline" | "quota" | "metrics" | "island") => void;
@@ -155,6 +157,7 @@ export default function Island({
   frameRef,
   attachment,
   dragging = false,
+  locateSignal = 0,
   onWidgetsChange,
   onPreferencesChange,
   onOpenMain,
@@ -327,6 +330,13 @@ export default function Island({
     snapshot,
     preferences.eventHints,
   );
+  const [locating, setLocating] = useState(false);
+  useEffect(() => {
+    if (!locateSignal) return;
+    setLocating(true);
+    const timer = setTimeout(() => setLocating(false), 2800);
+    return () => clearTimeout(timer);
+  }, [locateSignal]);
   useEffect(() => {
     if (automatic && !expanded) setTab(scenePage(scene, preferences.startPage));
   }, [automatic, expanded, scene, preferences.startPage]);
@@ -366,7 +376,7 @@ export default function Island({
     return sum + gap + 50;
   }, 0);
   const fallbackCompactWidth = compactIslandWidth({
-    transient: !!transient.event,
+    transient: !!transient.event || locating,
     attached: !!attachment,
     compactMusic,
     hasLyrics: hasCompactLyrics,
@@ -411,7 +421,7 @@ export default function Island({
             (metaArtist ? 6 + textWidthOf(metaArtist) : 0)
           : 180;
         nextCompact = compactIslandWidth({
-          transient: !!transient.event,
+          transient: !!transient.event || locating,
           attached: !!attachment,
           compactMusic,
           hasLyrics: hasCompactLyrics,
@@ -462,6 +472,7 @@ export default function Island({
     media.snapshot?.track?.artist,
     media.stale,
     transient.event,
+    locating,
     attachment,
     microphoneApps.length,
     queue.entries.length,
@@ -591,14 +602,15 @@ export default function Island({
         localFrame.current = node;
         if (frameRef) frameRef.current = node;
       }}
-      className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}`}
+      className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}${locating ? " is-locating" : ""}`}
       data-attachment={attachment ?? undefined}
       data-glass={preferences.glass || undefined}
       data-live-media={compactMusic || undefined}
       data-shader={preferences.shader || undefined}
       data-drop-active={dropActive || undefined}
       data-has-widgets={preferences.widgets.length > 0 || undefined}
-      data-event={!!transient.event || undefined}
+      data-event={!!transient.event || locating || undefined}
+      data-locating={locating || undefined}
       data-music-page={tab === "media" || undefined}
       data-widget-layout={preferences.widgetLayout}
       style={
@@ -721,14 +733,24 @@ export default function Island({
           <span className="island-date">{date}</span>
           <span className="island-weekday">{weekday}</span>
         </div>
-        {!expanded && transient.event && (
+        {!expanded && locating && (
+          <div className="island-locate-banner" role="status" aria-live="polite">
+            <LocateFixed size={15} aria-hidden="true" />
+            <span>灵动岛在这里</span>
+          </div>
+        )}
+        {!expanded && !locating && transient.event && (
           <TransientEvent
             event={transient.event}
             onDismiss={transient.dismiss}
           />
         )}
         <CompactActivity
-          media={compactMusic && !transient.event ? media.snapshot : null}
+          media={
+            compactMusic && !transient.event && !locating
+              ? media.snapshot
+              : null
+          }
           artworkUrl={artwork.url}
           onArtworkError={artwork.onError}
           lyricLine={activeCompactLyric}
@@ -741,7 +763,7 @@ export default function Island({
         />
         <div
           className="island-compact-widgets"
-          hidden={!expanded && !!transient.event}
+          hidden={!expanded && (!!transient.event || locating)}
         >
           <WidgetStrip
             preferences={preferences}
@@ -842,7 +864,7 @@ export default function Island({
           )}
           <div className="island-header-actions">
             <button
-              className="island-icon"
+              className="island-icon island-pin-btn"
               aria-label={pinned ? "取消固定" : "固定展开"}
               title={pinned ? "取消固定" : "固定展开"}
               aria-pressed={pinned}
@@ -851,15 +873,15 @@ export default function Island({
                 setKeyboard(false);
               }}
             >
-              <SolidIcon name="pin" size={14} filled={pinned} />
+              <SolidIcon name="pin" size={15} filled={pinned} />
             </button>
             <button
-              className="island-icon"
+              className="island-icon island-settings-btn"
               aria-label="灵动岛设置"
               title="设置"
               onClick={() => onOpenMain("island")}
             >
-              <SolidIcon name="gear" size={15} filled={false} />
+              <SolidIcon name="gear" size={15.5} filled={false} />
             </button>
           </div>
         </div>
