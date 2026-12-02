@@ -14,7 +14,6 @@ import {
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpRight,
   Check,
   CirclePause,
   Cpu,
@@ -28,7 +27,6 @@ import {
   currentSample,
   focusRemaining,
   percent,
-  quotaCards,
   timerLabel,
   type IslandPage,
   type IslandPreferences,
@@ -57,6 +55,7 @@ import { automaticScene, compactMediaVisible, scenePage } from "./automatic";
 import TransientEvent, { useTransientEvent } from "./TransientEvent";
 import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
 import MediaPage from "./MediaPage";
+import QuotaRingPage from "./QuotaRings";
 import ShelfPage, { type ShelfSubTab } from "./ShelfPage";
 import IslandBackdrop from "./IslandBackdrop";
 import SolidIcon from "./SolidIcon";
@@ -377,7 +376,6 @@ export default function Island({
     sample.memoryTotalBytes > 0
       ? (sample.memoryUsedBytes / sample.memoryTotalBytes) * 100
       : null;
-  const cards = quotaCards(snapshot?.quota, Date.now(), 64);
   const time = new Date(focus.now);
   const clock = time.toLocaleTimeString("zh-CN", {
     hour: "2-digit",
@@ -525,42 +523,12 @@ export default function Island({
         )}
       </div>
     ) : tab === "quota" ? (
-      <div className="island-quota" key="quota">
-        {cards.length ? (
-          <div className="island-quota-grid">
-            {cards.map((card) => (
-              <div key={card.key}>
-                <span>
-                  {card.provider}
-                  <small>
-                    {card.name}
-                    {card.stale ? " · 上次读数" : ""}
-                  </small>
-                </span>
-                <strong>已用 {percent(100 - card.remaining)}</strong>
-                <small>剩余 {percent(card.remaining)}</small>
-                <i>
-                  <b
-                    style={{
-                      width:
-                        percent(card.remaining) === "—"
-                          ? "0%"
-                          : percent(100 - card.remaining),
-                    }}
-                  />
-                </i>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="island-empty">
-            <span>暂无额度数据</span>
-            <button onClick={() => onOpenMain("metrics")}>
-              设置 <ArrowUpRight size={13} />
-            </button>
-          </div>
-        )}
-      </div>
+      <QuotaRingPage
+        status={snapshot?.quota}
+        now={Date.now()}
+        preview={preview}
+        onOpenMain={onOpenMain}
+      />
     ) : (
       <div className="island-focus" key="focus">
         <strong className="island-countdown">

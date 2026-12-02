@@ -18,6 +18,7 @@ import {
   reorderWidgetGroup,
 } from "../src/island/model";
 import { formatFileSize, previewClipText } from "../src/island/useShelf";
+import { buildQuotaRingCards, ringToneColor } from "../src/island/quotaRingModel";
 import type { QuotaStatus } from "@tracel/quota/local";
 
 test("I/O widgets share one symbol, retain group position and order values up then down", () => {
@@ -259,4 +260,98 @@ test("shelf preferences and formatting helpers handle pages, file sizes and clip
   assert.equal(formatFileSize(null, "folder", true), "文件夹");
   assert.equal(formatFileSize(1024, "doc", false), "已移动");
   assert.equal(previewClipText("  hello\n\tworld   foo "), "hello world foo");
+});
+
+test("quota ring model groups Codex, Cursor 3-ring, and Antigravity split cards accurately", () => {
+  const now = 1_700_000_000_000;
+  const status: QuotaStatus = {
+    databasePath: "",
+    enabled: ["codex", "cursor", "antigravity"],
+    busy: [],
+    queued: [],
+    storageError: null,
+    revision: 1,
+    historyCursor: 0,
+    nextCheckAt: {},
+    firstObservationAt: null,
+    previousReadings: {},
+    latest: [
+      {
+        provider: "codex",
+        at: now - 10_000,
+        durationMs: 100,
+        executable: null,
+        errorCode: null,
+        error: null,
+        reading: {
+          accountId: "c1",
+          accountName: "dev@codex",
+          plan: "plus",
+          resetCredits: null,
+          windows: [
+            { id: "codex:10080", name: "Codex · 每周", remaining: 64, resetsAt: now + 7200_000, cadence: "weekly" },
+            { id: "codex:300", name: "Codex · 5 小时", remaining: 88, resetsAt: now + 1800_000, cadence: "fiveHours" },
+          ],
+        },
+      },
+      {
+        provider: "cursor",
+        at: now - 10_000,
+        durationMs: 100,
+        executable: null,
+        errorCode: null,
+        error: null,
+        reading: {
+          accountId: "u1",
+          accountName: "dev@cursor",
+          plan: "pro",
+          resetCredits: null,
+          windows: [
+            { id: "apiPercentUsed", name: "API 模型", remaining: 40, resetsAt: null },
+            { id: "totalPercentUsed", name: "套餐总额度", remaining: 75, resetsAt: null },
+            { id: "autoPercentUsed", name: "Auto", remaining: 90, resetsAt: null },
+          ],
+        },
+      },
+      {
+        provider: "antigravity",
+        at: now - 700_000,
+        durationMs: 100,
+        executable: null,
+        errorCode: null,
+        error: null,
+        reading: {
+          accountId: "cli",
+          accountName: "local",
+          plan: "",
+          resetCredits: null,
+          windows: [
+            { id: "gemini-weekly", name: "Gemini Models · 每周", remaining: 70, resetsAt: null, cadence: "weekly" },
+            { id: "gemini-5h", name: "Gemini Models · 5 小时", remaining: 92, resetsAt: null, cadence: "fiveHours" },
+            { id: "claude-weekly", name: "Claude · 每周", remaining: 50, resetsAt: null, cadence: "weekly" },
+            { id: "claude-5h", name: "Claude · 5 小时", remaining: 12, resetsAt: null, cadence: "fiveHours" },
+          ],
+        },
+      },
+    ],
+  };
+
+  const cards = buildQuotaRingCards(status, now);
+  assert.equal(cards.length, 4);
+
+  assert.equal(cards[0].brand, "codex");
+  assert.deepEqual(cards[0].rings.map((r) => r.label), ["5小时", "每周"]);
+
+  assert.equal(cards[1].brand, "cursor");
+  assert.deepEqual(cards[1].rings.map((r) => r.label), ["总额", "Auto", "API"]);
+
+  assert.equal(cards[2].brand, "antigravity");
+  assert.equal(cards[2].stale, true);
+  assert.deepEqual(cards[2].rings.map((r) => r.label), ["5小时", "每周"]);
+
+  assert.equal(cards[3].brand, "antigravity-claude");
+  assert.equal(cards[3].title, "Claude");
+  assert.equal(cards[3].subtitle, "Antigravity");
+  assert.equal(ringToneColor(12, "#ff8a5b"), "#ff9f0a");
+  assert.equal(ringToneColor(4, "#ff8a5b"), "#ff453a");
 });

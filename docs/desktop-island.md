@@ -1,5 +1,12 @@
 # Desktop island
 
+## Apple Activity Rings AI quota display (0.2.56+)
+
+Inspired by Apple Fitness activity rings and Daozai (`src/quota_ui.rs`), the expanded **AI 额度** (`quota`) page and collapsed resident quota widgets now use multi-ring brand cards ([quotaRingModel.ts](apps/desktop/src/island/quotaRingModel.ts), [QuotaRings.tsx](apps/desktop/src/island/QuotaRings.tsx), [Widgets.tsx](apps/desktop/src/island/Widgets.tsx)):
+
+- **Multi-platform compact grid**: Shows multiple enabled providers side-by-side simultaneously instead of one provider at a time, with remaining-quota concentric rings (`5小时` outer / `每周` inner for Codex, 3-ring `总额` / `Auto` / `API` for Cursor, plus Qoder and OpenCode Go) and automatic low-quota color shifts (amber `<= 15%`, red `<= 5%`).
+- **Antigravity + Claude badge split**: When Antigravity publishes both Gemini/main and Claude quota tracks, Antigravity splits cleanly into an **Antigravity** card and a **Claude (Antigravity)** card featuring the Claude mark with a mini Antigravity corner badge.
+
 ## Persistent file shelf and clipboard history (0.2.56+)
 
 Inspired by [Daozai](https://github.com/Renly1994/xiaotang-daozai) (`src/clipboard.rs`, `src/model.rs`, `src/pages.rs`), the island adds a dedicated **置物架** (`shelf`) tab right after Music with two Apple-minimalist segmented panels (`置物架` | `剪贴板`):
