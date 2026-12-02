@@ -298,6 +298,16 @@ export default function IslandSettings({
           />
         </section>
         <section className="island-option-row">
+          <h2 id="island-quota-labels-label">收起时额度显示文字标签</h2>
+          <Switch
+            aria-labelledby="island-quota-labels-label"
+            checked={preferences.compactQuotaLabels}
+            onCheckedChange={(compactQuotaLabels) =>
+              change({ ...preferences, compactQuotaLabels })
+            }
+          />
+        </section>
+        <section className="island-option-row">
           <h2 id="island-glass-label">磨砂玻璃</h2>
           <Switch
             aria-labelledby="island-glass-label"

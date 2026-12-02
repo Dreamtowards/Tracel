@@ -338,9 +338,54 @@ export default function Island({
   const contentRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const [compactHeight, setCompactHeight] = useState(40);
+  const [compactExtraWidth, setCompactExtraWidth] = useState(0);
   const [dropActive, setDropActive] = useState(false);
   const applyRef = useRef(applySize);
   applyRef.current = applySize;
+  const focus = useFocus(preview);
+  const queue = useActivityQueue(
+    activityCandidates(snapshot, focus.finished, Date.now()).filter(
+      (entry) => !entry.id.startsWith("microphone:"),
+    ),
+  );
+  const compactGroups = groupedWidgets(preferences.widgets);
+  const estimatedWidgetsWidth = compactGroups.reduce((sum, group, index) => {
+    const gap = index > 0 ? 10 : 0;
+    if (group.id.startsWith("quota:")) {
+      return sum + gap + (preferences.compactQuotaLabels ? 86 : 30);
+    }
+    if (group.id === "quota" && !preferences.compactQuotaLabels) {
+      return sum + gap + 30;
+    }
+    if (group.id === "network" || group.id === "disk") {
+      return sum + gap + 78;
+    }
+    return sum + gap + 60;
+  }, 0);
+  const estimatedCompactWidth = Math.min(
+    760,
+    transient.event
+      ? 340
+      : (compactMusic
+          ? (preferences.islandLyrics &&
+            activeCompactLyric &&
+            !media.stale &&
+            media.snapshot?.track?.playing
+              ? 336
+              : 296) + (compactGroups.length ? estimatedWidgetsWidth + 14 : 0)
+          : 98 + (compactGroups.length ? estimatedWidgetsWidth + 14 : 0)) +
+          (tab !== "media" && queue.entries.length ? 26 : 0) +
+          (microphoneApps.length ? 26 : 0),
+  );
+  const compactWidth = Math.min(760, estimatedCompactWidth + compactExtraWidth);
+  useEffect(() => {
+    setCompactExtraWidth(0);
+  }, [
+    preferences.widgets,
+    preferences.compactQuotaLabels,
+    compactMusic,
+    preferences.islandLyrics,
+  ]);
   useEffect(() => {
     const content = contentRef.current,
       header = headerRef.current;
@@ -348,25 +393,29 @@ export default function Island({
     const measure = () => {
       const height = Math.ceil(header.offsetHeight + content.offsetHeight);
       const nativeHeight = Math.max(64, height);
+      const nativeWidth = expanded
+        ? preferences.width
+        : Math.min(800, Math.max(preferences.width, compactWidth));
       if (
         nativeHeight !== sizeRef.current.height ||
-        preferences.width !== sizeRef.current.width
-      )
-        applyRef.current({ width: sizeRef.current.width, height: nativeHeight }, "se");
-      if (!expanded) setCompactHeight(Math.max(40, Math.ceil(header.offsetHeight)));
+        nativeWidth !== sizeRef.current.width
+      ) {
+        applyRef.current({ width: nativeWidth, height: nativeHeight }, "se");
+      }
+      if (!expanded) {
+        setCompactHeight(Math.max(40, Math.ceil(header.offsetHeight)));
+        const overflow = Math.ceil(header.scrollWidth - header.clientWidth);
+        if (overflow > 2) {
+          setCompactExtraWidth((prev) => Math.min(360, prev + overflow + 6));
+        }
+      }
     };
     const observer = new ResizeObserver(measure);
     observer.observe(content);
     observer.observe(header);
     measure();
     return () => observer.disconnect();
-  }, [expanded, preferences.width]);
-  const focus = useFocus(preview);
-  const queue = useActivityQueue(
-    activityCandidates(snapshot, focus.finished, Date.now()).filter(
-      (entry) => !entry.id.startsWith("microphone:"),
-    ),
-  );
+  }, [expanded, preferences.width, compactWidth]);
   const sample = currentSample(snapshot, Date.now());
   const enabled = !!snapshot?.collection.settings.enabled;
   const memory =
@@ -586,7 +635,7 @@ export default function Island({
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
-          "--island-compact-width": `${Math.min(size.width, transient.event ? 340 : (compactMusic ? (preferences.islandLyrics && activeCompactLyric && !media.stale && media.snapshot?.track?.playing ? 348 : 316) + groupedWidgets(preferences.widgets).length * 52 : 112 + groupedWidgets(preferences.widgets).length * 70) + (tab !== "media" && queue.entries.length ? 26 : 0) + (microphoneApps.length ? 22 : 0))}px`,
+          "--island-compact-width": `${compactWidth}px`,
           ...(artwork.accent ? { "--art-accent": artwork.accent } : {}),
           ...(attachment
             ? {

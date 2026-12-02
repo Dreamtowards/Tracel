@@ -40,8 +40,8 @@ type RawWindow = {
   cadence?: string;
 };
 
-const CODEX_COLORS = ["#30d158", "#38bdf8", "#a78bfa"];
-const CURSOR_COLORS = ["#0a84ff", "#30d158", "#bf5af2"];
+const CODEX_COLORS = ["#bf5af2", "#818cf8", "#c084fc"];
+const CURSOR_COLORS = ["#0a84ff", "#30d158", "#64d2ff"];
 const ANTIGRAVITY_COLORS = ["#3186ff", "#34c759", "#ffd60a"];
 const CLAUDE_COLORS = ["#ff8a5b", "#ffd60a", "#ff6482"];
 const OPENCODE_COLORS = ["#0a84ff", "#30d158", "#bf5af2"];
@@ -66,28 +66,21 @@ function durationRank(w: RawWindow): number {
     return 4;
   }
   const text = `${w.id} ${w.name}`;
-  if (/5\s*小时|(?:\b5|\bfive)[\s-]*h/i.test(text)) return 1;
-  if (/每日|(?:\bdaily|\b24h)/i.test(text)) return 2;
-  if (/每周|\bweekly\b|7\s*天/i.test(text)) return 3;
-  if (/每月|\bmonthly\b|30\s*天/i.test(text)) return 4;
+  if (/5\s*小时|(?:\b(?:5|five)[\s-]*(?:h(?:ours?)?|hr)\b)/i.test(text))
+    return 1;
+  if (/每日|(?:\bdaily\b|\b24[\s-]*h(?:ours?)?\b)/i.test(text)) return 2;
+  if (/每周|(?:\bweekly\b|\b7[\s-]*days?\b)/i.test(text)) return 3;
+  if (/每月|(?:\bmonthly\b|\b30[\s-]*days?\b)/i.test(text)) return 4;
   return 5;
 }
 
 function shortenCadenceLabel(w: RawWindow, stripPrefix?: RegExp): string {
   const rank = durationRank(w);
+  if (rank === 1) return "5小时";
+  if (rank === 2) return "每日";
+  if (rank === 3) return "每周";
+  if (rank === 4) return "每月";
   const cleaned = stripPrefix ? w.name.replace(stripPrefix, "").trim() : w.name.trim();
-  if (rank === 1 && (/5\s*小时|5h/i.test(cleaned) || w.cadence === "fiveHours")) {
-    return "5小时";
-  }
-  if (rank === 2 && (/每日|24h|daily/i.test(cleaned) || w.cadence === "daily")) {
-    return "每日";
-  }
-  if (rank === 3 && (/每周|weekly|7\s*天/i.test(cleaned) || w.cadence === "weekly")) {
-    return "每周";
-  }
-  if (rank === 4 && (/每月|monthly|30\s*天/i.test(cleaned) || w.cadence === "monthly" || w.cadence === "thirtyDays")) {
-    return "每月";
-  }
   const dotPart = cleaned.includes("·") ? cleaned.split("·").pop()!.trim() : cleaned;
   return dotPart || w.name;
 }
@@ -245,7 +238,7 @@ export function buildQuotaRingCards(
         key: "codex",
         provider,
         brand: "codex",
-        title: "Codex",
+        title: "ChatGPT",
         accountName,
         stale,
         rings,
@@ -356,6 +349,26 @@ export function summaryRingCard(
   );
 }
 
+export function shortResetDuration(
+  resetsAt: number | null,
+  stale: boolean,
+  now: number,
+): string {
+  if (stale) return "";
+  if (resetsAt === null || !Number.isFinite(resetsAt) || resetsAt <= 0) return "";
+  const seconds = Math.ceil((resetsAt - now) / 1000);
+  if (seconds <= 0) return "刷新中";
+  if (seconds < 60) return "<1m";
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remMins = minutes % 60;
+  if (hours < 24) return remMins ? `${hours}h ${remMins}m` : `${hours}h`;
+  const days = Math.floor(hours / 24);
+  const remHours = hours % 24;
+  return remHours ? `${days}d ${remHours}h` : `${days}d`;
+}
+
 export function compactResetLabel(
   resetsAt: number | null,
   stale: boolean,
@@ -378,131 +391,138 @@ export function compactResetLabel(
   return `${hours} 小时${rem ? ` ${rem} 分` : ""}后重置`;
 }
 
-export const PREVIEW_QUOTA_CARDS: QuotaRingCard[] = [
-  {
-    key: "codex",
-    provider: "codex",
-    brand: "codex",
-    title: "Codex",
-    accountName: "Plus · demo@tracel.app",
-    stale: false,
-    resetsAt: null,
-    rings: [
-      {
-        id: "codex:300",
-        label: "5小时",
-        fullName: "Codex · 5 小时",
-        remaining: 86,
-        color: CODEX_COLORS[0],
-        resetsAt: null,
-        stale: false,
-      },
-      {
-        id: "codex:10080",
-        label: "每周",
-        fullName: "Codex · 每周",
-        remaining: 64,
-        color: CODEX_COLORS[1],
-        resetsAt: null,
-        stale: false,
-      },
-    ],
-  },
-  {
-    key: "cursor",
-    provider: "cursor",
-    brand: "cursor",
-    title: "Cursor",
-    accountName: "Pro · demo@tracel.app",
-    stale: false,
-    resetsAt: null,
-    rings: [
-      {
-        id: "totalPercentUsed",
-        label: "总额",
-        fullName: "套餐总额度",
-        remaining: 78,
-        color: CURSOR_COLORS[0],
-        resetsAt: null,
-        stale: false,
-      },
-      {
-        id: "autoPercentUsed",
-        label: "Auto",
-        fullName: "Auto",
-        remaining: 92,
-        color: CURSOR_COLORS[1],
-        resetsAt: null,
-        stale: false,
-      },
-      {
-        id: "apiPercentUsed",
-        label: "API",
-        fullName: "API 模型",
-        remaining: 54,
-        color: CURSOR_COLORS[2],
-        resetsAt: null,
-        stale: false,
-      },
-    ],
-  },
-  {
-    key: "antigravity",
-    provider: "antigravity",
-    brand: "antigravity",
-    title: "Antigravity",
-    accountName: "本机 CLI",
-    stale: false,
-    resetsAt: null,
-    rings: [
-      {
-        id: "gemini-5h",
-        label: "5小时",
-        fullName: "Gemini · 5 小时",
-        remaining: 90,
-        color: ANTIGRAVITY_COLORS[0],
-        resetsAt: null,
-        stale: false,
-      },
-      {
-        id: "gemini-weekly",
-        label: "每周",
-        fullName: "Gemini · 每周",
-        remaining: 72,
-        color: ANTIGRAVITY_COLORS[1],
-        resetsAt: null,
-        stale: false,
-      },
-    ],
-  },
-  {
-    key: "antigravity:claude",
-    provider: "antigravity",
-    brand: "antigravity-claude",
-    title: "Claude",
-    subtitle: "Antigravity",
-    accountName: "本机 CLI",
-    stale: false,
-    resetsAt: null,
-    rings: [
-      {
-        id: "claude-5h",
-        label: "5小时",
-        fullName: "Claude · 5 小时",
-        remaining: 42,
-        color: CLAUDE_COLORS[0],
-        resetsAt: null,
-        stale: false,
-      },
-      {
-        id: "claude-weekly",
-        label: "每周",
-        fullName: "Claude · 每周",
-        remaining: 68,
-        color: CLAUDE_COLORS[1],
-        resetsAt: null,
-        stale: false,
-      },
-    ],
-  },
-];
+export function previewQuotaCards(now: number): QuotaRingCard[] {
+  const m = 60_000;
+  const h = 3_600_000;
+  const d = 86_400_000;
+  return [
+    {
+      key: "codex",
+      provider: "codex",
+      brand: "codex",
+      title: "ChatGPT",
+      accountName: "Plus · demo@tracel.app",
+      stale: false,
+      resetsAt: now + 4 * h + 27 * m,
+      rings: [
+        {
+          id: "codex:300",
+          label: "5小时",
+          fullName: "Codex · 5 小时",
+          remaining: 86,
+          color: CODEX_COLORS[0],
+          resetsAt: now + 4 * h + 27 * m,
+          stale: false,
+        },
+        {
+          id: "codex:10080",
+          label: "每周",
+          fullName: "Codex · 每周",
+          remaining: 64,
+          color: CODEX_COLORS[1],
+          resetsAt: now + 3 * d + 5 * h,
+          stale: false,
+        },
+      ],
+    },
+    {
+      key: "cursor",
+      provider: "cursor",
+      brand: "cursor",
+      title: "Cursor",
+      accountName: "Pro · demo@tracel.app",
+      stale: false,
+      resetsAt: now + 12 * d + 4 * h,
+      rings: [
+        {
+          id: "totalPercentUsed",
+          label: "总额",
+          fullName: "套餐总额度",
+          remaining: 78,
+          color: CURSOR_COLORS[0],
+          resetsAt: now + 12 * d + 4 * h,
+          stale: false,
+        },
+        {
+          id: "autoPercentUsed",
+          label: "Auto",
+          fullName: "Auto",
+          remaining: 92,
+          color: CURSOR_COLORS[1],
+          resetsAt: now + 12 * d + 4 * h,
+          stale: false,
+        },
+        {
+          id: "apiPercentUsed",
+          label: "API",
+          fullName: "API 模型",
+          remaining: 54,
+          color: CURSOR_COLORS[2],
+          resetsAt: now + 12 * d + 4 * h,
+          stale: false,
+        },
+      ],
+    },
+    {
+      key: "antigravity",
+      provider: "antigravity",
+      brand: "antigravity",
+      title: "Antigravity",
+      accountName: "本机 CLI",
+      stale: false,
+      resetsAt: now + 3 * h + 45 * m,
+      rings: [
+        {
+          id: "gemini-5h",
+          label: "5小时",
+          fullName: "Gemini · 5 小时",
+          remaining: 90,
+          color: ANTIGRAVITY_COLORS[0],
+          resetsAt: now + 3 * h + 45 * m,
+          stale: false,
+        },
+        {
+          id: "gemini-weekly",
+          label: "每周",
+          fullName: "Gemini · 每周",
+          remaining: 72,
+          color: ANTIGRAVITY_COLORS[1],
+          resetsAt: now + 5 * d + 2 * h,
+          stale: false,
+        },
+      ],
+    },
+    {
+      key: "antigravity:claude",
+      provider: "antigravity",
+      brand: "antigravity-claude",
+      title: "Claude",
+      subtitle: "Antigravity",
+      accountName: "本机 CLI",
+      stale: false,
+      resetsAt: now + 1 * h + 18 * m,
+      rings: [
+        {
+          id: "claude-5h",
+          label: "5小时",
+          fullName: "Claude · 5 小时",
+          remaining: 42,
+          color: CLAUDE_COLORS[0],
+          resetsAt: now + 1 * h + 18 * m,
+          stale: false,
+        },
+        {
+          id: "claude-weekly",
+          label: "每周",
+          fullName: "Claude · 每周",
+          remaining: 68,
+          color: CLAUDE_COLORS[1],
+          resetsAt: now + 4 * d + 9 * h,
+          stale: false,
+        },
+      ],
+    },
+  ];
+}
+
+export const PREVIEW_QUOTA_CARDS: QuotaRingCard[] = previewQuotaCards(Date.now());

@@ -33,6 +33,7 @@ export type IslandPreferences = {
   startPage: IslandPage;
   compactMedia: boolean;
   islandLyrics: boolean;
+  compactQuotaLabels: boolean;
   quotaWindows: Partial<Record<QuotaProviderId, string>>;
   automatic: boolean;
   eventHints: boolean;
@@ -54,6 +55,7 @@ export const defaultPreferences: IslandPreferences = {
   startPage: "media",
   compactMedia: true,
   islandLyrics: true,
+  compactQuotaLabels: false,
   quotaWindows: {},
   automatic: true,
   eventHints: true,
@@ -151,6 +153,7 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       startPage: parsePage(value?.startPage),
       compactMedia: value?.compactMedia !== false,
       islandLyrics: value?.islandLyrics !== false,
+      compactQuotaLabels: value?.compactQuotaLabels === true,
       quotaWindows: parseWindows(value?.quotaWindows),
       automatic: value?.automatic !== false,
       eventHints: value?.eventHints !== false,

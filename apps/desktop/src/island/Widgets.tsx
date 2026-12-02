@@ -86,10 +86,26 @@ export function WidgetStrip({
           const displayValue = detail
             ? `${detail.stale ? "上次 " : ""}${Math.round(detail.remaining)}%`
             : "—";
+          const fallbackRings = [
+            {
+              id: `${provider}:empty`,
+              label: "",
+              fullName: "",
+              remaining: 0,
+              color: "#8e8e93",
+              resetsAt: null,
+              stale: false,
+            },
+          ];
+          const showLabels = preferences.compactQuotaLabels === true;
           return (
             <span
               key={group.id}
-              className="island-widget island-provider-ring-widget"
+              className={
+                showLabels
+                  ? "island-widget island-provider-ring-widget"
+                  : "island-widget island-provider-ring-only"
+              }
               data-widget={group.dragId}
               data-widget-group={group.id}
               draggable={editable}
@@ -98,31 +114,21 @@ export function WidgetStrip({
                 event.dataTransfer.setData(widgetMime, group.dragId);
                 event.dataTransfer.effectAllowed = "move";
               }}
-              title={`${providerLabels[provider]} · ${detail?.accountName ?? "账号未识别"} · ${detail?.name ?? "暂无读数"} · ${detail ? `剩余 ${Math.round(detail.remaining)}%` : "暂无读数"} · ${resetLabel(detail, now)}`}
-              aria-label={`${providerLabels[provider]} 剩余 ${displayValue}，${detail?.name ?? "暂无读数"}，${resetLabel(detail, now)}`}
+              title={`${provider === "codex" ? "ChatGPT" : providerLabels[provider]} · ${detail?.accountName ?? "账号未识别"} · ${detail?.name ?? "暂无读数"} · ${detail ? `剩余 ${Math.round(detail.remaining)}%` : "暂无读数"} · ${resetLabel(detail, now)}`}
+              aria-label={`${provider === "codex" ? "ChatGPT" : providerLabels[provider]} 剩余 ${displayValue}，${detail?.name ?? "暂无读数"}，${resetLabel(detail, now)}`}
             >
               <ActivityRing
-                rings={
-                  ringCard?.rings ?? [
-                    {
-                      id: `${provider}:empty`,
-                      label: "",
-                      fullName: "",
-                      remaining: 0,
-                      color: "#8e8e93",
-                      resetsAt: null,
-                      stale: false,
-                    },
-                  ]
-                }
+                rings={ringCard?.rings ?? fallbackRings}
                 brand={ringCard?.brand ?? fallbackBrand}
-                size={22}
+                size={showLabels ? 24 : 28}
                 compact
               />
-              <span className="island-provider-ring-copy">
-                <b>{providerLabels[provider]}</b>
-                <strong>{displayValue}</strong>
-              </span>
+              {showLabels && (
+                <span className="island-provider-ring-copy">
+                  <b>{provider === "codex" ? "ChatGPT" : providerLabels[provider]}</b>
+                  <strong>{displayValue}</strong>
+                </span>
+              )}
             </span>
           );
         }
@@ -130,9 +136,13 @@ export function WidgetStrip({
           group.id === "quota"
             ? summaryRingCard(snapshot?.quota, Date.now())
             : null;
+        const pureSummaryRing =
+          group.id === "quota" &&
+          !!summaryRing &&
+          preferences.compactQuotaLabels !== true;
         return (
           <span
-            className={`island-widget${paired ? " island-widget-pair" : ""}`}
+            className={`island-widget${paired ? " island-widget-pair" : ""}${pureSummaryRing ? " island-provider-ring-only" : ""}`}
             data-widget={group.dragId}
             data-widget-group={group.id}
             draggable={editable}
@@ -169,7 +179,7 @@ export function WidgetStrip({
                 <ActivityRing
                   rings={summaryRing.rings}
                   brand={summaryRing.brand}
-                  size={20}
+                  size={pureSummaryRing ? 28 : 22}
                   compact
                 />
               ) : (
@@ -210,7 +220,7 @@ export function WidgetStrip({
                   </span>
                 ))}
               </span>
-            ) : (
+            ) : pureSummaryRing ? null : (
               <strong>{values[0].value}</strong>
             )}
           </span>

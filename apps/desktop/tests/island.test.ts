@@ -18,7 +18,11 @@ import {
   reorderWidgetGroup,
 } from "../src/island/model";
 import { formatFileSize, previewClipText } from "../src/island/useShelf";
-import { buildQuotaRingCards, ringToneColor } from "../src/island/quotaRingModel";
+import {
+  buildQuotaRingCards,
+  ringToneColor,
+  shortResetDuration,
+} from "../src/island/quotaRingModel";
 import type { QuotaStatus } from "@tracel/quota/local";
 
 test("I/O widgets share one symbol, retain group position and order values up then down", () => {
@@ -354,4 +358,56 @@ test("quota ring model groups Codex, Cursor 3-ring, and Antigravity split cards 
   assert.equal(cards[3].subtitle, "Antigravity");
   assert.equal(ringToneColor(12, "#ff8a5b"), "#ff9f0a");
   assert.equal(ringToneColor(4, "#ff8a5b"), "#ff453a");
+});
+
+test("quota ring normalization, short reset durations and compactQuotaLabels default work as expected", () => {
+  const now = 1_700_000_000_000;
+  assert.equal(defaultPreferences.compactQuotaLabels, false);
+  assert.equal(
+    parsePreferences(JSON.stringify({ compactQuotaLabels: true })).compactQuotaLabels,
+    true,
+  );
+  assert.equal(shortResetDuration(now + (4 * 60 + 27) * 60_000, false, now), "4h 27m");
+  assert.equal(shortResetDuration(now + (3 * 24 + 5) * 3_600_000, false, now), "3d 5h");
+  assert.equal(shortResetDuration(now + 45 * 60_000, false, now), "45m");
+  assert.equal(shortResetDuration(now + 20_000, false, now), "<1m");
+  assert.equal(shortResetDuration(now + 60_000, true, now), "");
+  assert.equal(shortResetDuration(null, false, now), "");
+
+  const cards = buildQuotaRingCards(
+    {
+      databasePath: "",
+      enabled: ["antigravity"],
+      busy: [],
+      queued: [],
+      storageError: null,
+      revision: 1,
+      historyCursor: 0,
+      nextCheckAt: {},
+      firstObservationAt: null,
+      previousReadings: {},
+      latest: [
+        {
+          provider: "antigravity",
+          at: now - 5_000,
+          durationMs: 50,
+          executable: null,
+          errorCode: null,
+          error: null,
+          reading: {
+            accountId: "cli",
+            accountName: "local",
+            plan: "",
+            resetCredits: null,
+            windows: [
+              { id: "g-5h", name: "Gemini · Five hour limit remaining", remaining: 82, resetsAt: null },
+              { id: "g-wk", name: "Gemini · Weekly limit remaining", remaining: 60, resetsAt: null },
+            ],
+          },
+        },
+      ],
+    },
+    now,
+  );
+  assert.deepEqual(cards[0].rings.map((r) => r.label), ["5小时", "每周"]);
 });
