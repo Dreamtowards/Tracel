@@ -6,11 +6,13 @@ mod categories;
 mod file_usage;
 mod instance;
 mod island;
+mod island_clipboard;
 mod island_environment;
 #[cfg(windows)]
 mod island_glass;
 #[cfg(windows)]
 mod island_shadow;
+mod island_shelf;
 mod media;
 mod media_lyrics;
 mod microphone;
@@ -281,8 +283,16 @@ fn main() {
         )
         .setup(|app| {
             app.manage(island::Controller::default());
+            let local_data = app.path().app_local_data_dir()?;
+            app.manage(island_shelf::ShelfStore::load(
+                local_data.join("island-shelf.json"),
+            ));
+            app.manage(island_clipboard::ClipboardMonitor::start(
+                local_data.join("island-clipboard.json"),
+                app.handle().clone(),
+            ));
             let path = app.path().app_config_dir()?.join("collection.json");
-            let database_path = app.path().app_local_data_dir()?.join("activity.sqlite3");
+            let database_path = local_data.join("activity.sqlite3");
             app.manage(telemetry::Telemetry::with_database(path, database_path)?);
             app.manage(audio::Monitor::new()?);
             app.manage(spectrum::Monitor::new()?);
@@ -305,6 +315,19 @@ fn main() {
             island::island_snapshot,
             island::island_drag,
             island::island_resize,
+            island_shelf::shelf_list,
+            island_shelf::shelf_add_paths,
+            island_shelf::shelf_pick_files,
+            island_shelf::shelf_remove,
+            island_shelf::shelf_clear,
+            island_shelf::shelf_open,
+            island_shelf::shelf_reveal,
+            island_clipboard::clipboard_list,
+            island_clipboard::clipboard_set_enabled,
+            island_clipboard::clipboard_copy,
+            island_clipboard::clipboard_toggle_pin,
+            island_clipboard::clipboard_remove,
+            island_clipboard::clipboard_clear_recent,
             media::media_now_playing,
             media::media_control,
             media_lyrics::media_lyrics,
@@ -358,6 +381,7 @@ fn main() {
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
             app.state::<island::Controller>().environment.stop();
+            app.state::<island_clipboard::ClipboardMonitor>().stop();
             app.state::<telemetry::Telemetry>().stop();
             app.state::<audio::Monitor>().stop();
             app.state::<spectrum::Monitor>().stop();

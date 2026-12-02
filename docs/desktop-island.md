@@ -1,5 +1,12 @@
 # Desktop island
 
+## Persistent file shelf and clipboard history (0.2.56+)
+
+Inspired by [Daozai](https://github.com/Renly1994/xiaotang-daozai) (`src/clipboard.rs`, `src/model.rs`, `src/pages.rs`), the island adds a dedicated **置物架** (`shelf`) tab right after Music with two Apple-minimalist segmented panels (`置物架` | `剪贴板`):
+
+- **Persistent File Shelf (`island_shelf.rs` -> `app_local_data_dir/island-shelf.json`)**: Supports native Windows file drag-and-drop directly onto the island (automatically expanding to the Shelf drop zone) as well as file picker selection via `shelf_pick_files`. Stores up to 64 file/folder path references locally without copying or deleting original files; surviving app restarts. Supports opening (`ShellExecuteW`), revealing in Explorer (`explorer.exe /select`), copying paths, per-item removal, and two-step clear confirmation.
+- **Persistent Event-Driven Clipboard (`island_clipboard.rs` -> `app_local_data_dir/island-clipboard.json`)**: Runs an event-driven `AddClipboardFormatListener` / `WM_CLIPBOARDUPDATE` listener thread (zero polling), recording up to 30 recent text entries plus 20 pinned entries across restarts while honoring `ExcludeClipboardContentFromMonitorProcessing` / `Clipboard Viewer Ignore` / `CanIncludeInClipboardHistory` privacy flags and avoiding re-promotion when copying from history (`Tracel.ClipboardHistoryCopy`).
+
 ## Apple-minimalist music player, NetEase native metadata and automatic lyrics (0.2.56+)
 
 Inspired by [Daozai](https://github.com/Renly1994/xiaotang-daozai) (`src/netease_playback.rs`, `src/cover_search.rs`, `src/lyrics.rs`, `src/pages.rs`) and Apple Dynamic Island aesthetics, the island music experience has been overhauled:

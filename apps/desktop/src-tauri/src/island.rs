@@ -134,7 +134,6 @@ pub async fn island_open(
             .decorations(false)
             .transparent(true)
             .no_redirection_bitmap(true)
-            .disable_drag_drop_handler()
             // CSS owns the visible surface. Keep the WebView exterior and
             // antialiased edge pixels transparent in every material/theme.
             .background_color(tauri::utils::config::Color(0, 0, 0, 0))

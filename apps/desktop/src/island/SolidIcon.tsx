@@ -10,7 +10,14 @@ type Glyph =
   | "islandLyrics"
   | "mic"
   | "pin"
-  | "gear";
+  | "gear"
+  | "tray"
+  | "clipboard"
+  | "folder"
+  | "copy"
+  | "check"
+  | "plus"
+  | "close";
 
 const LYRICS_BUBBLE_PATH =
   "M6 3.5h12A3.5 3.5 0 0 1 21.5 7v7.5A3.5 3.5 0 0 1 18 18h-7.6l-3.5 2.95c-.45.37-1.1.05-1.1-.53V18A3.3 3.5 0 0 1 2.5 14.5V7A3.5 3.5 0 0 1 6 3.5Z";
@@ -210,6 +217,121 @@ function renderGlyph(name: Glyph, filled: boolean) {
           stroke="currentColor"
           strokeWidth={1.6}
           strokeLinejoin="round"
+        />
+      );
+    case "tray":
+      return (
+        <>
+          <path
+            d="M4.2 13.5v3.2A2.8 2.8 0 0 0 7 19.5h10a2.8 2.8 0 0 0 2.8-2.8v-3.2M4.4 13.5h3.9l1.2 1.9a3 3 0 0 0 5 0l1.2-1.9h3.9"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.65}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M12 4.2v7.2m0 0-2.6-2.5m2.6 2.5 2.6-2.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.65}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case "clipboard":
+      return (
+        <>
+          <rect
+            x="5.2"
+            y="4.6"
+            width="13.6"
+            height="16.4"
+            rx="2.6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.6}
+          />
+          <rect
+            x="8.7"
+            y="2.7"
+            width="6.6"
+            height="3.2"
+            rx="1.3"
+            fill="currentColor"
+            stroke="none"
+          />
+          <path
+            d="M8.5 10.6h7M8.5 14.3h5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.55}
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "folder":
+      return (
+        <path
+          d="M3.5 6.8A2.3 2.3 0 0 1 5.8 4.5h3.5c.7 0 1.35.33 1.78.88l.84 1.12H18.2a2.3 2.3 0 0 1 2.3 2.3v8.4a2.3 2.3 0 0 1-2.3 2.3H5.8a2.3 2.3 0 0 1-2.3-2.3V6.8Z"
+          fill={filled ? "currentColor" : "none"}
+          stroke={filled ? "none" : "currentColor"}
+          strokeWidth={1.6}
+          strokeLinejoin="round"
+        />
+      );
+    case "copy":
+      return (
+        <>
+          <rect
+            x="8.5"
+            y="8.5"
+            width="11"
+            height="12"
+            rx="2.2"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.65}
+          />
+          <path
+            d="M6.3 15.5H5.8a2.1 2.1 0 0 1-2.1-2.1V5.6a2.1 2.1 0 0 1 2.1-2.1h6.8a2.1 2.1 0 0 1 2.1 2.1v.6"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.65}
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "check":
+      return (
+        <path
+          d="M5.5 12.6 9.8 16.9 18.5 7.6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      );
+    case "plus":
+      return (
+        <path
+          d="M12 5.5v13M5.5 12h13"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.9}
+          strokeLinecap="round"
+        />
+      );
+    case "close":
+      return (
+        <path
+          d="M7 7 17 17M17 7 7 17"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.9}
+          strokeLinecap="round"
         />
       );
     default:

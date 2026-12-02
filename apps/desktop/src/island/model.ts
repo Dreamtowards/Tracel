@@ -5,7 +5,7 @@ import type {
 } from "@tracel/timeline/desktop/platformTypes";
 import type { QuotaStatus } from "@tracel/quota/local";
 
-export type IslandPage = "media" | "overview" | "quota" | "focus";
+export type IslandPage = "media" | "shelf" | "overview" | "quota" | "focus";
 export type QuotaProviderId =
   | "codex"
   | "cursor"
@@ -72,7 +72,10 @@ export type IslandSnapshot = {
 };
 
 function parsePage(value: unknown): IslandPage {
-  return value === "overview" || value === "quota" || value === "focus"
+  return value === "shelf" ||
+    value === "overview" ||
+    value === "quota" ||
+    value === "focus"
     ? value
     : "media";
 }

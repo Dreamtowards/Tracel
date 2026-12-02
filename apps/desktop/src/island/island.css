@@ -2438,6 +2438,508 @@
     transform: translateY(0);
   }
 }
+
+/* ================= 置物架 & 剪贴板（Apple 极简风） ================= */
+.island-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.island-shelf-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.island-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.tracel-island.cream .island-segmented {
+  background: rgba(0, 0, 0, 0.045);
+  border-color: rgba(0, 0, 0, 0.06);
+}
+.tracel-island .island-segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--island-muted);
+  transition:
+    background 150ms,
+    color 150ms,
+    box-shadow 150ms;
+}
+.tracel-island .island-segmented button:hover {
+  color: var(--island-text);
+}
+.tracel-island .island-segmented button.active {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--island-text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.tracel-island.cream .island-segmented button.active {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.island-segmented em {
+  font-style: normal;
+  font-size: 10px;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+.island-shelf-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tracel-island .island-shelf-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--island-muted);
+  background: var(--island-card);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition:
+    background 150ms,
+    color 150ms,
+    border-color 150ms;
+}
+.tracel-island.cream .island-shelf-action {
+  border-color: rgba(0, 0, 0, 0.07);
+}
+.tracel-island .island-shelf-action:hover {
+  color: var(--island-text);
+  background: rgba(255, 255, 255, 0.12);
+}
+.tracel-island.cream .island-shelf-action:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+.tracel-island .island-shelf-action.danger {
+  background: rgba(255, 69, 58, 0.18);
+  color: #ff6961;
+  border-color: rgba(255, 69, 58, 0.35);
+}
+.tracel-island.cream .island-shelf-action.danger {
+  background: rgba(255, 59, 48, 0.12);
+  color: #d70015;
+  border-color: rgba(255, 59, 48, 0.28);
+}
+.island-record-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--island-muted);
+  opacity: 0.5;
+}
+.island-shelf-action.recording {
+  color: var(--island-text);
+}
+.island-shelf-action.recording .island-record-dot {
+  background: #30d158;
+  opacity: 1;
+  box-shadow: 0 0 6px rgba(48, 209, 88, 0.55);
+}
+.tracel-island.cream .island-shelf-action.recording .island-record-dot {
+  background: #28cd41;
+  box-shadow: 0 0 5px rgba(40, 205, 65, 0.45);
+}
+.island-shelf-stage {
+  position: relative;
+  min-height: 124px;
+}
+.island-shelf-dropzone {
+  min-height: 124px;
+  border-radius: 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.025);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 14px 16px;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 150ms,
+    background 150ms;
+}
+.tracel-island.cream .island-shelf-dropzone {
+  border-color: rgba(0, 0, 0, 0.14);
+  background: rgba(0, 0, 0, 0.025);
+}
+.island-shelf-dropzone:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.045);
+}
+.tracel-island.cream .island-shelf-dropzone:hover {
+  border-color: rgba(0, 0, 0, 0.26);
+  background: rgba(0, 0, 0, 0.045);
+}
+.island-shelf-glyph {
+  color: var(--island-muted);
+  opacity: 0.9;
+  margin-bottom: 2px;
+}
+.island-shelf-dropzone strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--island-text);
+}
+.island-shelf-dropzone > span:not(.island-shelf-glyph) {
+  font-size: 11px;
+  color: var(--island-muted);
+}
+.tracel-island .island-shelf-enable {
+  margin-top: 6px;
+  height: 25px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--island-text);
+  background: rgba(255, 255, 255, 0.12);
+}
+.tracel-island.cream .island-shelf-enable {
+  background: rgba(0, 0, 0, 0.08);
+}
+.island-shelf-drag-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  background: rgba(18, 18, 24, 0.88);
+  backdrop-filter: blur(12px);
+  border: 1.5px dashed rgba(10, 132, 255, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #ffffff;
+  z-index: 5;
+  pointer-events: none;
+  animation: island-content-in 120ms ease-out;
+}
+.tracel-island.cream .island-shelf-drag-overlay {
+  background: rgba(246, 246, 250, 0.9);
+  color: #1c1c1e;
+}
+.island-shelf-drag-overlay strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.island-shelf-drag-overlay span {
+  font-size: 11px;
+  opacity: 0.72;
+}
+.island-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+  gap: 8px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 1px 2px 2px 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.tracel-island.cream .island-shelf-grid {
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+}
+.island-shelf-tile {
+  position: relative;
+  border-radius: 13px;
+  background: var(--island-card);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  transition:
+    transform 140ms ease,
+    background 150ms,
+    border-color 150ms;
+}
+.tracel-island.cream .island-shelf-tile {
+  border-color: rgba(0, 0, 0, 0.06);
+}
+.island-shelf-tile:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.tracel-island.cream .island-shelf-tile:hover {
+  background: rgba(0, 0, 0, 0.07);
+  border-color: rgba(0, 0, 0, 0.12);
+}
+.island-shelf-tile.is-missing {
+  opacity: 0.65;
+}
+.tracel-island .island-shelf-tile-main {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 8px 8px;
+  text-align: center;
+}
+.island-shelf-tile-main strong {
+  width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--island-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.island-shelf-tile-main small {
+  font-size: 10px;
+  color: var(--island-muted);
+  font-variant-numeric: tabular-nums;
+}
+.island-shelf-tile.is-missing .island-shelf-tile-main small {
+  color: #ff9f0a;
+}
+.island-file-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--island-text);
+}
+.tracel-island.cream .island-file-badge {
+  background: rgba(0, 0, 0, 0.07);
+}
+.island-file-badge[data-kind="folder"] {
+  background: rgba(10, 132, 255, 0.18);
+  color: #5ac8fa;
+}
+.tracel-island.cream .island-file-badge[data-kind="folder"] {
+  color: #007aff;
+}
+.island-file-badge[data-kind="image"] {
+  background: rgba(255, 55, 95, 0.18);
+  color: #ff6482;
+}
+.island-file-badge[data-kind="video"] {
+  background: rgba(191, 90, 242, 0.18);
+  color: #da8fff;
+}
+.island-file-badge[data-kind="audio"] {
+  background: rgba(255, 69, 58, 0.18);
+  color: #ff6961;
+}
+.island-file-badge[data-kind="code"] {
+  background: rgba(48, 209, 88, 0.18);
+  color: #4cd964;
+}
+.tracel-island.cream .island-file-badge[data-kind="code"] {
+  color: #1c9d3b;
+}
+.island-file-badge[data-kind="doc"] {
+  background: rgba(94, 92, 230, 0.2);
+  color: #9e9cff;
+}
+.tracel-island.cream .island-file-badge[data-kind="doc"] {
+  color: #5856d6;
+}
+.island-file-badge[data-kind="archive"] {
+  background: rgba(255, 159, 10, 0.18);
+  color: #ffb340;
+}
+.tracel-island.cream .island-file-badge[data-kind="archive"] {
+  color: #c96d00;
+}
+.island-file-badge[data-kind="app"] {
+  background: rgba(100, 210, 255, 0.18);
+  color: #70d7ff;
+}
+.tracel-island .island-tile-remove,
+.island-tile-quick {
+  position: absolute;
+  top: 5px;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.island-shelf-tile:hover .island-tile-remove,
+.island-shelf-tile:focus-within .island-tile-remove,
+.island-shelf-tile:hover .island-tile-quick,
+.island-shelf-tile:focus-within .island-tile-quick {
+  opacity: 1;
+}
+.tracel-island .island-tile-remove {
+  right: 5px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--island-muted);
+  background: rgba(0, 0, 0, 0.36);
+}
+.tracel-island.cream .island-tile-remove {
+  background: rgba(255, 255, 255, 0.85);
+}
+.tracel-island .island-tile-remove:hover {
+  color: #ff6961;
+}
+.island-tile-quick {
+  left: 5px;
+  display: flex;
+  gap: 2px;
+}
+.tracel-island .island-tile-quick button {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--island-muted);
+  background: rgba(0, 0, 0, 0.36);
+}
+.tracel-island.cream .island-tile-quick button {
+  background: rgba(255, 255, 255, 0.85);
+}
+.tracel-island .island-tile-quick button:hover {
+  color: var(--island-text);
+}
+.island-clip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--island-card);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.tracel-island.cream .island-clip-list {
+  border-color: rgba(0, 0, 0, 0.06);
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+}
+.island-clip-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 4px 0 6px;
+  border-radius: 9px;
+  transition: background 120ms;
+}
+.island-clip-row:hover {
+  background: rgba(255, 255, 255, 0.075);
+}
+.tracel-island.cream .island-clip-row:hover {
+  background: rgba(0, 0, 0, 0.055);
+}
+.tracel-island .island-clip-main {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.island-clip-marker {
+  width: 13px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #0a84ff;
+}
+.island-clip-marker i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--island-muted);
+  opacity: 0.55;
+}
+.island-clip-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--island-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.island-clip-main time {
+  flex: none;
+  font-size: 10px;
+  color: var(--island-muted);
+  font-variant-numeric: tabular-nums;
+}
+.island-clip-copied {
+  flex: none;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(48, 209, 88, 0.18);
+  color: #4cd964;
+}
+.tracel-island.cream .island-clip-copied {
+  color: #1c9d3b;
+}
+.island-clip-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.35;
+  transition: opacity 120ms;
+}
+.island-clip-row:hover .island-clip-tools,
+.island-clip-row:focus-within .island-clip-tools,
+.island-clip-row.is-pinned .island-clip-tools {
+  opacity: 1;
+}
+.tracel-island .island-clip-tools button {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  color: var(--island-muted);
+  transition:
+    background 120ms,
+    color 120ms;
+}
+.tracel-island .island-clip-tools button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--island-text);
+}
+.tracel-island.cream .island-clip-tools button:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+.tracel-island .island-clip-tools button.pinned {
+  color: #0a84ff;
+}
+.island-shelf-notice {
+  font-size: 11px;
+  color: var(--island-muted);
+  text-align: center;
+  animation: island-content-in 140ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tracel-island,
   .tracel-island *,

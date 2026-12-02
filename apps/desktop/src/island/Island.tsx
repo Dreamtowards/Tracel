@@ -30,6 +30,7 @@ import {
   percent,
   quotaCards,
   timerLabel,
+  type IslandPage,
   type IslandPreferences,
   type IslandSnapshot,
   islandSize,
@@ -46,6 +47,9 @@ import { activityCandidates } from "./activityQueue";
 import { useMedia } from "./useMedia";
 import { useArtwork } from "./useArtwork";
 import { useLyrics } from "./useLyrics";
+import { useShelf } from "./useShelf";
+import { islandNative } from "./useIsland";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { currentLyric } from "./lyrics";
 import { mediaPosition } from "./mediaModel";
 import CompactActivity from "./CompactActivity";
@@ -53,13 +57,14 @@ import { automaticScene, compactMediaVisible, scenePage } from "./automatic";
 import TransientEvent, { useTransientEvent } from "./TransientEvent";
 import { LiveSummary, SystemTrends, useSystemHistory } from "./LiveStatus";
 import MediaPage from "./MediaPage";
+import ShelfPage, { type ShelfSubTab } from "./ShelfPage";
 import IslandBackdrop from "./IslandBackdrop";
 import SolidIcon from "./SolidIcon";
 import Spectrum from "./Spectrum";
 import { WidgetStrip } from "./Widgets";
 import { notchOutline, type Attachment } from "./shape";
 
-type Tab = "media" | "overview" | "quota" | "focus";
+type Tab = IslandPage;
 type Props = {
   preferences: IslandPreferences;
   snapshot: IslandSnapshot | null;
@@ -167,6 +172,9 @@ export default function Island({
   const media = useMedia(true);
   const artwork = useArtwork(media.snapshot?.track?.artwork);
   const lyrics = useLyrics(media.snapshot?.track);
+  const shelf = useShelf(preview);
+  const [shelfTab, setShelfTab] = useState<ShelfSubTab>("files");
+  const [fileDragOver, setFileDragOver] = useState(false);
   const history = useSystemHistory(snapshot);
   const [rangeDragging, setRangeDragging] = useState(false);
   useEffect(() => {
@@ -280,7 +288,8 @@ export default function Island({
     resizing ||
     dragging ||
     rangeDragging ||
-    microphoneOpen;
+    microphoneOpen ||
+    fileDragOver;
   const automatic = preferences.automatic && !pinned;
   const scene = automaticScene(media.stale ? null : media.snapshot, snapshot);
   const compactMusic = compactMediaVisible(media.snapshot, preferences);
@@ -390,13 +399,54 @@ export default function Island({
       setMenuOpen(false);
       setKeyboard(false);
       setHover(false);
+      setFileDragOver(false);
     };
     window.addEventListener("blur", dismiss);
     return () => window.removeEventListener("blur", dismiss);
   }, []);
+  useEffect(() => {
+    if (!islandNative || preview) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void getCurrentWindow()
+      .onDragDropEvent((event) => {
+        if (!active) return;
+        const payload = event.payload;
+        if (payload.type === "enter") {
+          setFileDragOver(true);
+          setShelfTab("files");
+          setTab("shelf");
+        } else if (payload.type === "drop") {
+          setFileDragOver(false);
+          setShelfTab("files");
+          setTab("shelf");
+          if (payload.paths.length) {
+            void shelf.addPaths(payload.paths);
+          }
+        } else if (payload.type === "leave") {
+          setFileDragOver(false);
+        }
+      })
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else fn();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [preview, shelf.addPaths]);
 
   const content =
-    tab === "media" ? null : tab === "overview" ? (
+    tab === "media" ? null : tab === "shelf" ? (
+      <ShelfPage
+        shelf={shelf}
+        subTab={shelfTab}
+        onSubTabChange={setShelfTab}
+        dragOver={fileDragOver}
+      />
+    ) : tab === "overview" ? (
       <div className="island-overview" key="overview">
         <div className="island-metrics">
           <div>
@@ -721,6 +771,7 @@ export default function Island({
           {(
             [
               ["media", "音乐"],
+              ["shelf", "置物架"],
               ["overview", "状态"],
               ["quota", "额度"],
               ["focus", "专注"],

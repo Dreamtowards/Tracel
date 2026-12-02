@@ -17,6 +17,7 @@ import {
   groupMembers,
   reorderWidgetGroup,
 } from "../src/island/model";
+import { formatFileSize, previewClipText } from "../src/island/useShelf";
 import type { QuotaStatus } from "@tracel/quota/local";
 
 test("I/O widgets share one symbol, retain group position and order values up then down", () => {
@@ -247,4 +248,15 @@ test("collapsed widgets show only fresh enabled source data and preserve observe
   assert.equal(widgetValue("cpu", snapshot, 28_001), "—");
   snapshot.collection.settings.enabled = false;
   assert.equal(widgetValue("networkDown", snapshot, 22_000), "—");
+});
+
+test("shelf preferences and formatting helpers handle pages, file sizes and clip previews", () => {
+  const shelfPrefs = parsePreferences(JSON.stringify({ startPage: "shelf" }));
+  assert.equal(shelfPrefs.startPage, "shelf");
+  assert.equal(formatFileSize(512, "doc", true), "512 B");
+  assert.equal(formatFileSize(2048, "image", true), "2.0 KB");
+  assert.equal(formatFileSize(3 * 1024 * 1024, "video", true), "3.0 MB");
+  assert.equal(formatFileSize(null, "folder", true), "文件夹");
+  assert.equal(formatFileSize(1024, "doc", false), "已移动");
+  assert.equal(previewClipText("  hello\n\tworld   foo "), "hello world foo");
 });
