@@ -4,6 +4,7 @@ import {
   parseLrc,
   lyricIndex,
   currentLyric,
+  hasEffectiveLyrics,
   decodeLyrics,
   readLyricsResponse,
 } from "../src/island/lyrics";
@@ -100,4 +101,18 @@ test("currentLyric returns matched index and line while respecting offset", () =
     index: 1,
     line: { at: 10000, text: "Second" },
   });
+});
+
+test("single-line lyrics are treated as having no lyrics", () => {
+  assert.equal(hasEffectiveLyrics(parseLrc("[00:00.00]纯音乐，请欣赏")), false);
+  assert.equal(
+    hasEffectiveLyrics(parseLrc("[00:00.00]纯音乐，请欣赏\n[00:10.00]")),
+    false,
+  );
+  assert.equal(hasEffectiveLyrics([], "只有一行纯文本"), false);
+  assert.equal(
+    hasEffectiveLyrics(parseLrc("[00:01.00]第一句\n[00:05.00]第二句")),
+    true,
+  );
+  assert.equal(hasEffectiveLyrics([], "第一行\n第二行"), true);
 });

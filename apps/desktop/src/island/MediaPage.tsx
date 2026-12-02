@@ -3,7 +3,7 @@ import Lyrics from "./LyricsPanel";
 import SolidIcon from "./SolidIcon";
 import { islandNative } from "./useIsland";
 import { useMedia } from "./useMedia";
-import { currentLyric } from "./lyrics";
+import { currentLyric, hasEffectiveLyrics } from "./lyrics";
 import type { LyricsState } from "./useLyrics";
 import { coverGradient, mediaPosition, mediaTime } from "./mediaModel";
 
@@ -78,7 +78,7 @@ export default function MediaPage({
       ? Math.max(0, track.durationMs - position)
       : null;
   const activeLyric =
-    lyrics.synced && track
+    lyrics.synced && track && hasEffectiveLyrics(lyrics.lines, lyrics.plain)
       ? currentLyric(lyrics.lines, position, lyrics.offset)
       : null;
   const [gradStart, gradEnd] = track

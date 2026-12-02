@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   decodeLyrics,
+  hasEffectiveLyrics,
   parseLrc,
   type LyricLine,
   type LyricsResponse,
@@ -55,7 +56,7 @@ export function useLyrics(track: MediaTrack | null | undefined): LyricsState {
           force,
         });
         if (expected !== generation.current) return;
-        if (res.status === "ok") {
+        if (res.status === "ok" && hasEffectiveLyrics(res.lines, res.plain)) {
           setLines(res.lines);
           setPlain(res.plain);
           setSynced(res.synced && res.lines.length > 0);
@@ -67,8 +68,10 @@ export function useLyrics(track: MediaTrack | null | undefined): LyricsState {
           setPlain("");
           setSynced(false);
           setSource("");
-          setStatus(res.status);
-          setMessage(res.message || "未找到歌词");
+          setStatus(res.status === "ok" ? "not_found" : res.status);
+          setMessage(
+            res.status === "ok" ? "暂无歌词" : res.message || "未找到歌词",
+          );
         }
       } catch (reason) {
         if (expected !== generation.current) return;

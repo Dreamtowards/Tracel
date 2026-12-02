@@ -1749,19 +1749,16 @@
   inset: 0;
   display: grid;
   place-items: center;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 8.5px;
+  font-weight: 600;
   line-height: 1;
-  letter-spacing: -0.03em;
-  transform: translateY(-0.5px);
+  letter-spacing: -0.02em;
   color: var(--bat-text);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
 .island-battery-text.is-hundred {
-  font-size: 7.5px;
+  font-size: 7.2px;
 }
 .island-battery-pill.is-empty .island-battery-text {
   color: var(--island-muted);

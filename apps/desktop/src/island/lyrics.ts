@@ -72,6 +72,16 @@ export function currentLyric(
   return { index, line: lines[index] };
 }
 
+export function hasEffectiveLyrics(lines: LyricLine[], plain = "") {
+  const timedCount = lines.filter((line) => line.text.trim().length > 0).length;
+  if (timedCount > 1) return true;
+  if (timedCount === 1) return false;
+  const plainCount = plain
+    .split(/\r?\n/)
+    .filter((row) => row.trim().length > 0).length;
+  return plainCount > 1;
+}
+
 // UTF-8 is preferred; Windows-created Chinese LRCs also commonly use GB18030.
 export function decodeLyrics(bytes: ArrayBuffer): string {
   if (bytes.byteLength > 512_000)

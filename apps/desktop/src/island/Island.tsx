@@ -44,7 +44,7 @@ import { useShelf } from "./useShelf";
 import { usePerformance } from "./usePerformance";
 import { islandNative } from "./useIsland";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { currentLyric } from "./lyrics";
+import { currentLyric, hasEffectiveLyrics } from "./lyrics";
 import { mediaPosition } from "./mediaModel";
 import CompactActivity from "./CompactActivity";
 import { automaticScene, compactMediaVisible, scenePage } from "./automatic";
@@ -368,7 +368,9 @@ export default function Island({
       : Math.max(compactNow, media.snapshot?.capturedAtMs ?? 0),
   );
   const compactLyric =
-    lyrics.synced && media.snapshot?.track
+    lyrics.synced &&
+    media.snapshot?.track &&
+    hasEffectiveLyrics(lyrics.lines, lyrics.plain)
       ? currentLyric(lyrics.lines, compactPosition, lyrics.offset)
       : null;
   const activeCompactLyric =
