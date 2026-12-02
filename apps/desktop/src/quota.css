@@ -13,7 +13,7 @@
 .sources-intro { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; font-size: 14px; }
 .source-description, .source-storage { color: var(--muted); font-size: 12px; }
 .sources-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,360px),1fr)); gap: 12px; }
-.source-card { background: var(--surface); border: 0; border-radius: var(--radius-island, 10px); box-shadow: var(--island-shadow); padding: 16px; min-width: 0; display: flex; flex-direction: column; align-items: stretch; }
+.source-card { background: var(--surface); border: 0; border-radius: var(--radius-card, 10px); padding: 16px; min-width: 0; display: flex; flex-direction: column; align-items: stretch; }
 .source-heading .quota-provider-icon { --quota-provider-icon-size: 17px; }
 .sources-other { margin-top: 16px; color: #b6b6c2; font-size: 13px; }
 .sources-other > summary { width: fit-content; cursor: pointer; padding: 5px 0; }
