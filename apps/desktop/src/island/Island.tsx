@@ -421,16 +421,13 @@ export default function Island({
       return sum + gap + 28;
     }
     if (group.id === "battery") {
-      return sum + gap + 32;
+      return sum + gap + 24;
     }
     if (group.id === "network" || group.id === "disk") {
-      return sum + gap + 54;
+      return sum + gap + 66;
     }
-    if (
-      preferences.verboseWidgets &&
-      (group.id === "cpu" || group.id === "gpu" || group.id === "memory")
-    ) {
-      return sum + gap + 84;
+    if (group.id === "cpu" || group.id === "gpu" || group.id === "memory") {
+      return sum + gap + (preferences.verboseWidgets ? 78 : 68);
     }
     return sum + gap + 50;
   }, 0);

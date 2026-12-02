@@ -1611,11 +1611,68 @@
   font-size: 11px;
   font-weight: 500;
 }
-.island-widget-detail {
+.island-widget-meter {
+  gap: 5px;
+}
+.island-widget-meter-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.island-meter-ring {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.island-meter-ring > svg {
+  display: block;
+}
+.island-meter-track {
+  stroke: var(--island-dim);
+}
+.island-meter-fill {
+  stroke: var(--meter-tone, var(--island-accent));
+  transition: stroke-dashoffset 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.island-meter-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--meter-tone, var(--island-muted));
+  opacity: 0.92;
+  pointer-events: none;
+}
+.island-widget-meter-label {
   font-size: 10px;
   font-weight: 500;
   color: var(--island-muted);
-  letter-spacing: -0.1px;
+  letter-spacing: -0.01em;
+}
+.island-widget-meter-values {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.island-widget-meter-values > strong {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--island-text);
+}
+.island-widget-detail {
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--island-muted);
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 .island-widget > span {
@@ -1632,10 +1689,13 @@
   display: grid;
   grid-template-rows: repeat(2, minmax(11px, auto));
   gap: 1px;
+  font-variant-numeric: tabular-nums;
 }
 .island-widget-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 10px 1fr;
   align-items: center;
+  justify-items: center;
   gap: 3px;
   line-height: 1.15;
 }
@@ -1643,76 +1703,90 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 9px;
-  font-size: 8.5px;
+  width: 10px;
+  font-size: 9px;
   font-weight: 700;
   line-height: 1;
   color: var(--island-muted);
-  flex: none;
 }
 .island-widget-pair strong {
-  font-size: 10px;
+  justify-self: end;
+  min-width: 44px;
+  text-align: right;
+  font-size: 9.5px;
   font-weight: 500;
-  letter-spacing: -0.1px;
+  letter-spacing: -0.01em;
 }
 .island-widget-battery {
   gap: 0;
 }
 .island-battery-pill {
-  display: block;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
   flex: none;
-  --bat-track: rgba(255, 255, 255, 0.24);
-  --bat-fill: var(--island-text);
-  --bat-fill-text: var(--island-bg);
-  --bat-border: rgba(255, 255, 255, 0.22);
-  --bat-nub: rgba(255, 255, 255, 0.45);
+  --bat-track: rgba(48, 209, 88, 0.22);
+  --bat-fill: #30d158;
+  --bat-text: var(--island-text);
+  --bat-bolt: #30d158;
 }
 .cream .island-battery-pill {
-  --bat-track: rgba(0, 0, 0, 0.16);
-  --bat-border: rgba(0, 0, 0, 0.2);
-  --bat-nub: rgba(0, 0, 0, 0.38);
-}
-.island-battery-pill.is-charging {
-  --bat-fill: #28a745;
-  --bat-fill-text: #ffffff;
-  --bat-border: rgba(48, 209, 88, 0.45);
+  --bat-track: rgba(36, 161, 72, 0.2);
+  --bat-fill: #24a148;
+  --bat-text: var(--island-text);
+  --bat-bolt: #24a148;
 }
 .island-battery-pill.is-low {
   --bat-fill: #ff453a;
-  --bat-fill-text: #ffffff;
-  --bat-border: rgba(255, 69, 58, 0.45);
+  --bat-track: rgba(255, 69, 58, 0.22);
 }
 .cream .island-battery-pill.is-low {
   --bat-fill: #e53935;
+  --bat-track: rgba(229, 57, 53, 0.2);
 }
 .island-battery-pill.is-ac {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--island-muted);
+  border-radius: 50%;
+  border: 1.8px solid var(--bat-track);
+  color: var(--bat-fill);
+}
+.island-battery-svg {
+  display: block;
 }
 .island-battery-track {
-  fill: var(--bat-track);
+  stroke: var(--bat-track);
 }
 .island-battery-fill {
-  fill: var(--bat-fill);
+  stroke: var(--bat-fill);
+  transition: stroke-dashoffset 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.island-battery-text,
-.island-battery-bolt {
-  fill: var(--island-text);
+.island-battery-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 8.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--bat-text);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.island-battery-text.is-hundred {
+  font-size: 7.5px;
 }
 .island-battery-pill.is-empty .island-battery-text {
-  fill: var(--island-muted);
+  color: var(--island-muted);
 }
-.island-battery-text-filled,
-.island-battery-bolt-filled {
-  fill: var(--bat-fill-text);
-}
-.island-battery-border {
-  stroke: var(--bat-border);
-}
-.island-battery-nub {
-  fill: var(--bat-nub);
+.island-battery-bolt {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  fill: var(--bat-bolt);
+  filter: drop-shadow(0 0 1.5px var(--island-bg));
+  pointer-events: none;
 }
 .island-widgets {
   column-gap: 14px;

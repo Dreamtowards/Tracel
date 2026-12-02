@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import {
   providerQuota,
   providerLabels,
@@ -10,19 +11,14 @@ import {
   type QuotaRingBrand,
 } from "./quotaRingModel";
 import { ActivityRing } from "./QuotaRings";
+import { ArrowDown, ArrowUp, Cpu, Gauge, MemoryStick, Plug } from "lucide-react";
+import type { BatteryObservation } from "@tracel/timeline/desktop/platformTypes";
 import {
-  ArrowDown,
-  ArrowUp,
-  HardDrive,
-  Network,
-  Battery,
-  BatteryCharging,
-  Gauge,
-} from "lucide-react";
-import {
+  currentSample,
   groupedWidgets,
   batteryStatus,
   quotaSummary,
+  widgetDetail,
   widgetLabels,
   widgetValue,
   widgetMime,
@@ -30,6 +26,205 @@ import {
   type WidgetId,
   type IslandSnapshot,
 } from "./model";
+
+function BatteryPill({ battery }: { battery: BatteryObservation | null }) {
+  if (battery?.present === false) {
+    return (
+      <span className="island-battery-pill is-ac" aria-hidden="true">
+        <Plug size={11} strokeWidth={2} />
+      </span>
+    );
+  }
+  const rawPercent =
+    battery?.percent != null &&
+    Number.isFinite(battery.percent) &&
+    battery.percent >= 0 &&
+    battery.percent <= 100
+      ? Math.round(battery.percent)
+      : null;
+  const pct = rawPercent ?? 0;
+  const charging = battery?.charging === true;
+  const low = !charging && !battery?.pluggedIn && rawPercent != null && pct <= 20;
+  const label = rawPercent === null ? "—" : `${pct}`;
+  const toneClass = charging ? " is-charging" : low ? " is-low" : "";
+  const radius = 8.4;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset =
+    rawPercent === null ? circumference : circumference * (1 - pct / 100);
+
+  return (
+    <span
+      className={`island-battery-pill${toneClass}${rawPercent === null ? " is-empty" : ""}`}
+      aria-hidden="true"
+    >
+      <svg className="island-battery-svg" width="21" height="21" viewBox="0 0 22 22">
+        <circle
+          className="island-battery-track"
+          cx="11"
+          cy="11"
+          r={radius}
+          fill="none"
+          strokeWidth="2.1"
+        />
+        {rawPercent !== null && pct > 0 && (
+          <circle
+            className="island-battery-fill"
+            cx="11"
+            cy="11"
+            r={radius}
+            fill="none"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            transform="rotate(-90 11 11)"
+          />
+        )}
+      </svg>
+      <span
+        className={`island-battery-text${label.length >= 3 ? " is-hundred" : ""}`}
+      >
+        {label}
+      </span>
+      {charging && (
+        <svg
+          className="island-battery-bolt"
+          width="8"
+          height="9"
+          viewBox="0 0 8 9"
+        >
+          <path d="M4.8.4 1.2 4.8h2.2L2.8 8.6 6.8 4H4.5Z" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function hardwarePercent(
+  id: "cpu" | "gpu" | "memory",
+  snapshot: IslandSnapshot | null,
+  now: number,
+): number | null {
+  const sample = currentSample(snapshot, now);
+  const settings = snapshot?.collection.settings;
+  if (!sample || !settings) return null;
+  if (id === "cpu") {
+    return settings.cpu &&
+      sample.cpuPercent != null &&
+      Number.isFinite(sample.cpuPercent) &&
+      sample.cpuPercent >= 0 &&
+      sample.cpuPercent <= 100
+      ? sample.cpuPercent
+      : null;
+  }
+  if (id === "gpu") {
+    const values =
+      sample.gpus
+        ?.map((gpu) => gpu.utilizationPercent)
+        .filter(
+          (v): v is number =>
+            v != null && Number.isFinite(v) && v >= 0 && v <= 100,
+        ) ?? [];
+    return settings.gpu && values.length ? Math.max(...values) : null;
+  }
+  return settings.ram &&
+    sample.memoryUsedBytes != null &&
+    Number.isFinite(sample.memoryUsedBytes) &&
+    sample.memoryUsedBytes >= 0 &&
+    sample.memoryTotalBytes != null &&
+    Number.isFinite(sample.memoryTotalBytes) &&
+    sample.memoryTotalBytes > 0
+    ? Math.min(100, (100 * sample.memoryUsedBytes) / sample.memoryTotalBytes)
+    : null;
+}
+
+function MiniMeterRing({
+  id,
+  percent,
+}: {
+  id: "cpu" | "gpu" | "memory";
+  percent: number | null;
+}) {
+  const radius = 7.4;
+  const circumference = 2 * Math.PI * radius;
+  const clamped =
+    percent != null && Number.isFinite(percent)
+      ? Math.max(0, Math.min(100, percent))
+      : null;
+  const dashOffset =
+    clamped === null ? circumference : circumference * (1 - clamped / 100);
+  const tone =
+    id === "cpu"
+      ? "var(--perf-cpu)"
+      : id === "gpu"
+        ? "var(--perf-gpu)"
+        : "var(--perf-ram)";
+
+  return (
+    <span
+      className="island-meter-ring"
+      style={{ "--meter-tone": tone } as CSSProperties}
+      aria-hidden="true"
+    >
+      <svg width="19" height="19" viewBox="0 0 20 20">
+        <circle
+          className="island-meter-track"
+          cx="10"
+          cy="10"
+          r={radius}
+          fill="none"
+          strokeWidth="2"
+        />
+        {clamped !== null && clamped > 0 && (
+          <circle
+            className="island-meter-fill"
+            cx="10"
+            cy="10"
+            r={radius}
+            fill="none"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            transform="rotate(-90 10 10)"
+          />
+        )}
+      </svg>
+      <span className="island-meter-glyph">
+        {id === "cpu" ? (
+          <Cpu size={9} strokeWidth={2.1} />
+        ) : id === "memory" ? (
+          <MemoryStick size={9} strokeWidth={2.1} />
+        ) : (
+          <svg width="9.5" height="9.5" viewBox="0 0 16 16" fill="none">
+            <rect
+              x="2"
+              y="3.5"
+              width="12"
+              height="9"
+              rx="2"
+              stroke="currentColor"
+              strokeWidth="1.7"
+            />
+            <circle
+              cx="6.2"
+              cy="8"
+              r="1.9"
+              stroke="currentColor"
+              strokeWidth="1.4"
+            />
+            <path
+              d="M10.5 6.4v3.2M12.2 7.2v1.6"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+            />
+          </svg>
+        )}
+      </span>
+    </span>
+  );
+}
 
 export function WidgetStrip({
   preferences,
@@ -42,6 +237,7 @@ export function WidgetStrip({
 }) {
   const groups = groupedWidgets(preferences.widgets);
   if (!groups.length) return null;
+  const now = Date.now();
   return (
     <div
       className={`island-widgets layout-${preferences.widgetLayout}`}
@@ -57,7 +253,8 @@ export function WidgetStrip({
               : group.widgets;
         const values = rows.map((id) => ({
           id,
-          value: widgetValue(id, snapshot, Date.now(), preferences),
+          value: widgetValue(id, snapshot, now, preferences),
+          detail: widgetDetail(id, snapshot, now, preferences),
         }));
         const label =
           group.id === "network"
@@ -67,7 +264,6 @@ export function WidgetStrip({
               : widgetLabels[group.dragId];
         if (group.id.startsWith("quota:")) {
           const provider = group.id.slice(6) as QuotaProvider;
-          const now = Date.now();
           const detail = providerQuota(
             snapshot?.quota,
             provider,
@@ -133,16 +329,36 @@ export function WidgetStrip({
           );
         }
         const summaryRing =
-          group.id === "quota"
-            ? summaryRingCard(snapshot?.quota, Date.now())
-            : null;
+          group.id === "quota" ? summaryRingCard(snapshot?.quota, now) : null;
         const pureSummaryRing =
           group.id === "quota" &&
           !!summaryRing &&
           preferences.compactQuotaLabels !== true;
+        const battery =
+          group.id === "battery" ? batteryStatus(snapshot, now) : null;
+        const meterId =
+          group.id === "cpu" || group.id === "gpu" || group.id === "memory"
+            ? group.id
+            : null;
+        const meterPercent = meterId
+          ? hardwarePercent(meterId, snapshot, now)
+          : null;
+        const titleText =
+          group.id === "quota"
+            ? (() => {
+                const q = quotaSummary(snapshot?.quota, now);
+                return q
+                  ? `${q.provider} · ${q.name} · ${q.stale ? "上次读数" : "当前读数"} · 剩余 ${q.remaining}%`
+                  : "暂无额度读数";
+              })()
+            : group.id === "battery"
+              ? `电量 ${values[0].value}`
+              : group.id === "gpu"
+                ? "GPU 占用（最高适配器）"
+                : label;
         return (
           <span
-            className={`island-widget${paired ? " island-widget-pair" : ""}${pureSummaryRing ? " island-provider-ring-only" : ""}`}
+            className={`island-widget${paired ? " island-widget-pair" : ""}${meterId ? " island-widget-meter" : ""}${group.id === "battery" ? " island-widget-battery" : ""}${pureSummaryRing ? " island-provider-ring-only" : ""}`}
             data-widget={group.dragId}
             data-widget-group={group.id}
             draggable={editable}
@@ -152,28 +368,16 @@ export function WidgetStrip({
               event.dataTransfer.effectAllowed = "move";
             }}
             key={group.id}
-            title={
-              group.id === "quota"
-                ? (() => {
-                    const q = quotaSummary(snapshot?.quota, Date.now());
-                    return q
-                      ? `${q.provider} · ${q.name} · ${q.stale ? "上次读数" : "当前读数"} · 剩余 ${q.remaining}%`
-                      : "暂无额度读数";
-                  })()
-                : group.id === "gpu"
-                  ? "GPU 占用（最高适配器）"
-                  : label
-            }
+            title={titleText}
             aria-label={values
-              .map(({ id, value }) => `${widgetLabels[id]} ${value}`)
+              .map(
+                ({ id, value, detail }) =>
+                  `${widgetLabels[id]} ${value}${detail ? ` ${detail}` : ""}`,
+              )
               .join("，")}
           >
             {group.id === "battery" ? (
-              batteryStatus(snapshot, Date.now())?.charging ? (
-                <BatteryCharging size={17} aria-hidden="true" />
-              ) : (
-                <Battery size={17} aria-hidden="true" />
-              )
+              <BatteryPill battery={battery} />
             ) : group.id === "quota" ? (
               summaryRing ? (
                 <ActivityRing
@@ -185,21 +389,12 @@ export function WidgetStrip({
               ) : (
                 <Gauge size={16} aria-hidden="true" />
               )
-            ) : group.id === "network" ? (
-              <Network
-                className="island-widget-symbol"
-                size={17}
-                strokeWidth={1.7}
-                aria-hidden="true"
-              />
-            ) : group.id === "disk" ? (
-              <HardDrive
-                className="island-widget-symbol"
-                size={18}
-                strokeWidth={1.7}
-                aria-hidden="true"
-              />
-            ) : (
+            ) : meterId ? (
+              <span className="island-widget-meter-left">
+                <MiniMeterRing id={meterId} percent={meterPercent} />
+                <span className="island-widget-meter-label">{label}</span>
+              </span>
+            ) : paired ? null : (
               <span>{label}</span>
             )}
             {paired ? (
@@ -211,7 +406,14 @@ export function WidgetStrip({
                     title={widgetLabels[id]}
                     key={id}
                   >
-                    {id === "networkUp" || id === "diskWrite" ? (
+                    {group.id === "disk" ? (
+                      <span
+                        className="island-widget-io-tag"
+                        aria-hidden="true"
+                      >
+                        {id === "diskRead" ? "R" : "W"}
+                      </span>
+                    ) : id === "networkUp" ? (
                       <ArrowUp size={9} aria-hidden="true" />
                     ) : (
                       <ArrowDown size={9} aria-hidden="true" />
@@ -220,7 +422,16 @@ export function WidgetStrip({
                   </span>
                 ))}
               </span>
-            ) : pureSummaryRing ? null : (
+            ) : group.id === "battery" || pureSummaryRing ? null : meterId ? (
+              <span className="island-widget-meter-values">
+                <strong>{values[0].value}</strong>
+                {values[0].detail && (
+                  <small className="island-widget-detail">
+                    {values[0].detail}
+                  </small>
+                )}
+              </span>
+            ) : (
               <strong>{values[0].value}</strong>
             )}
           </span>
