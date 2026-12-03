@@ -14,8 +14,10 @@ import {
   RefreshCw,
   Settings,
 } from "lucide-react";
-import type { CalendarAccount, SyncSummary } from "./model";
+import type { CalendarAccount, EventCardStyle, SyncSummary } from "./model";
 import {
+  DEFAULT_EVENT_LIGHTNESS,
+  DEFAULT_EVENT_SATURATION,
   DEFAULT_HOUR_HEIGHT,
   MAX_HOUR_HEIGHT,
   MAX_VISIBLE_DAYS,
@@ -63,6 +65,12 @@ export function CalendarToolbar({
   onHourHeightChange,
   use24Hour,
   onUse24HourChange,
+  eventStyle,
+  onEventStyleChange,
+  eventSaturation,
+  onEventSaturationChange,
+  eventLightness,
+  onEventLightnessChange,
   anchorDateKey,
   visibleDateKeys,
   sidebarOpen,
@@ -86,6 +94,12 @@ export function CalendarToolbar({
   onHourHeightChange: (height: number) => void;
   use24Hour: boolean;
   onUse24HourChange: (use24Hour: boolean) => void;
+  eventStyle: EventCardStyle;
+  onEventStyleChange: (style: EventCardStyle) => void;
+  eventSaturation: number;
+  onEventSaturationChange: (val: number) => void;
+  eventLightness: number;
+  onEventLightnessChange: (val: number) => void;
   anchorDateKey: string;
   visibleDateKeys: readonly string[];
   sidebarOpen: boolean;
@@ -274,7 +288,7 @@ export function CalendarToolbar({
 
             <div className="cal-settings-row">
               <span>{t("Time format")}</span>
-              <div className="cal-time-format-switch" role="group" aria-label={t("Time format")}>
+              <div className="cal-settings-segmented" role="group" aria-label={t("Time format")}>
                 <button
                   type="button"
                   className={use24Hour ? "active" : ""}
@@ -293,6 +307,79 @@ export function CalendarToolbar({
                 </button>
               </div>
             </div>
+
+            <div className="cal-settings-row">
+              <span>{t("Event style")}</span>
+              <div className="cal-settings-segmented" role="group" aria-label={t("Event style")}>
+                <button
+                  type="button"
+                  className={eventStyle === "solid" ? "active" : ""}
+                  aria-pressed={eventStyle === "solid"}
+                  onClick={() => onEventStyleChange("solid")}
+                >
+                  Google
+                </button>
+                <button
+                  type="button"
+                  className={eventStyle === "tinted" ? "active" : ""}
+                  aria-pressed={eventStyle === "tinted"}
+                  onClick={() => onEventStyleChange("tinted")}
+                >
+                  {t("Classic")}
+                </button>
+              </div>
+            </div>
+
+            {eventStyle === "solid" && (
+              <div className="cal-settings-block">
+                <div className="cal-settings-head">
+                  <span>{t("Saturation")}</span>
+                  {(eventSaturation !== DEFAULT_EVENT_SATURATION ||
+                    eventLightness !== DEFAULT_EVENT_LIGHTNESS) && (
+                    <Button
+                      variant="ghost"
+                      className="cal-mini-btn"
+                      onClick={() => {
+                        onEventSaturationChange(DEFAULT_EVENT_SATURATION);
+                        onEventLightnessChange(DEFAULT_EVENT_LIGHTNESS);
+                      }}
+                    >
+                      {t("Reset")}
+                    </Button>
+                  )}
+                </div>
+                <div className="cal-zoom-control">
+                  <Slider
+                    aria-label={t("Saturation")}
+                    min={0}
+                    max={150}
+                    step={5}
+                    value={[eventSaturation]}
+                    onValueChange={([next]) => {
+                      if (typeof next === "number") onEventSaturationChange(next);
+                    }}
+                  />
+                  <span className="cal-zoom-value">{`${eventSaturation}%`}</span>
+                </div>
+
+                <div className="cal-settings-head">
+                  <span>{t("Lightness")}</span>
+                </div>
+                <div className="cal-zoom-control">
+                  <Slider
+                    aria-label={t("Lightness")}
+                    min={30}
+                    max={130}
+                    step={5}
+                    value={[eventLightness]}
+                    onValueChange={([next]) => {
+                      if (typeof next === "number") onEventLightnessChange(next);
+                    }}
+                  />
+                  <span className="cal-zoom-value">{`${eventLightness}%`}</span>
+                </div>
+              </div>
+            )}
 
             <div className="cal-settings-block">
               <div className="cal-settings-head">

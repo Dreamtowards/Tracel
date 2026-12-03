@@ -175,6 +175,8 @@ export const MAX_VISIBLE_DAYS = 9;
 export const MIN_HOUR_HEIGHT = 28;
 export const MAX_HOUR_HEIGHT = 120;
 export const DEFAULT_HOUR_HEIGHT = 52;
+export const DEFAULT_EVENT_SATURATION = 80;
+export const DEFAULT_EVENT_LIGHTNESS = 90;
 
 export function clampVisibleDays(days: number): number {
   if (!Number.isFinite(days)) return 7;
@@ -350,4 +352,87 @@ export function getIsoWeekNumber(dateKey: string): number {
   dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
   return Math.ceil(((dt.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
+}
+
+export function getContrastTextColor(hex: string): string {
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length !== 6) return "#ededf0";
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  if ([r, g, b].some((v) => Number.isNaN(v))) return "#ededf0";
+  const toLinear = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return luminance > 0.28 ? "#111318" : "#f4f4f7";
+}
+
+export function adjustHexColor(
+  hex: string,
+  saturationPct: number,
+  lightnessPct: number,
+): string {
+  if (saturationPct === 100 && lightnessPct === 100) return hex;
+  const clean = hex.trim().replace(/^#/, "");
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  if ([r, g, b].some((v) => Number.isNaN(v))) return hex;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+
+  if (d !== 0) {
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      default:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+
+  const nextS = Math.max(0, Math.min(1, s * (saturationPct / 100)));
+  const nextL = Math.max(0, Math.min(1, l * (lightnessPct / 100)));
+
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+
+  let outR: number;
+  let outG: number;
+  let outB: number;
+  if (nextS === 0) {
+    outR = nextL;
+    outG = nextL;
+    outB = nextL;
+  } else {
+    const q = nextL < 0.5 ? nextL * (1 + nextS) : nextL + nextS - nextL * nextS;
+    const p = 2 * nextL - q;
+    outR = hue2rgb(p, q, h + 1 / 3);
+    outG = hue2rgb(p, q, h);
+    outB = hue2rgb(p, q, h - 1 / 3);
+  }
+
+  const toHex = (v: number) =>
+    Math.max(0, Math.min(255, Math.round(v * 255)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(outR)}${toHex(outG)}${toHex(outB)}`;
 }

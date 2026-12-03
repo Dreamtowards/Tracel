@@ -85,6 +85,7 @@ export interface EventPatch {
 }
 
 export type EditScope = "this" | "following" | "all";
+export type EventCardStyle = "solid" | "tinted";
 
 export interface CalendarDraft {
   name: string;
@@ -178,4 +179,31 @@ export const CALENDAR_COLORS = [
   "#c9a962",
   "#6ea8b8",
   "#9ba9b1",
+] as const;
+
+export const EVENT_COLORS = [
+  { hex: "#C05476", name: "Beetroot" },
+  { hex: "#D85675", name: "Cherry blossom" },
+  { hex: "#D6837A", name: "Flamingo" },
+  { hex: "#DA5234", name: "Tomato" },
+  { hex: "#E3683E", name: "Tangerine" },
+  { hex: "#DD7835", name: "Pumpkin" },
+  { hex: "#E0963C", name: "Mango" },
+  { hex: "#E7BA51", name: "Banana" },
+  { hex: "#D8BE5E", name: "Citron" },
+  { hex: "#BCC256", name: "Avocado" },
+  { hex: "#85AD59", name: "Pistachio" },
+  { hex: "#489160", name: "Basil" },
+  { hex: "#55B080", name: "Sage" },
+  { hex: "#429A8E", name: "Eucalyptus" },
+  { hex: "#4B99D2", name: "Peacock" },
+  { hex: "#668BE1", name: "Cobalt" },
+  { hex: "#828BC2", name: "Lavender" },
+  { hex: "#6E72C3", name: "Blueberry" },
+  { hex: "#AE9CCE", name: "Wisteria" },
+  { hex: "#A479B1", name: "Amethyst" },
+  { hex: "#A75ABA", name: "Grape" },
+  { hex: "#957367", name: "Cocoa" },
+  { hex: "#7C7C7C", name: "Graphite" },
+  { hex: "#A5998C", name: "Birch" },
 ] as const;

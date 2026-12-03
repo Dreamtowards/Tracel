@@ -1,15 +1,25 @@
 import { useI18n } from "@tracel/timeline";
-import { Repeat } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@tracel/timeline/desktop/components/ui/ContextMenu";
+import { Check, Pencil, Repeat, RotateCcw, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { layoutDaySegments } from "./layout";
-import type { ExpandedEventInstance } from "./model";
+import { EVENT_COLORS, type EventCardStyle, type ExpandedEventInstance } from "./model";
 import {
   addDaysToDateKey,
+  adjustHexColor,
   clampHourHeight,
   clampVisibleDays,
   formatClock,
   formatHourLabel,
   formatMinutesAsClock,
+  getContrastTextColor,
   getTimeZoneShortOffset,
   getZonedParts,
   layoutAllDayBars,
@@ -92,6 +102,9 @@ export function TimeGrid({
   visibleDays,
   hourHeight,
   use24Hour,
+  eventStyle,
+  eventSaturation,
+  eventLightness,
   onHourHeightChange,
   onVisibleDaysChange,
   onPanDays,
@@ -105,10 +118,15 @@ export function TimeGrid({
   onOpenEvent,
   onCreateRange,
   onMoveOrResize,
+  onChangeEventColor,
+  onDeleteEvent,
 }: {
   visibleDays: number;
   hourHeight: number;
   use24Hour: boolean;
+  eventStyle: EventCardStyle;
+  eventSaturation: number;
+  eventLightness: number;
   onHourHeightChange: (next: number) => void;
   onVisibleDaysChange: (next: number) => void;
   onPanDays: (deltaDays: number) => void;
@@ -132,6 +150,8 @@ export function TimeGrid({
     nextStartMs: number,
     nextEndMs: number,
   ) => void;
+  onChangeEventColor: (instance: ExpandedEventInstance, color: string | null) => void;
+  onDeleteEvent: (instance: ExpandedEventInstance) => void;
 }) {
   const { t, locale } = useI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -333,6 +353,7 @@ export function TimeGrid({
 
   const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !gridColsRef.current) return;
+    if (!gridColsRef.current.contains(e.target as Node)) return;
     if ((e.target as HTMLElement).closest(".cal-event")) return;
     const { col, minute } = pointerToSlot(e.clientX, e.clientY);
     const snappedAnchor = Math.min(1425, Math.floor(minute / 15) * 15);
@@ -458,6 +479,75 @@ export function TimeGrid({
 
   const allDayHeight = Math.max(ALL_DAY_ROW_HEIGHT, allDayLanes * ALL_DAY_ROW_HEIGHT + 6);
 
+  const renderEventContextMenu = (instance: ExpandedEventInstance, triggerNode: ReactNode) => {
+    const origColor = instance.calendar.color;
+    const activeColor = instance.event.colorOverride ?? origColor;
+    const hasCustomColor =
+      Boolean(instance.event.colorOverride) &&
+      instance.event.colorOverride!.toLowerCase() !== origColor.toLowerCase();
+    const readOnly = instance.calendar.readOnly;
+
+    return (
+      <ContextMenu>
+        <ContextMenuTrigger asChild>{triggerNode}</ContextMenuTrigger>
+        <ContextMenuContent
+          className="cal-event-context-menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {!readOnly && (
+            <>
+              <ContextMenuLabel className="ui-context-label">{t("Color")}</ContextMenuLabel>
+              <div className="cal-event-color-grid" role="group" aria-label={t("Color")}>
+                {EVENT_COLORS.map((c) => {
+                  const isActive = activeColor.toLowerCase() === c.hex.toLowerCase();
+                  const isCalendarDefault = c.hex.toLowerCase() === origColor.toLowerCase();
+                  const swatchBg =
+                    eventStyle === "solid"
+                      ? adjustHexColor(c.hex, eventSaturation, eventLightness)
+                      : c.hex;
+                  return (
+                    <ContextMenuItem
+                      key={c.hex}
+                      aria-label={c.name}
+                      title={c.name}
+                      data-active={isActive ? "true" : undefined}
+                      style={{
+                        backgroundColor: swatchBg,
+                        color: getContrastTextColor(swatchBg),
+                      }}
+                      onSelect={() => onChangeEventColor(instance, isCalendarDefault ? null : c.hex)}
+                    >
+                      {isActive && <Check size={11} strokeWidth={3} />}
+                    </ContextMenuItem>
+                  );
+                })}
+              </div>
+              {hasCustomColor && (
+                <ContextMenuItem onSelect={() => onChangeEventColor(instance, null)}>
+                  <RotateCcw size={13} className="cal-ctx-icon" />
+                  <span>{t("Reset to calendar color")}</span>
+                </ContextMenuItem>
+              )}
+              <ContextMenuSeparator className="ui-context-separator" />
+            </>
+          )}
+          <ContextMenuItem onSelect={() => onOpenEvent(instance)}>
+            <Pencil size={13} className="cal-ctx-icon" />
+            <span>{t("Edit event")}</span>
+          </ContextMenuItem>
+          {!readOnly && (
+            <ContextMenuItem onSelect={() => onDeleteEvent(instance)}>
+              <Trash2 size={13} className="cal-ctx-icon" />
+              <span>{t("Delete")}</span>
+            </ContextMenuItem>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
+    );
+  };
+
   const endPan = (pointerId?: number) => {
     const active = panRef.current;
     if (!active) return;
@@ -486,7 +576,7 @@ export function TimeGrid({
   };
 
   return (
-    <div className="cal-grid-shell">
+    <div className="cal-grid-shell" data-event-style={eventStyle}>
       <div
         ref={scrollRef}
         className={`cal-scroll-area${isPanning ? " is-panning" : ""}${isPanSettling ? " is-pan-settling" : ""}`}
@@ -613,7 +703,8 @@ export function TimeGrid({
                     <div
                       key={dateKey}
                       className="cal-allday-cell"
-                      onClick={() => {
+                      onClick={(e) => {
+                        if (e.target !== e.currentTarget) return;
                         const nextDay = addDaysToDateKey(dateKey, 1);
                         onCreateRange({
                           isAllDay: true,
@@ -627,31 +718,50 @@ export function TimeGrid({
                   ))}
                 </div>
                 {allDayBars.map((bar) => {
-                  const color = bar.instance.event.colorOverride ?? bar.instance.calendar.color;
+                  const origColor = bar.instance.calendar.color;
+                  const customColor = bar.instance.event.colorOverride;
+                  const hasCustomColor =
+                    Boolean(customColor) && customColor!.toLowerCase() !== origColor.toLowerCase();
+                  const rawColor = customColor ?? origColor;
+                  const color =
+                    eventStyle === "solid"
+                      ? adjustHexColor(rawColor, eventSaturation, eventLightness)
+                      : rawColor;
+                  const origDisplayColor =
+                    eventStyle === "solid"
+                      ? adjustHexColor(origColor, eventSaturation, eventLightness)
+                      : origColor;
                   const leftPct = (bar.startCol / renderDateKeys.length) * 100;
                   const widthPct = (bar.spanCols / renderDateKeys.length) * 100;
                   return (
-                    <button
-                      key={`${bar.instance.instanceKey}-${bar.startCol}`}
-                      type="button"
-                      className={`cal-allday-bar${bar.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
-                      style={{
-                        left: `calc(${leftPct}% + 2px)`,
-                        width: `calc(${widthPct}% - 4px)`,
-                        top: `${3 + bar.lane * ALL_DAY_ROW_HEIGHT}px`,
-                        height: `${ALL_DAY_ROW_HEIGHT - 4}px`,
-                        ["--ev-color" as string]: color,
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onOpenEvent(bar.instance);
-                      }}
-                    >
-                      {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
-                      <span className="cal-allday-title">{bar.instance.event.title}</span>
-                      {bar.instance.isRecurringInstance && <Repeat size={10} className="cal-ev-rec" />}
-                      {bar.continuesAfter && <span className="cal-bar-cont">›</span>}
-                    </button>
+                    <Fragment key={`${bar.instance.instanceKey}-${bar.startCol}`}>
+                      {renderEventContextMenu(
+                        bar.instance,
+                        <button
+                          type="button"
+                          className={`cal-allday-bar${hasCustomColor ? " has-custom-color" : ""}${bar.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
+                          style={{
+                            left: `calc(${leftPct}% + 2px)`,
+                            width: `calc(${widthPct}% - 4px)`,
+                            top: `${3 + bar.lane * ALL_DAY_ROW_HEIGHT}px`,
+                            height: `${ALL_DAY_ROW_HEIGHT - 4}px`,
+                            ["--ev-color" as string]: color,
+                            ["--ev-orig-color" as string]: origDisplayColor,
+                            ["--ev-fg" as string]:
+                              eventStyle === "solid" ? getContrastTextColor(color) : undefined,
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenEvent(bar.instance);
+                          }}
+                        >
+                          {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
+                          <span className="cal-allday-title">{bar.instance.event.title}</span>
+                          {bar.instance.isRecurringInstance && <Repeat size={10} className="cal-ev-rec" />}
+                          {bar.continuesAfter && <span className="cal-bar-cont">›</span>}
+                        </button>,
+                      )}
+                    </Fragment>
                   );
                 })}
               </div>
@@ -700,7 +810,19 @@ export function TimeGrid({
               return (
                 <div key={dateKey} className={`cal-day-col${isToday ? " is-today" : ""}`}>
                   {segments.map((seg) => {
-                    const color = seg.instance.event.colorOverride ?? seg.instance.calendar.color;
+                    const origColor = seg.instance.calendar.color;
+                    const customColor = seg.instance.event.colorOverride;
+                    const hasCustomColor =
+                      Boolean(customColor) && customColor!.toLowerCase() !== origColor.toLowerCase();
+                    const rawColor = customColor ?? origColor;
+                    const color =
+                      eventStyle === "solid"
+                        ? adjustHexColor(rawColor, eventSaturation, eventLightness)
+                        : rawColor;
+                    const origDisplayColor =
+                      eventStyle === "solid"
+                        ? adjustHexColor(origColor, eventSaturation, eventLightness)
+                        : origColor;
                     const readOnly = seg.instance.calendar.readOnly;
                     const topPct = (seg.startMinute / 1440) * 100;
                     const heightPct = Math.max(1.04, ((seg.endMinute - seg.startMinute) / 1440) * 100);
@@ -708,6 +830,8 @@ export function TimeGrid({
                     const widthPct = (1 / seg.totalCols) * 100;
                     const durationMins = seg.endMinute - seg.startMinute;
                     const segHeightPx = (durationMins / 60) * hourHeight;
+                    const isCompact = segHeightPx < 24;
+                    const isTiny = segHeightPx < 15;
                     const isDragged =
                       drag &&
                       drag.mode !== "create" &&
@@ -715,18 +839,26 @@ export function TimeGrid({
                       drag.instance.instanceKey === seg.instance.instanceKey;
 
                     return (
-                      <div
-                        key={`${seg.instance.instanceKey}-${seg.dateKey}`}
-                        role="button"
-                        tabIndex={0}
-                        className={`cal-event${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
-                        style={{
-                          top: `${topPct}%`,
-                          height: `${heightPct}%`,
-                          left: `calc(${leftPct}% + 2px)`,
-                          width: `calc(${widthPct}% - 4px)`,
-                          ["--ev-color" as string]: color,
-                        }}
+                      <Fragment key={`${seg.instance.instanceKey}-${seg.dateKey}`}>
+                        {renderEventContextMenu(
+                          seg.instance,
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${isTiny ? " is-tiny" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
+                            style={{
+                              top: `${topPct}%`,
+                              height:
+                                eventStyle === "solid" && seg.isEndSegment
+                                  ? `calc(${heightPct}% - 2px)`
+                                  : `${heightPct}%`,
+                              left: `calc(${leftPct}% + 2px)`,
+                              width: `calc(${widthPct}% - 4px)`,
+                              ["--ev-color" as string]: color,
+                              ["--ev-orig-color" as string]: origDisplayColor,
+                              ["--ev-fg" as string]:
+                                eventStyle === "solid" ? getContrastTextColor(color) : undefined,
+                            }}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
@@ -821,7 +953,9 @@ export function TimeGrid({
                             }}
                           />
                         )}
-                      </div>
+                      </div>,
+                        )}
+                      </Fragment>
                     );
                   })}
 

@@ -13,6 +13,7 @@ import type {
   CalendarPatch,
   ConflictResolution,
   EditScope,
+  EventCardStyle,
   EventDraft,
   EventPatch,
   ExpandedEventInstance,
@@ -20,6 +21,8 @@ import type {
 import { adjustPatchForAllScope, expandEventsForRange } from "./recurrence";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import {
+  DEFAULT_EVENT_LIGHTNESS,
+  DEFAULT_EVENT_SATURATION,
   DEFAULT_HOUR_HEIGHT,
   addDaysToDateKey,
   clampHourHeight,
@@ -42,6 +45,9 @@ const SIDEBAR_PREF_KEY = "tracel.calendar.sidebar";
 const WEEKNUM_PREF_KEY = "tracel.calendar.showWeekNumber";
 const HOUR_HEIGHT_PREF_KEY = "tracel.calendar.hourHeight";
 const TIME_FORMAT_PREF_KEY = "tracel.calendar.use24Hour";
+const EVENT_STYLE_PREF_KEY = "tracel.calendar.eventStyle";
+const EVENT_SATURATION_PREF_KEY = "tracel.calendar.eventSaturation";
+const EVENT_LIGHTNESS_PREF_KEY = "tracel.calendar.eventLightness";
 const EVENT_CACHE_PAD_MS = 28 * 86_400_000;
 const EVENT_CACHE_MARGIN_MS = 3 * 86_400_000;
 
@@ -119,6 +125,21 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   );
   const [use24Hour, setUse24Hour] = useState<boolean>(() =>
     readPref(TIME_FORMAT_PREF_KEY, true, (r) => r !== "false"),
+  );
+  const [eventStyle, setEventStyle] = useState<EventCardStyle>(() =>
+    readPref(EVENT_STYLE_PREF_KEY, "solid", (r) => (r === "tinted" ? "tinted" : "solid")),
+  );
+  const [eventSaturation, setEventSaturation] = useState<number>(() =>
+    readPref(EVENT_SATURATION_PREF_KEY, DEFAULT_EVENT_SATURATION, (r) => {
+      const n = Number(r);
+      return Number.isFinite(n) ? Math.max(0, Math.min(150, Math.round(n))) : DEFAULT_EVENT_SATURATION;
+    }),
+  );
+  const [eventLightness, setEventLightness] = useState<number>(() =>
+    readPref(EVENT_LIGHTNESS_PREF_KEY, DEFAULT_EVENT_LIGHTNESS, (r) => {
+      const n = Number(r);
+      return Number.isFinite(n) ? Math.max(30, Math.min(130, Math.round(n))) : DEFAULT_EVENT_LIGHTNESS;
+    }),
   );
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
@@ -296,6 +317,35 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     setUse24Hour(next);
     try {
       localStorage.setItem(TIME_FORMAT_PREF_KEY, String(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setEventStyleAndPersist = useCallback((next: EventCardStyle) => {
+    setEventStyle(next);
+    try {
+      localStorage.setItem(EVENT_STYLE_PREF_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setEventSaturationAndPersist = useCallback((next: number) => {
+    const clamped = Math.max(0, Math.min(150, Math.round(next)));
+    setEventSaturation(clamped);
+    try {
+      localStorage.setItem(EVENT_SATURATION_PREF_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setEventLightnessAndPersist = useCallback((next: number) => {
+    const clamped = Math.max(30, Math.min(130, Math.round(next)));
+    setEventLightness(clamped);
+    try {
+      localStorage.setItem(EVENT_LIGHTNESS_PREF_KEY, String(clamped));
     } catch {
       // ignore
     }
@@ -606,6 +656,47 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     );
   };
 
+  const handleChangeEventColor = (instance: ExpandedEventInstance, color: string | null) => {
+    if (instance.calendar.readOnly) return;
+    const patch: EventPatch = { colorOverride: color };
+    if (instance.event.rrule) {
+      setPendingScoped({
+        kind: "edit",
+        eventId: instance.event.id,
+        patch,
+        occStartMs: instance.occurrenceOriginalStartMs,
+        occStartDate: instance.occurrenceOriginalStartDate,
+      });
+      return;
+    }
+    void executeUpdate(
+      instance.event.id,
+      patch,
+      "all",
+      instance.occurrenceOriginalStartMs,
+      instance.occurrenceOriginalStartDate,
+    );
+  };
+
+  const handleDeleteInstance = (instance: ExpandedEventInstance) => {
+    if (instance.calendar.readOnly) return;
+    if (instance.event.rrule) {
+      setPendingScoped({
+        kind: "delete",
+        eventId: instance.event.id,
+        occStartMs: instance.occurrenceOriginalStartMs,
+        occStartDate: instance.occurrenceOriginalStartDate,
+      });
+      return;
+    }
+    void executeDelete(
+      instance.event.id,
+      "all",
+      instance.occurrenceOriginalStartMs,
+      instance.occurrenceOriginalStartDate,
+    );
+  };
+
   const handleChooseScope = (scope: EditScope) => {
     const action = pendingScoped;
     setPendingScoped(null);
@@ -659,6 +750,12 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         onHourHeightChange={setHourHeightAndPersist}
         use24Hour={use24Hour}
         onUse24HourChange={setUse24HourAndPersist}
+        eventStyle={eventStyle}
+        onEventStyleChange={setEventStyleAndPersist}
+        eventSaturation={eventSaturation}
+        onEventSaturationChange={setEventSaturationAndPersist}
+        eventLightness={eventLightness}
+        onEventLightnessChange={setEventLightnessAndPersist}
         anchorDateKey={anchorDateKey}
         visibleDateKeys={visibleDateKeys}
         sidebarOpen={sidebarOpen}
@@ -714,6 +811,9 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           visibleDays={visibleDays}
           hourHeight={hourHeight}
           use24Hour={use24Hour}
+          eventStyle={eventStyle}
+          eventSaturation={eventSaturation}
+          eventLightness={eventLightness}
           onHourHeightChange={setHourHeightAndPersist}
           onVisibleDaysChange={setVisibleDaysAndPersist}
           onPanDays={handlePanDays}
@@ -749,6 +849,8 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
             })
           }
           onMoveOrResize={handleMoveOrResize}
+          onChangeEventColor={handleChangeEventColor}
+          onDeleteEvent={handleDeleteInstance}
         />
       </div>
 

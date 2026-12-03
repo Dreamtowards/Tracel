@@ -99,4 +99,9 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Week {count}": "第{count}周",
   "Time format": "时间格式",
   "24-hour": "24小时",
+  "Reset to calendar color": "恢复日历默认颜色",
+  "Event style": "日程样式",
+  "Classic": "经典",
+  "Saturation": "饱和度",
+  "Lightness": "明度",
 };

@@ -83,21 +83,35 @@ pub struct EventDraft {
     pub color_override: Option<String>,
 }
 
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventPatch {
     pub calendar_id: Option<String>,
     pub title: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub description: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub location: Option<Option<String>>,
     pub is_all_day: Option<bool>,
     pub start_ms: Option<i64>,
     pub end_ms: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub start_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub end_date: Option<Option<String>>,
     pub timezone: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub rrule: Option<Option<String>>,
     pub exdates: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
     pub color_override: Option<Option<String>>,
 }
 
@@ -183,4 +197,21 @@ pub fn all_day_approx_bounds_ms(start_date: &str, end_date: &str) -> Result<(i64
 
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EventPatch;
+
+    #[test]
+    fn event_patch_distinguishes_omitted_from_explicit_null() {
+        let omitted: EventPatch = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(omitted.color_override, None);
+
+        let cleared: EventPatch = serde_json::from_str(r#"{"colorOverride": null}"#).unwrap();
+        assert_eq!(cleared.color_override, Some(None));
+
+        let set: EventPatch = serde_json::from_str(r##"{"colorOverride": "#C05476"}"##).unwrap();
+        assert_eq!(set.color_override, Some(Some("#C05476".to_string())));
+    }
 }

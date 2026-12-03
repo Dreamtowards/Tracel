@@ -3,11 +3,13 @@ import test from "node:test";
 import type { CalendarEvent, CalendarSource, ExpandedEventInstance } from "../src/model";
 import {
   addDaysToDateKey,
+  adjustHexColor,
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
   formatClock,
   formatHourLabel,
   formatMinutesAsClock,
+  getContrastTextColor,
   getVisibleDateKeys,
   getWeekDateKeys,
   layoutAllDayBars,
@@ -183,4 +185,17 @@ test("formatClock, formatHourLabel, and formatMinutesAsClock support 24-hour and
 
   assert.equal(formatMinutesAsClock(1440, true), "24:00");
   assert.equal(formatMinutesAsClock(1440, false), "12:00 AM");
+});
+
+test("getContrastTextColor picks dark text for bright colors and light text for dark colors", () => {
+  assert.equal(getContrastTextColor("#79d8bd"), "#111318");
+  assert.equal(getContrastTextColor("#5b9bd5"), "#111318");
+  assert.equal(getContrastTextColor("#1a73e8"), "#f4f4f7");
+  assert.equal(getContrastTextColor("#243040"), "#f4f4f7");
+});
+
+test("adjustHexColor scales saturation and lightness and preserves original at 100/100", () => {
+  assert.equal(adjustHexColor("#5b9bd5", 100, 100), "#5b9bd5");
+  assert.equal(adjustHexColor("#5b9bd5", 0, 100), "#989898");
+  assert.notEqual(adjustHexColor("#79d8bd", 80, 90), "#79d8bd");
 });
