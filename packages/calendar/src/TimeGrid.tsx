@@ -93,6 +93,7 @@ export function TimeGrid({
   hourHeight,
   onHourHeightChange,
   onVisibleDaysChange,
+  onPanDays,
   visibleDateKeys,
   todayKey,
   viewerTz,
@@ -107,6 +108,7 @@ export function TimeGrid({
   hourHeight: number;
   onHourHeightChange: (next: number) => void;
   onVisibleDaysChange: (next: number) => void;
+  onPanDays: (deltaDays: number) => void;
   visibleDateKeys: readonly string[];
   todayKey: string;
   viewerTz: string;
@@ -133,6 +135,16 @@ export function TimeGrid({
   const gridColsRef = useRef<HTMLDivElement>(null);
   const didAutoScrollRef = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [isPanning, setIsPanning] = useState(false);
+  const [panOffsetX, setPanOffsetX] = useState(0);
+  const panRef = useRef<{
+    pointerId: number;
+    startClientY: number;
+    startScrollTop: number;
+    scale: number;
+    lastStepClientX: number;
+    colWidthViewport: number;
+  } | null>(null);
   const totalHeight = hourHeight * 24;
 
   const zoomStateRef = useRef({
@@ -389,9 +401,77 @@ export function TimeGrid({
 
   const allDayHeight = Math.max(ALL_DAY_ROW_HEIGHT, allDayLanes * ALL_DAY_ROW_HEIGHT + 6);
 
+  const endPan = (pointerId?: number) => {
+    const active = panRef.current;
+    if (!active) return;
+    if (pointerId !== undefined && active.pointerId !== pointerId) return;
+    if (scrollRef.current && scrollRef.current.hasPointerCapture(active.pointerId)) {
+      scrollRef.current.releasePointerCapture(active.pointerId);
+    }
+    panRef.current = null;
+    setIsPanning(false);
+    setPanOffsetX(0);
+  };
+
   return (
     <div className="cal-grid-shell">
-      <div ref={scrollRef} className="cal-scroll-area">
+      <div
+        ref={scrollRef}
+        className={`cal-scroll-area${isPanning ? " is-panning" : ""}`}
+        style={{ ["--cal-pan-x" as string]: `${panOffsetX}px` }}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
+        onAuxClick={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
+        onPointerDownCapture={(e) => {
+          if (e.button !== 1 || !scrollRef.current) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const scrollEl = scrollRef.current;
+          const scrollRect = scrollEl.getBoundingClientRect();
+          const scale = scrollRect.height / Math.max(1, scrollEl.offsetHeight);
+          const colsWidth =
+            gridColsRef.current?.getBoundingClientRect().width ?? scrollRect.width;
+          const colWidthViewport = Math.max(
+            48,
+            colsWidth / Math.max(1, visibleDateKeys.length),
+          );
+          scrollEl.setPointerCapture(e.pointerId);
+          panRef.current = {
+            pointerId: e.pointerId,
+            startClientY: e.clientY,
+            startScrollTop: scrollEl.scrollTop,
+            scale: Math.max(0.1, scale),
+            lastStepClientX: e.clientX,
+            colWidthViewport,
+          };
+          setIsPanning(true);
+          setPanOffsetX(0);
+        }}
+        onPointerMove={(e) => {
+          const pan = panRef.current;
+          const scrollEl = scrollRef.current;
+          if (!pan || !scrollEl || pan.pointerId !== e.pointerId) return;
+          scrollEl.scrollTop = pan.startScrollTop - (e.clientY - pan.startClientY) / pan.scale;
+
+          const dx = e.clientX - pan.lastStepClientX;
+          if (Math.abs(dx) >= pan.colWidthViewport) {
+            const steps = Math.trunc(dx / pan.colWidthViewport);
+            if (steps !== 0) {
+              onPanDays(-steps);
+              pan.lastStepClientX += steps * pan.colWidthViewport;
+            }
+          }
+          const maxShift = pan.colWidthViewport * 0.35;
+          const rawShift = (e.clientX - pan.lastStepClientX) / pan.scale;
+          setPanOffsetX(Math.max(-maxShift, Math.min(maxShift, rawShift)));
+        }}
+        onPointerUp={(e) => endPan(e.pointerId)}
+        onPointerCancel={(e) => endPan(e.pointerId)}
+        onLostPointerCapture={() => endPan()}
+      >
         <div className="cal-sticky-top">
           <div
             className="cal-day-headers"

@@ -407,9 +407,13 @@
 .cal-day-headers {
   display: grid;
   border-bottom: 1px solid var(--border-hairline);
+  overflow: hidden;
 }
 
 .cal-gutter-head {
+  position: relative;
+  z-index: 2;
+  background: var(--surface, #161619);
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
@@ -421,6 +425,7 @@
 }
 
 .cal-day-head {
+  transform: translateX(var(--cal-pan-x, 0px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -464,8 +469,12 @@
 .cal-allday-row {
   display: grid;
   background: var(--surface-subtle, #131316);
+  overflow: hidden;
 }
 .cal-allday-gutter {
+  position: relative;
+  z-index: 2;
+  background: var(--surface-subtle, #131316);
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -477,6 +486,7 @@
 .cal-allday-track {
   position: relative;
   min-width: 0;
+  transform: translateX(var(--cal-pan-x, 0px));
 }
 .cal-allday-cells {
   position: absolute;
@@ -530,13 +540,21 @@
   overflow-y: auto;
   overflow-x: hidden;
 }
+.cal-scroll-area.is-panning,
+.cal-scroll-area.is-panning * {
+  cursor: grabbing !important;
+  user-select: none;
+}
 
 .cal-time-body {
   display: grid;
   position: relative;
+  overflow: hidden;
 }
 
 .cal-hours-gutter {
+  position: relative;
+  z-index: 2;
   border-right: 1px solid var(--border-hairline);
   background: var(--surface, #161619);
 }
@@ -558,6 +576,7 @@
   position: relative;
   display: grid;
   touch-action: none;
+  transform: translateX(var(--cal-pan-x, 0px));
 }
 
 .cal-hour-lines {

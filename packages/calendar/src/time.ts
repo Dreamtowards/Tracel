@@ -190,9 +190,10 @@ export function getVisibleDateKeys(
   anchorDateKey: string,
   visibleDays: number,
   weekStartsOn: 0 | 1 = 1,
+  alignWeek = true,
 ): string[] {
   const count = clampVisibleDays(visibleDays);
-  if (count === 7) return getWeekDateKeys(anchorDateKey, weekStartsOn);
+  if (count === 7 && alignWeek) return getWeekDateKeys(anchorDateKey, weekStartsOn);
   return Array.from({ length: count }, (_, i) => addDaysToDateKey(anchorDateKey, i));
 }
 

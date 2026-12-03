@@ -1,5 +1,5 @@
 import { useI18n } from "@tracel/timeline";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarSidebar } from "./CalendarSidebar";
 import { CalendarToolbar } from "./CalendarToolbar";
 import { ConflictDialog } from "./ConflictDialog";
@@ -116,6 +116,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
   );
   const [anchorDateKey, setAnchorDateKey] = useState<string>(() => todayDateKey(Date.now(), viewerTz));
+  const [alignWeek, setAlignWeek] = useState<boolean>(true);
 
   const [bootstrap, setBootstrap] = useState<BootstrapPayload>(EMPTY_BOOTSTRAP);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -131,9 +132,11 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [conflictsOpen, setConflictsOpen] = useState(false);
 
   const visibleDateKeys = useMemo(
-    () => getVisibleDateKeys(anchorDateKey, visibleDays, 1),
-    [anchorDateKey, visibleDays],
+    () => getVisibleDateKeys(anchorDateKey, visibleDays, 1, alignWeek),
+    [anchorDateKey, visibleDays, alignWeek],
   );
+  const firstVisibleKeyRef = useRef<string>(visibleDateKeys[0] ?? anchorDateKey);
+  firstVisibleKeyRef.current = visibleDateKeys[0] ?? anchorDateKey;
 
   const queryRange = useMemo(() => {
     const first = visibleDateKeys[0] ?? anchorDateKey;
@@ -195,11 +198,20 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const setVisibleDaysAndPersist = useCallback((next: number) => {
     const clamped = clampVisibleDays(next);
     setVisibleDays(clamped);
+    if (clamped === 7) setAlignWeek(true);
     try {
       localStorage.setItem(DAYS_PREF_KEY, String(clamped));
     } catch {
       // ignore
     }
+  }, []);
+
+  const handlePanDays = useCallback((deltaDays: number) => {
+    if (!deltaDays) return;
+    const nextFirst = addDaysToDateKey(firstVisibleKeyRef.current, deltaDays);
+    firstVisibleKeyRef.current = nextFirst;
+    setAlignWeek(false);
+    setAnchorDateKey(nextFirst);
   }, []);
 
   const setShowWeekNumberAndPersist = useCallback((next: boolean) => {
@@ -236,7 +248,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const stepDays = visibleDays;
   const goPrev = () => setAnchorDateKey((k) => addDaysToDateKey(k, -stepDays));
   const goNext = () => setAnchorDateKey((k) => addDaysToDateKey(k, stepDays));
-  const goToday = () => setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
+  const goToday = () => {
+    setAlignWeek(true);
+    setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
+  };
 
   const defaultWritableCalendarId = useMemo(() => {
     const visibleWritable = bootstrap.calendars.find((c) => c.visible && !c.readOnly);
@@ -284,7 +299,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       }
       if (e.key === "w" || e.key === "W") setVisibleDaysAndPersist(7);
       else if (e.key === "d" || e.key === "D") setVisibleDaysAndPersist(1);
-      else if (e.key === "t" || e.key === "T") setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
+      else if (e.key === "t" || e.key === "T") {
+        setAlignWeek(true);
+        setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
+      }
       else if (e.key === "ArrowLeft") setAnchorDateKey((k) => addDaysToDateKey(k, -stepDays));
       else if (e.key === "ArrowRight") setAnchorDateKey((k) => addDaysToDateKey(k, stepDays));
       else if (e.key === "n" || e.key === "N") {
@@ -604,7 +622,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           <CalendarSidebar
             anchorDateKey={anchorDateKey}
             showWeekNumber={showWeekNumber}
-            onSelectDateKey={setAnchorDateKey}
+            onSelectDateKey={(key) => {
+              setAlignWeek(true);
+              setAnchorDateKey(key);
+            }}
             accounts={bootstrap.accounts}
             calendars={bootstrap.calendars}
             onCreateCalendar={handleCreateCalendar}
@@ -624,6 +645,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           hourHeight={hourHeight}
           onHourHeightChange={setHourHeightAndPersist}
           onVisibleDaysChange={setVisibleDaysAndPersist}
+          onPanDays={handlePanDays}
           visibleDateKeys={visibleDateKeys}
           todayKey={todayKey}
           viewerTz={viewerTz}

@@ -160,6 +160,8 @@ test("getVisibleDateKeys supports 1..9 days, clamping, and Monday-first 7-day we
     "2026-12-06",
   ]);
   assert.equal(getVisibleDateKeys("2026-12-03", 7)[0], "2026-11-30");
+  assert.equal(getVisibleDateKeys("2026-12-03", 7, 1, false)[0], "2026-12-03");
+  assert.equal(getVisibleDateKeys("2026-12-03", 7, 1, false).length, 7);
   assert.equal(getVisibleDateKeys("2026-12-03", 0).length, 1);
   assert.equal(getVisibleDateKeys("2026-12-03", 20).length, 9);
 });
