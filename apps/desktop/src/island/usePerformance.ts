@@ -4,16 +4,13 @@ import { islandNative } from "./useIsland";
 import type { IslandSnapshot } from "./model";
 import {
   snapshotToPerformanceFallback,
+  type CpuFrequencySnapshot,
   type PerformanceHistoryPoint,
   type PerformanceSnapshot,
 } from "./performanceModel";
 
-export function usePerformance(
-  active: boolean,
-  snapshot: IslandSnapshot | null,
-): PerformanceSnapshot | null {
-  const [nativeData, setNativeData] = useState<PerformanceSnapshot | null>(null);
-  const previewHistory = useRef<PerformanceHistoryPoint[]>([]);
+function useNativePerformanceSnapshot<T>(active: boolean, command: string): T | null {
+  const [nativeData, setNativeData] = useState<T | null>(null);
 
   useEffect(() => {
     if (!active || !islandNative) return;
@@ -23,7 +20,7 @@ export function usePerformance(
 
     const poll = async (expected: number) => {
       try {
-        const next = await invoke<PerformanceSnapshot>("island_performance");
+        const next = await invoke<T>(command);
         if (!alive || expected !== epoch) return;
         setNativeData(next);
       } catch {
@@ -48,7 +45,21 @@ export function usePerformance(
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [active]);
+  }, [active, command]);
+
+  return active ? nativeData : null;
+}
+
+export function useCpuFrequency(active: boolean): CpuFrequencySnapshot | null {
+  return useNativePerformanceSnapshot<CpuFrequencySnapshot>(active, "island_cpu_frequency");
+}
+
+export function usePerformance(
+  active: boolean,
+  snapshot: IslandSnapshot | null,
+): PerformanceSnapshot | null {
+  const nativeData = useNativePerformanceSnapshot<PerformanceSnapshot>(active, "island_performance");
+  const previewHistory = useRef<PerformanceHistoryPoint[]>([]);
 
   // Keep a lightweight local fallback history when running outside native Tauri (e.g. browser preview).
   const latest = snapshot?.collection.latest;

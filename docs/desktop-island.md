@@ -2,10 +2,9 @@
 
 ## Live CPU GHz
 
-The expanded CPU overview and detail cards read `\Processor Information(_Total)\Actual Frequency` in MHz from the existing one-second leased native performance query, then display GHz. This is a Windows interval/system aggregate, not an instantaneous per-core sensor or a guarantee of matching Task Manager. `PDH_FMT_NOCAP100` preserves readings above 100; rate counters warm up normally. Missing/unsupported/failed/zero readings display an em dash, with no `CurrentMhz`, WMI or nominal-clock fallback. Data Sources and Timeline keep the passive CPU-frequency source removed; archives and collection preferences are unchanged.
+The compact CPU widget and expanded CPU overview/detail cards share one native frequency reader for `\Processor Information(_Total)\Actual Frequency` in MHz at the existing one-second cadence, then display GHz. A separate `island_cpu_frequency` IPC renews only a lightweight frequency lease for the visible compact CPU widget when detailed widget values and CPU collection are enabled. The same worker/PDH reader serves expanded performance requests; frequency-only mode releases process/GPU/disk resources. Hiding/removing the widget, disabling detailed values, hiding the document, or closing the island stops renewal; the worker releases resources after the four-second lease expires. Compact values older than three seconds are omitted. This is a Windows interval/system aggregate, not an instantaneous per-core sensor or a guarantee of matching Task Manager. `PDH_FMT_NOCAP100` preserves readings above 100; rate counters warm up normally. Missing/unsupported/failed/zero readings display an em dash, with no `CurrentMhz`, WMI or nominal-clock fallback. Data Sources and Timeline keep the passive CPU-frequency source removed; archives and collection preferences are unchanged.
 
 Read-only checks on the Ryzen 7 8845H returned Actual Frequency values of 4055, 4164, 4127 and 4150 MHz while Processor Frequency stayed at 3801 MHz. Windows/firmware support varies. The implementation uses existing system PDH bindings and adds no driver, subprocess or dependency. Microsoft's [PDH formatting reference](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhgetformattedcountervalue) documents the uncapped formatting flag and two-sample warm-up.
-
 
 ## Apple-minimalist System Performance Status page (0.2.56+)
 

@@ -2,7 +2,7 @@
 
 ## System metrics presentation
 
-Data Sources shows CPU usage, battery/power and physical memory before a separate, compact Graphics cards heading. The passive CPU-frequency source has been removed from collection settings, archive sampling and Timeline/demo tracks. The island expanded CPU cards independently read the transient Windows Actual Frequency counter through their existing leased performance worker; they never reuse archived nominal clocks. Old preferences ignore the retired switch; existing archive fields and lossless decoding remain compatible, preserving historical readings and raw exports. No database migration is needed.
+Data Sources shows CPU usage, battery/power and physical memory before a separate, compact Graphics cards heading. The passive CPU-frequency source has been removed from collection settings, archive sampling and Timeline/demo tracks. The island compact CPU widget and expanded CPU cards share the transient Windows Actual Frequency reader on one leased worker. Compact-only demand reads just that counter and releases full performance resources; they never reuse archived nominal clocks. Old preferences ignore the retired switch; existing archive fields and lossless decoding remain compatible, preserving historical readings and raw exports. No database migration is needed.
 
 ## Local-first Calendar and Google Calendar sync
 

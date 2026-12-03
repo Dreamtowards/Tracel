@@ -1,7 +1,7 @@
 //! Read-only Windows performance telemetry for the Dynamic Island Status view.
 
 use super::{
-    PerformanceGpu, PerformanceGpuEngine, PerformanceProcess, PerformanceSnapshot,
+    CpuFrequencySnapshot, PerformanceGpu, PerformanceGpuEngine, PerformanceProcess, PerformanceSnapshot,
     PerformanceVolume, RawReading,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -43,6 +43,7 @@ pub(crate) struct Sampler {
     cores: Option<Vec<[i64; 3]>>,
     net: Option<(Instant, Interfaces)>,
     counters: Option<Counters>,
+    frequency: Option<CpuFrequencyReader>,
     gpu: Option<Gpu>,
     gpu_retry: Option<Instant>,
     processes: Option<(Instant, HashMap<(u32, i64), (i64, u64)>)>,
@@ -52,6 +53,23 @@ pub(crate) struct Sampler {
 }
 
 impl Sampler {
+    fn read_frequency(&mut self, captured_at_ms: u64) -> CpuFrequencySnapshot {
+        if self.frequency.is_none() {
+            self.frequency = CpuFrequencyReader::open();
+        }
+        CpuFrequencySnapshot {
+            captured_at_ms,
+            cpu_frequency_mhz: self.frequency.as_ref().and_then(CpuFrequencyReader::read),
+        }
+    }
+
+    pub fn read_frequency_only(&mut self, captured_at_ms: u64) -> CpuFrequencySnapshot {
+        // Release process/GPU/disk resources when only the compact widget is visible.
+        let frequency = self.frequency.take();
+        *self = Self { frequency, ..Default::default() };
+        self.read_frequency(captured_at_ms)
+    }
+
     pub fn read(&mut self, now: Instant, captured_at_ms: u64) -> RawReading {
         let mut s = PerformanceSnapshot {
             captured_at_ms,
@@ -99,14 +117,13 @@ impl Sampler {
             self.counters = Counters::open();
         }
         if let Some(counters) = &self.counters {
-            let [read, write, idle, free_bytes, actual_mhz] = counters.read();
+            let [read, write, idle, free_bytes] = counters.read();
             s.disk_read_bps = read;
             s.disk_write_bps = write;
             s.disk_active_percent = idle.map(|v| (100.0 - v).clamp(0.0, 100.0));
             s.memory_free_bytes = free_bytes.map(|b| b as u64);
-            // No CurrentMhz/nominal-clock fallback: those may stay at base frequency.
-            s.cpu_frequency_mhz = actual_mhz.filter(|v| *v > 0.0);
         }
+        s.cpu_frequency_mhz = self.read_frequency(captured_at_ms).cpu_frequency_mhz;
 
         if self.gpu.is_none() && self.gpu_retry.is_none_or(|t| now >= t) {
             self.gpu = Gpu::open();
@@ -518,7 +535,7 @@ fn net_rates(prev: &Interfaces, cur: &Interfaces, secs: f64) -> [Option<f32>; 2]
 
 struct Counters {
     query: PDH_HQUERY,
-    counters: [PDH_HCOUNTER; 5],
+    counters: [PDH_HCOUNTER; 4],
 }
 
 impl Counters {
@@ -529,14 +546,13 @@ impl Counters {
         }
         let mut c = Self {
             query,
-            counters: [std::ptr::null_mut(); 5],
+            counters: [std::ptr::null_mut(); 4],
         };
         let names = [
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\Disk Read Bytes/sec"),
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\Disk Write Bytes/sec"),
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\% Idle Time"),
             windows_sys::core::w!("\\Memory\\Free & Zero Page List Bytes"),
-            windows_sys::core::w!("\\Processor Information(_Total)\\Actual Frequency"),
         ];
         for (slot, name) in c.counters.iter_mut().zip(names) {
             unsafe { PdhAddEnglishCounterW(c.query, name, 0, slot) };
@@ -544,21 +560,59 @@ impl Counters {
         Some(c)
     }
 
-    fn read(&self) -> [Option<f32>; 5] {
+    fn read(&self) -> [Option<f32>; 4] {
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
-            return [None; 5];
+            return [None; 4];
         }
-        self.counters.map(|c| {
-            let mut v = PDH_FMT_COUNTERVALUE::default();
-            if c.is_null()
-                || unsafe { PdhGetFormattedCounterValue(c, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, std::ptr::null_mut(), &mut v) } != 0
-                || v.CStatus > 1
-            {
-                return None;
-            }
-            let rate = unsafe { v.Anonymous.doubleValue } as f32;
-            (rate.is_finite() && rate >= 0.0).then_some(rate)
-        })
+        self.counters.map(formatted_counter)
+    }
+}
+
+fn formatted_counter(counter: PDH_HCOUNTER) -> Option<f32> {
+    let mut value = PDH_FMT_COUNTERVALUE::default();
+    if counter.is_null()
+        || unsafe {
+            PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, std::ptr::null_mut(), &mut value)
+        } != 0
+        || value.CStatus > 1
+    {
+        return None;
+    }
+    let reading = unsafe { value.Anonymous.doubleValue } as f32;
+    (reading.is_finite() && reading >= 0.0).then_some(reading)
+}
+
+struct CpuFrequencyReader {
+    query: PDH_HQUERY,
+    counter: PDH_HCOUNTER,
+}
+
+impl CpuFrequencyReader {
+    fn open() -> Option<Self> {
+        let mut reader = Self { query: std::ptr::null_mut(), counter: std::ptr::null_mut() };
+        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut reader.query) } != 0 {
+            return None;
+        }
+        if unsafe {
+            PdhAddEnglishCounterW(reader.query,
+                windows_sys::core::w!("\\Processor Information(_Total)\\Actual Frequency"),
+                0, &mut reader.counter)
+        } != 0 {
+            return None;
+        }
+        Some(reader)
+    }
+
+    fn read(&self) -> Option<f32> {
+        if unsafe { PdhCollectQueryData(self.query) } != 0 { return None; }
+        // Never substitute the fixed nominal CurrentMhz value.
+        formatted_counter(self.counter).filter(|mhz| *mhz > 0.0)
+    }
+}
+
+impl Drop for CpuFrequencyReader {
+    fn drop(&mut self) {
+        if !self.query.is_null() { unsafe { PdhCloseQuery(self.query); } }
     }
 }
 
@@ -1098,5 +1152,12 @@ mod tests {
             assert!(mhz.is_finite() && mhz > 0.0);
             eprintln!("Windows Actual Frequency: {:.3} GHz", mhz / 1000.0);
         }
+        let frequency_query = sampler.frequency.as_ref().map(|reader| reader.query);
+        let compact = sampler.read_frequency_only(1600);
+        assert_eq!(compact.captured_at_ms, 1600);
+        assert_eq!(sampler.frequency.as_ref().map(|reader| reader.query), frequency_query);
+        assert!(sampler.cpu.is_none() && sampler.cores.is_none());
+        assert!(sampler.counters.is_none() && sampler.gpu.is_none());
+        assert!(sampler.processes.is_none() && sampler.volumes.is_none());
     }
 }

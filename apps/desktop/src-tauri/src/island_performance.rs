@@ -107,8 +107,17 @@ pub(crate) struct RawReading {
     pub snapshot: PerformanceSnapshot,
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuFrequencySnapshot {
+    pub captured_at_ms: u64,
+    pub cpu_frequency_mhz: Option<f32>,
+}
+
 struct State {
     lease: Option<Instant>,
+    frequency_lease: Option<Instant>,
+    latest_frequency: CpuFrequencySnapshot,
     stopping: bool,
     latest: PerformanceSnapshot,
     history: VecDeque<PerformanceHistoryPoint>,
@@ -119,6 +128,8 @@ impl Default for State {
     fn default() -> Self {
         Self {
             lease: None,
+            frequency_lease: None,
+            latest_frequency: CpuFrequencySnapshot::default(),
             stopping: false,
             latest: PerformanceSnapshot::default(),
             history: VecDeque::with_capacity(HISTORY_LIMIT),
@@ -145,33 +156,52 @@ impl Monitor {
                 let mut warm_start = false;
                 let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
                 while !state.stopping {
-                    if !state.lease.is_some_and(|at| at.elapsed() < LEASE_DURATION) {
+                    let full = lease_active(state.lease);
+                    if !full && !lease_active(state.frequency_lease) {
                         #[cfg(windows)]
                         {
                             sampler = None;
                         }
                         warm_start = false;
                         state.latest = PerformanceSnapshot::default();
+                        state.latest_frequency = CpuFrequencySnapshot::default();
                         state.history.clear();
                         state.core_history.clear();
                         state = wake.wait(state).unwrap_or_else(|e| e.into_inner());
                         continue;
+                    }
+                    if !full {
+                        state.latest = PerformanceSnapshot::default();
+                        state.history.clear();
+                        state.core_history.clear();
                     }
                     let first_wake = !warm_start;
                     warm_start = true;
                     drop(state);
                     let started = Instant::now();
                     #[cfg(windows)]
-                    let reading = {
+                    let (reading, frequency) = {
                         let active = sampler.get_or_insert_with(platform::Sampler::default);
-                        Some(active.read(started, crate::telemetry::now_ms()))
+                        let now_ms = crate::telemetry::now_ms();
+                        if full {
+                            let raw = active.read(started, now_ms);
+                            let frequency = CpuFrequencySnapshot {
+                                captured_at_ms: now_ms,
+                                cpu_frequency_mhz: raw.snapshot.cpu_frequency_mhz,
+                            };
+                            (Some(raw), frequency)
+                        } else {
+                            (None, active.read_frequency_only(now_ms))
+                        }
                     };
                     #[cfg(not(windows))]
-                    let reading: Option<RawReading> = None;
+                    let (reading, frequency): (Option<RawReading>, CpuFrequencySnapshot) =
+                        (None, CpuFrequencySnapshot::default());
                     state = lock.lock().unwrap_or_else(|e| e.into_inner());
                     if state.stopping {
                         break;
                     }
+                    state.latest_frequency = frequency;
                     if let Some(raw) = reading {
                         apply_reading(&mut state, started, raw);
                     }
@@ -218,6 +248,20 @@ impl Monitor {
             }
         }
     }
+
+    pub fn frequency_snapshot(&self) -> CpuFrequencySnapshot {
+        let mut state = self.shared.0.lock().unwrap_or_else(|e| e.into_inner());
+        let sleeping = !lease_active(state.lease) && !lease_active(state.frequency_lease);
+        state.frequency_lease = Some(Instant::now());
+        if sleeping {
+            self.shared.1.notify_one();
+        }
+        state.latest_frequency.clone()
+    }
+}
+
+fn lease_active(lease: Option<Instant>) -> bool {
+    lease.is_some_and(|at| at.elapsed() < LEASE_DURATION)
 }
 
 impl Drop for Monitor {
@@ -306,9 +350,51 @@ pub fn island_performance(
     Ok(state.snapshot())
 }
 
+#[tauri::command]
+pub fn island_cpu_frequency(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Monitor>,
+) -> Result<CpuFrequencySnapshot, String> {
+    if !["main", "island"].contains(&window.label()) {
+        return Err("Client window required".into());
+    }
+    Ok(state.frequency_snapshot())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn compact_frequency_lease_does_not_start_full_sampling_and_expires() {
+        let monitor = Monitor::new().unwrap();
+        monitor.frequency_snapshot();
+        let until = Instant::now() + Duration::from_secs(3);
+        loop {
+            let state = monitor.shared.0.lock().unwrap();
+            if state.latest_frequency.captured_at_ms > 0 {
+                assert!(state.lease.is_none());
+                assert_eq!(state.latest.captured_at_ms, 0);
+                assert!(state.history.is_empty() && state.core_history.is_empty());
+                break;
+            }
+            drop(state);
+            assert!(Instant::now() < until, "frequency-only worker did not publish");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        {
+            let mut state = monitor.shared.0.lock().unwrap();
+            state.frequency_lease = Some(Instant::now() - LEASE_DURATION);
+            monitor.shared.1.notify_one();
+        }
+        loop {
+            if monitor.shared.0.lock().unwrap().latest_frequency.captured_at_ms == 0 { break; }
+            assert!(Instant::now() < until, "expired frequency lease retained live data");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        monitor.stop();
+    }
 
     #[test]
     fn keep_warm_lists_retains_previous_rankings_until_deltas_warm() {

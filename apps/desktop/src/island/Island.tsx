@@ -1124,6 +1124,7 @@ export default function Island({
           <WidgetStrip
             preferences={preferences}
             snapshot={snapshot}
+            visible={expanded || (!transient.event && !locating)}
             editable={preview}
             onNavigate={widgetClickEnabled ? openFromCompactWidget : undefined}
           />

@@ -28,7 +28,8 @@ import {
   type WidgetId,
   type IslandSnapshot,
 } from "./model";
-import type { PerformanceView } from "./performanceModel";
+import { compactCpuFrequency, type PerformanceView } from "./performanceModel";
+import { useCpuFrequency } from "./usePerformance";
 
 export type WidgetNavigateTarget =
   | { tab: "overview"; perfView: PerformanceView }
@@ -343,14 +344,19 @@ export function WidgetStrip({
   preferences,
   snapshot,
   editable = false,
+  visible = true,
   onNavigate,
 }: {
   preferences: IslandPreferences;
   snapshot: IslandSnapshot | null;
   editable?: boolean;
+  visible?: boolean;
   onNavigate?: (target: WidgetNavigateTarget) => void;
 }) {
   const groups = groupedWidgets(preferences.widgets);
+  const showCpuFrequency = visible && preferences.verboseWidgets !== false && preferences.widgets.includes("cpu")
+    && !!snapshot?.collection.settings.enabled && !!snapshot.collection.settings.cpu;
+  const frequency = useCpuFrequency(showCpuFrequency);
   if (!groups.length) return null;
   const now = Date.now();
   return (
@@ -375,7 +381,8 @@ export function WidgetStrip({
         const values = rows.map((id) => ({
           id,
           value: widgetValue(id, snapshot, now, preferences),
-          detail: widgetDetail(id, snapshot, now, preferences),
+          detail: id === "cpu" ? (showCpuFrequency ? compactCpuFrequency(frequency, now) : null)
+            : widgetDetail(id, snapshot, now, preferences),
         }));
         const label =
           group.id === "network"

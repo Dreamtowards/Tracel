@@ -149,6 +149,15 @@ export function formatMhz(mhz: number | null | undefined): string {
   return `${(mhz / 1000).toFixed(2)} GHz`;
 }
 
+export type CpuFrequencySnapshot = { capturedAtMs: number; cpuFrequencyMhz: number | null };
+
+export function compactCpuFrequency(sample: CpuFrequencySnapshot | null, now: number): string | null {
+  if (!sample || now < sample.capturedAtMs || now - sample.capturedAtMs > 3000) return null;
+  const mhz = sample.cpuFrequencyMhz;
+  if (mhz == null || !Number.isFinite(mhz) || mhz <= 0) return null;
+  return `${Number((mhz / 1000).toFixed(1))}GHz`;
+}
+
 export function formatPercent(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value) || value < 0 || value > 100)
     return "—";

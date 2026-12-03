@@ -380,6 +380,7 @@ fn main() {
             island::island_drag,
             island::island_resize,
             island_performance::island_performance,
+            island_performance::island_cpu_frequency,
             island_shelf::shelf_list,
             island_shelf::shelf_add_paths,
             island_shelf::shelf_pick_files,

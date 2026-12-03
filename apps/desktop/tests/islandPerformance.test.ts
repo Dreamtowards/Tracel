@@ -4,6 +4,7 @@ import {
   buildSeriesSvg,
   cleanGpuName,
   computeMemoryBreakdown,
+  compactCpuFrequency,
   formatBytes,
   formatCapacity,
   formatLinkSpeed,
@@ -20,6 +21,18 @@ import type { IslandSnapshot } from "../src/island/model";
 
 const GB = 1024 ** 3;
 const MB = 1024 ** 2;
+
+test("compact CPU GHz uses fresh live readings and omits unknown, stale and invalid values", () => {
+  const live = {capturedAtMs: 10_000, cpuFrequencyMhz: 4164.25};
+  assert.equal(compactCpuFrequency(live, 10_500), "4.2GHz");
+  assert.equal(compactCpuFrequency(live, 13_000), "4.2GHz");
+  assert.equal(compactCpuFrequency(live, 13_001), null);
+  assert.equal(compactCpuFrequency(live, 9_999), null);
+  assert.equal(compactCpuFrequency(null, 10_500), null);
+  for (const value of [null, NaN, Infinity, 0, -1]) {
+    assert.equal(compactCpuFrequency({...live, cpuFrequencyMhz: value}, 10_500), null);
+  }
+});
 
 test("memory breakdown keeps apps + kernel = used and cache + free = available", () => {
   const cases = [
