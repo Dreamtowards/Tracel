@@ -1,5 +1,12 @@
 # Desktop island
 
+## Live CPU GHz
+
+The expanded CPU overview and detail cards read `\Processor Information(_Total)\Actual Frequency` in MHz from the existing one-second leased native performance query, then display GHz. This is a Windows interval/system aggregate, not an instantaneous per-core sensor or a guarantee of matching Task Manager. `PDH_FMT_NOCAP100` preserves readings above 100; rate counters warm up normally. Missing/unsupported/failed/zero readings display an em dash, with no `CurrentMhz`, WMI or nominal-clock fallback. Data Sources and Timeline keep the passive CPU-frequency source removed; archives and collection preferences are unchanged.
+
+Read-only checks on the Ryzen 7 8845H returned Actual Frequency values of 4055, 4164, 4127 and 4150 MHz while Processor Frequency stayed at 3801 MHz. Windows/firmware support varies. The implementation uses existing system PDH bindings and adds no driver, subprocess or dependency. Microsoft's [PDH formatting reference](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhgetformattedcountervalue) documents the uncapped formatting flag and two-sample warm-up.
+
+
 ## Apple-minimalist System Performance Status page (0.2.56+)
 
 Inspired by [Daozai](https://github.com/Renly1994/xiaotang-daozai) (`src/performance.rs`, `src/performance_ui.rs`, `src/performance/windows.rs`) and Apple minimalism, the expanded **状态** (`overview`) page has been overhauled into a two-level hardware monitor ([PerformancePage.tsx](apps/desktop/src/island/PerformancePage.tsx), [performanceModel.ts](apps/desktop/src/island/performanceModel.ts), [usePerformance.ts](apps/desktop/src/island/usePerformance.ts)):

@@ -32,6 +32,8 @@ use windows_sys::Win32::{
 
 const TOP_LIST_LEN: usize = 10;
 const EXEC_CACHE_LIMIT: usize = 512;
+// pdh.h flag omitted by windows-sys 0.61 metadata.
+const PDH_FMT_NOCAP100: u32 = 0x00008000;
 
 type Interfaces = HashMap<u64, [u64; 2]>;
 
@@ -97,11 +99,13 @@ impl Sampler {
             self.counters = Counters::open();
         }
         if let Some(counters) = &self.counters {
-            let [read, write, idle, free_bytes] = counters.read();
+            let [read, write, idle, free_bytes, actual_mhz] = counters.read();
             s.disk_read_bps = read;
             s.disk_write_bps = write;
             s.disk_active_percent = idle.map(|v| (100.0 - v).clamp(0.0, 100.0));
             s.memory_free_bytes = free_bytes.map(|b| b as u64);
+            // No CurrentMhz/nominal-clock fallback: those may stay at base frequency.
+            s.cpu_frequency_mhz = actual_mhz.filter(|v| *v > 0.0);
         }
 
         if self.gpu.is_none() && self.gpu_retry.is_none_or(|t| now >= t) {
@@ -514,7 +518,7 @@ fn net_rates(prev: &Interfaces, cur: &Interfaces, secs: f64) -> [Option<f32>; 2]
 
 struct Counters {
     query: PDH_HQUERY,
-    counters: [PDH_HCOUNTER; 4],
+    counters: [PDH_HCOUNTER; 5],
 }
 
 impl Counters {
@@ -525,13 +529,14 @@ impl Counters {
         }
         let mut c = Self {
             query,
-            counters: [std::ptr::null_mut(); 4],
+            counters: [std::ptr::null_mut(); 5],
         };
         let names = [
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\Disk Read Bytes/sec"),
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\Disk Write Bytes/sec"),
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\% Idle Time"),
             windows_sys::core::w!("\\Memory\\Free & Zero Page List Bytes"),
+            windows_sys::core::w!("\\Processor Information(_Total)\\Actual Frequency"),
         ];
         for (slot, name) in c.counters.iter_mut().zip(names) {
             unsafe { PdhAddEnglishCounterW(c.query, name, 0, slot) };
@@ -539,14 +544,14 @@ impl Counters {
         Some(c)
     }
 
-    fn read(&self) -> [Option<f32>; 4] {
+    fn read(&self) -> [Option<f32>; 5] {
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
-            return [None; 4];
+            return [None; 5];
         }
         self.counters.map(|c| {
             let mut v = PDH_FMT_COUNTERVALUE::default();
             if c.is_null()
-                || unsafe { PdhGetFormattedCounterValue(c, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut v) } != 0
+                || unsafe { PdhGetFormattedCounterValue(c, PDH_FMT_DOUBLE | PDH_FMT_NOCAP100, std::ptr::null_mut(), &mut v) } != 0
                 || v.CStatus > 1
             {
                 return None;
@@ -1089,5 +1094,9 @@ mod tests {
         assert!(second.memory_total_bytes.is_some_and(|t| t > 0));
         assert!(!second.volumes.is_empty());
         assert!(!second.by_memory.is_empty());
+        if let Some(mhz) = second.cpu_frequency_mhz {
+            assert!(mhz.is_finite() && mhz > 0.0);
+            eprintln!("Windows Actual Frequency: {:.3} GHz", mhz / 1000.0);
+        }
     }
 }

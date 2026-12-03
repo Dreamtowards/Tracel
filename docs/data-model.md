@@ -2,7 +2,7 @@
 
 ## Retired CPU frequency
 
-CPU frequency is no longer collected or projected into UI tracks. The optional `cpuFrequencyMhz` observation field and schema/codec slots remain for lossless access to existing archives and raw exports; new readings leave it null. The removed `cpuFrequency` collection preference is ignored when loading older settings. No history is deleted and no schema migration is required.
+CPU frequency is no longer archived or projected into Timeline tracks. The island performance DTO independently carries nullable `cpuFrequencyMhz` from the live Actual Frequency counter; it is transient and never filled from this archive field. The optional `cpuFrequencyMhz` observation field and schema/codec slots remain for lossless access to existing archives and raw exports; new readings leave it null. The removed `cpuFrequency` collection preference is ignored when loading older settings. No history is deleted and no schema migration is required.
 
 ## Calendar local store and sync state (`calendar.sqlite3`, schema 1)
 

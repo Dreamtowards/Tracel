@@ -2,7 +2,7 @@
 
 ## System metrics presentation
 
-Data Sources shows CPU usage, battery/power and physical memory before a separate, compact Graphics cards heading. CPU frequency has been removed from collection settings, native readers, Timeline/demo tracks and island presentation. Old preferences ignore the retired switch; existing archive fields and lossless decoding remain compatible, preserving historical readings and raw exports. No database migration is needed.
+Data Sources shows CPU usage, battery/power and physical memory before a separate, compact Graphics cards heading. The passive CPU-frequency source has been removed from collection settings, archive sampling and Timeline/demo tracks. The island expanded CPU cards independently read the transient Windows Actual Frequency counter through their existing leased performance worker; they never reuse archived nominal clocks. Old preferences ignore the retired switch; existing archive fields and lossless decoding remain compatible, preserving historical readings and raw exports. No database migration is needed.
 
 ## Local-first Calendar and Google Calendar sync
 

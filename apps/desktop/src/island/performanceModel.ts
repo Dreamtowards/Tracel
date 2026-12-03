@@ -54,6 +54,7 @@ export type PerformanceSnapshot = {
   capturedAtMs: number;
   cpuPercent: number | null;
   cpuKernelPercent: number | null;
+  cpuFrequencyMhz: number | null;
   logicalCores: number;
   cores: number[];
   corePeaks: number[];
@@ -141,6 +142,11 @@ export function formatLinkSpeed(bitsPerSec: number | null | undefined): string {
   if (bitsPerSec >= 1_000_000_000)
     return `${(bitsPerSec / 1e9).toFixed(1)} Gbps`;
   return `${Math.round(bitsPerSec / 1e6)} Mbps`;
+}
+
+export function formatMhz(mhz: number | null | undefined): string {
+  if (mhz == null || !Number.isFinite(mhz) || mhz <= 0) return "—";
+  return `${(mhz / 1000).toFixed(2)} GHz`;
 }
 
 export function formatPercent(value: number | null | undefined): string {
@@ -387,6 +393,8 @@ export function snapshotToPerformanceFallback(
     capturedAtMs: latest.capturedAtMs,
     cpuPercent: settings.cpu ? (latest.cpuPercent ?? null) : null,
     cpuKernelPercent: null,
+    // Archived CurrentMhz readings are not the live Actual Frequency counter.
+    cpuFrequencyMhz: null,
     logicalCores: 0,
     cores: [],
     corePeaks: [],

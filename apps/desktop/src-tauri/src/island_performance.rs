@@ -76,6 +76,8 @@ pub struct PerformanceSnapshot {
     pub captured_at_ms: u64,
     pub cpu_percent: Option<f32>,
     pub cpu_kernel_percent: Option<f32>,
+    /// Windows Actual Frequency (_Total), MHz; transient interval measurement.
+    pub cpu_frequency_mhz: Option<f32>,
     pub logical_cores: usize,
     pub cores: Vec<f32>,
     pub core_peaks: Vec<f32>,

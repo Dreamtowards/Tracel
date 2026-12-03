@@ -20,6 +20,7 @@ import {
   formatBytes,
   formatCapacity,
   formatLinkSpeed,
+  formatMhz,
   formatPercent,
   formatSpeed,
   gpuMemorySummary,
@@ -583,6 +584,9 @@ function OverviewView({
                   <strong className="is-empty">—</strong>
                 )}
               </div>
+              <div className="island-perf-sub" title="Windows 实际频率 · 采样区间内的系统汇总值">
+                {formatMhz(perf?.cpuFrequencyMhz)}
+              </div>
               <div className="island-perf-spark-box">
                 <Sparkline
                   history={history}
@@ -991,6 +995,7 @@ function DetailView({
     const user =
       heroValue != null && kernel != null ? Math.max(0, heroValue - kernel) : null;
     heroRows = [
+      { label: "实际频率", value: formatMhz(perf?.cpuFrequencyMhz) },
       { label: "用户态", value: formatPercent(user) },
       { label: "内核态", value: formatPercent(kernel) },
       {

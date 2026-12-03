@@ -7,6 +7,7 @@ import {
   formatBytes,
   formatCapacity,
   formatLinkSpeed,
+  formatMhz,
   formatSpeed,
   gpuMemorySummary,
   groupCoreLoads,
@@ -121,6 +122,10 @@ test("formatting helpers and browser snapshot fallback stay consistent and honor
   assert.deepEqual(splitSpeed(250_000), ["250", "KB/s"]);
   assert.equal(formatLinkSpeed(1_000_000_000), "1.0 Gbps");
   assert.equal(formatLinkSpeed(100_000_000), "100 Mbps");
+  assert.equal(formatMhz(4164.25), "4.16 GHz");
+  for (const invalid of [null, undefined, NaN, Infinity, 0, -1]) {
+    assert.equal(formatMhz(invalid), "—");
+  }
   assert.ok((networkLogGauge(1e6) ?? 0) > 49 && (networkLogGauge(1e6) ?? 0) < 51);
   assert.equal(
     throughputScale(
@@ -135,12 +140,13 @@ test("formatting helpers and browser snapshot fallback stay consistent and honor
   const snapshot = {
     collection: {
       settings: { enabled: false, cpu: true, ram: true },
-      latest: { capturedAtMs: 10_000, cpuPercent: 45, memoryUsedBytes: 4 * GB, memoryTotalBytes: 16 * GB },
+      latest: { capturedAtMs: 10_000, cpuPercent: 45, cpuFrequencyMhz: 3801, memoryUsedBytes: 4 * GB, memoryTotalBytes: 16 * GB },
     },
   } as unknown as IslandSnapshot;
   assert.equal(snapshotToPerformanceFallback(snapshot, []), null);
   snapshot.collection.settings.enabled = true;
   const fallback = snapshotToPerformanceFallback(snapshot, [])!;
   assert.equal(fallback.cpuPercent, 45);
+  assert.equal(fallback.cpuFrequencyMhz, null, "archived fixed-frequency readings must not become live GHz");
   assert.equal(fallback.diskReadBps, null);
 });
