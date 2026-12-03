@@ -39,6 +39,7 @@ pub struct RemoteEvent {
     pub original_start_ms: Option<i64>,
     pub original_start_date: Option<String>,
     pub status: String,
+    pub color_override: Option<String>,
     pub updated_at_ms: i64,
 }
 

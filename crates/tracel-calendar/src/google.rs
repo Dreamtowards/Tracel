@@ -147,9 +147,9 @@ impl CalendarProvider for GoogleCalendarProvider {
                         .summary_override
                         .or(entry.summary)
                         .unwrap_or_else(|| "Calendar".into()),
-                    color: entry
-                        .background_color
-                        .unwrap_or_else(|| "#5b9bd5".into()),
+                    color: map_google_calendar_color_to_dark(
+                        entry.background_color.as_deref().unwrap_or("#5b9bd5"),
+                    ),
                     timezone: entry.time_zone.unwrap_or_else(|| "UTC".into()),
                     is_primary: entry.primary.unwrap_or(false),
                     read_only,
@@ -451,6 +451,14 @@ fn build_google_event_payload(event: &CalendarEvent) -> Value {
         }
     }
 
+    if let Some(ref color_hex) = event.color_override {
+        if let Some(color_id) = hex_to_google_event_color_id(color_hex) {
+            obj.insert("colorId".into(), json!(color_id));
+        }
+    } else if event.external_id.is_some() {
+        obj.insert("colorId".into(), Value::Null);
+    }
+
     Value::Object(obj)
 }
 
@@ -537,6 +545,8 @@ struct GoogleEventRaw {
     original_start_time: Option<GoogleEventTime>,
     #[serde(default)]
     status: Option<String>,
+    #[serde(default)]
+    color_id: Option<String>,
     #[serde(default)]
     updated: Option<String>,
 }
@@ -657,6 +667,11 @@ fn parse_google_event(raw: &GoogleEventRaw, fallback_tz: &str) -> Result<RemoteE
         original_start_ms,
         original_start_date,
         status,
+        color_override: raw
+            .color_id
+            .as_deref()
+            .and_then(google_event_color_id_to_hex)
+            .map(str::to_string),
         updated_at_ms,
     })
 }
@@ -697,4 +712,109 @@ fn parse_exdate_value(val: &str, is_all_day: bool) -> Option<String> {
         return Some(d.format("%Y-%m-%d").to_string());
     }
     None
+}
+
+/// Maps Google Calendar API's classic light-mode hex colors to Google Calendar's
+/// dark-mode palette. Unknown/custom colors are returned unchanged.
+pub(crate) fn map_google_calendar_color_to_dark(hex: &str) -> String {
+    let trimmed = hex.trim();
+    match trimmed.to_ascii_lowercase().as_str() {
+        // 24 Google Calendar list colors (light API -> dark web UI)
+        "#ac725e" => "#957367".into(), // Cocoa
+        "#d06b64" => "#D6837A".into(), // Flamingo
+        "#f83a22" => "#DA5234".into(), // Tomato
+        "#fa573c" => "#E3683E".into(), // Tangerine
+        "#ff7537" => "#DD7835".into(), // Pumpkin
+        "#ffad46" => "#E0963C".into(), // Mango
+        "#42d692" => "#429A8E".into(), // Eucalyptus
+        "#16a765" => "#55B080".into(), // Sage
+        "#7bd148" => "#489160".into(), // Basil
+        "#b3dc6c" => "#85AD59".into(), // Pistachio
+        "#fbe983" => "#BCC256".into(), // Avocado
+        "#fad165" => "#D8BE5E".into(), // Citron
+        "#92e1c0" => "#55B080".into(), // Sage
+        "#9fe1e7" => "#429A8E".into(), // Eucalyptus
+        "#9fc6e7" => "#4B99D2".into(), // Peacock
+        "#4986e7" => "#668BE1".into(), // Cobalt
+        "#9a9cff" => "#828BC2".into(), // Lavender
+        "#b99aff" => "#AE9CCE".into(), // Wisteria
+        "#c2c2c2" => "#7C7C7C".into(), // Graphite
+        "#cabdbf" => "#A5998C".into(), // Birch
+        "#cca6ac" => "#C05476".into(), // Beetroot
+        "#f691b2" => "#D85675".into(), // Cherry blossom
+        "#cd74e6" => "#A479B1".into(), // Amethyst
+        "#a47ae2" => "#A75ABA".into(), // Grape
+        // 11 Google Calendar event colors (light API -> dark web UI)
+        "#a4bdfc" => "#828BC2".into(), // Lavender
+        "#7ae7bf" => "#55B080".into(), // Sage
+        "#dbadff" => "#A75ABA".into(), // Grape
+        "#ff887c" => "#D6837A".into(), // Flamingo
+        "#fbd75b" => "#E7BA51".into(), // Banana
+        "#ffb878" => "#E3683E".into(), // Tangerine
+        "#46d6db" => "#4B99D2".into(), // Peacock
+        "#e1e1e1" => "#7C7C7C".into(), // Graphite
+        "#5484ed" => "#6E72C3".into(), // Blueberry
+        "#51b749" => "#489160".into(), // Basil
+        "#dc2127" => "#DA5234".into(), // Tomato
+        _ => trimmed.to_string(),
+    }
+}
+
+fn google_event_color_id_to_hex(color_id: &str) -> Option<&'static str> {
+    match color_id.trim() {
+        "1" => Some("#828BC2"),  // Lavender
+        "2" => Some("#55B080"),  // Sage
+        "3" => Some("#A75ABA"),  // Grape
+        "4" => Some("#D6837A"),  // Flamingo
+        "5" => Some("#E7BA51"),  // Banana
+        "6" => Some("#E3683E"),  // Tangerine
+        "7" => Some("#4B99D2"),  // Peacock
+        "8" => Some("#7C7C7C"),  // Graphite
+        "9" => Some("#6E72C3"),  // Blueberry
+        "10" => Some("#489160"), // Basil
+        "11" => Some("#DA5234"), // Tomato
+        _ => None,
+    }
+}
+
+fn hex_to_google_event_color_id(hex: &str) -> Option<&'static str> {
+    match hex.trim().to_ascii_lowercase().as_str() {
+        "#828bc2" | "#a4bdfc" | "#9a9cff" => Some("1"),
+        "#55b080" | "#7ae7bf" | "#16a765" => Some("2"),
+        "#a75aba" | "#dbadff" | "#a47ae2" => Some("3"),
+        "#d6837a" | "#ff887c" | "#d06b64" => Some("4"),
+        "#e7ba51" | "#fbd75b" => Some("5"),
+        "#e3683e" | "#ffb878" | "#fa573c" => Some("6"),
+        "#4b99d2" | "#46d6db" | "#9fc6e7" => Some("7"),
+        "#7c7c7c" | "#e1e1e1" | "#c2c2c2" => Some("8"),
+        "#6e72c3" | "#5484ed" => Some("9"),
+        "#489160" | "#51b749" | "#7bd148" => Some("10"),
+        "#da5234" | "#dc2127" | "#f83a22" => Some("11"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        google_event_color_id_to_hex, hex_to_google_event_color_id,
+        map_google_calendar_color_to_dark,
+    };
+
+    #[test]
+    fn maps_google_light_calendar_colors_to_dark_palette() {
+        assert_eq!(map_google_calendar_color_to_dark("#b99aff"), "#AE9CCE");
+        assert_eq!(map_google_calendar_color_to_dark("#B99AFF"), "#AE9CCE");
+        assert_eq!(map_google_calendar_color_to_dark("#123456"), "#123456");
+    }
+
+    #[test]
+    fn round_trips_google_event_color_ids() {
+        for id in 1..=11 {
+            let s = id.to_string();
+            let hex = google_event_color_id_to_hex(&s).unwrap();
+            assert_eq!(hex_to_google_event_color_id(hex), Some(s.as_str()));
+        }
+        assert_eq!(google_event_color_id_to_hex("99"), None);
+    }
 }

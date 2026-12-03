@@ -1787,13 +1787,20 @@ fn mask_client_id(client_id: &str) -> String {
 }
 
 fn map_calendar_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CalendarSource> {
+    let provider: String = row.get(2)?;
+    let raw_color: String = row.get(5)?;
+    let color = if provider == PROVIDER_GOOGLE {
+        crate::google::map_google_calendar_color_to_dark(&raw_color)
+    } else {
+        raw_color
+    };
     Ok(CalendarSource {
         id: row.get(0)?,
         account_id: row.get(1)?,
-        provider: row.get(2)?,
+        provider,
         external_id: row.get(3)?,
         name: row.get(4)?,
-        color: row.get(5)?,
+        color,
         timezone: row.get(6)?,
         is_primary: row.get::<_, i64>(7)? != 0,
         read_only: row.get::<_, i64>(8)? != 0,
@@ -2157,7 +2164,7 @@ fn remote_to_calendar_event(
         original_start_ms: remote.original_start_ms,
         original_start_date: remote.original_start_date.clone(),
         status: remote.status.clone(),
-        color_override: None,
+        color_override: remote.color_override.clone(),
         sync_status: "synced".into(),
         deleted: false,
         remote_snapshot: None,

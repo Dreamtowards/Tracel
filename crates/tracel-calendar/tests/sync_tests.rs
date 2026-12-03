@@ -163,6 +163,7 @@ fn sample_remote_event(ext_id: &str, etag: &str, title: &str) -> RemoteEvent {
         original_start_ms: None,
         original_start_date: None,
         status: "confirmed".into(),
+        color_override: None,
         updated_at_ms: 1_800_000_000_000,
     }
 }
