@@ -7,7 +7,7 @@ import type { TrackSource } from "../trackVisibility";
 
 const groups = [
   ["Application activity", [["foreground", "Foreground apps and window titles"], ["background", "Apps"], ["idle", "Idle / AFK detection"]]],
-  ["System performance", [["cpu", "CPU usage"], ["cpuFrequency", "CPU frequency"], ["ram", "RAM usage"], ["gpu", "GPU usage and memory"], ["network", "Network traffic"], ["disk", "Disk activity"], ["battery", "Battery and power"]]],
+  ["System performance", [["cpu", "CPU usage"], ["ram", "RAM usage"], ["gpu", "GPU usage and memory"], ["network", "Network traffic"], ["disk", "Disk activity"], ["battery", "Battery and power"]]],
   ["AUDIO & MEDIA", [["audioInput", "Audio input level"], ["audio", "Audio output level"], ["media", "Now playing"]]],
 ] as const;
 

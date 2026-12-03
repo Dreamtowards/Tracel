@@ -45,7 +45,7 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
   const [exportCount, setExportCount] = useState(0);
   const [exporting, setExporting] = useState(false); const [exportStatus, setExportStatus] = useState("");
   const settings = status?.settings;
-  const active = !!(status?.supported && settings?.enabled && (settings.cpu || settings.ram || settings.network || settings.disk || settings.audio || settings.audioInput || settings.media || settings.gpu || settings.battery || settings.cpuFrequency));
+  const active = !!(status?.supported && settings?.enabled && (settings.cpu || settings.ram || settings.network || settings.disk || settings.audio || settings.audioInput || settings.media || settings.gpu || settings.battery));
   const latest = status?.latest;
   const gpuNames = gpuDisplayNames([...history, ...(latest ? [latest] : [])], gpuOptions);
   const memoryCapacity = latest?.memoryTotalBytes ?? [...history].reverse().find((sample) => sample.memoryTotalBytes != null)?.memoryTotalBytes ?? 1;
@@ -76,7 +76,13 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
     <div className="metrics-grid">
       {showSystem && <>
       <section className="settings-card"><h2>{t("CPU usage")}</h2><div className="metrics-value">{cpu == null ? "—" : cpu.toFixed(1)}<small>%</small></div><p>{t(!settings?.cpu ? "CPU sampling disabled" : active && cpu == null ? "Warming up…" : "System utilization")}</p><MetricChart history={history} field="cpuPercent" max={100} color="#54bdd6" /></section>
-      {settings?.cpuFrequency && <section className="settings-card"><h2>{t("CPU frequency")}</h2><div className="metrics-value">{settings.enabled && latest?.cpuFrequencyMhz != null ? (latest.cpuFrequencyMhz / 1000).toFixed(2) : "—"}<small>GHz</small></div><p>{t("Mean Windows-reported frequency · not effective per-core clocks")}</p><SeriesChart history={hardwareHistory} series={[{label:"CPU frequency",color:"#9dacce",value:(sample)=>sample.cpuFrequencyMhz}]} max={Math.max(6000,...hardwareHistory.map((sample)=>sample.cpuFrequencyMhz ?? 0))} label="CPU frequency" /></section>}
+      {settings?.battery && <section className="settings-card"><h2>{t("Battery and power")}</h2><div className="metrics-value">{battery?.percent ?? "—"}<small>%</small></div>
+        <p>{t(battery?.present===false ? "No system battery" : battery?.pluggedIn==null ? "Power status unavailable" : battery.pluggedIn ? "Plugged in" : "On battery")} · {t(battery?.charging==null ? "Unknown" : battery.charging ? "Charging" : "Not charging")}</p>
+        <SeriesChart history={hardwareHistory} series={[{label:"Battery",color:"#83bc68",value:(sample)=>sample.battery?.percent}]} max={100} label="Battery" />
+        <p>{t("Plugged in / charging · solid / dashed")}</p><SeriesChart history={hardwareHistory} series={[{label:"Plugged in",color:"#d4ab72",value:(sample)=>sample.battery?.pluggedIn==null ? null : Number(sample.battery.pluggedIn)},{label:"Charging",color:"#83bc68",dashed:true,value:(sample)=>sample.battery?.charging==null ? null : Number(sample.battery.charging)}]} max={1} label="Power status" />
+      </section>}
+      <section className="settings-card"><h2>{t("Physical memory")}</h2><div className="metrics-value">{ram == null ? "—" : (ram / 1024 ** 3).toFixed(2)}<small>GiB {latest?.memoryTotalBytes ? `/ ${(latest.memoryTotalBytes / 1024 ** 3).toFixed(1)}` : ""}</small></div><p>{t(!settings?.ram ? "RAM sampling disabled" : "Memory in use")}</p><MetricChart history={history} field="memoryUsedBytes" max={memoryCapacity} color="#5485df" /></section>
+      {(settings?.gpu || gpuDevices.size > 0) && <h2 className="metrics-section-heading">{t("Graphics cards")}</h2>}
       {settings?.gpu && gpuDevices.size === 0 && <section className="settings-card"><h2>GPU</h2><p>{t("Waiting for GPU counters · unsupported readings stay empty")}</p></section>}
       {Array.from(gpuDevices.values()).map((device) => {
         const current = settings?.enabled && settings.gpu ? latest?.gpus?.find((gpu)=>gpuIdentity(gpu.id)===device.id) : undefined;
@@ -93,12 +99,6 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
           <p>{t("Dedicated / shared · solid / dashed")}</p><SeriesChart history={hardwareHistory} series={[{label:"Dedicated GPU memory",color:"#5485df",value:(sample)=>read(sample)?.dedicatedUsedBytes},{label:"Shared GPU memory",color:"#ae9bdd",dashed:true,value:(sample)=>read(sample)?.sharedUsedBytes}]} max={memoryMax} label="GPU memory" />
         </section>;
       })}
-      {settings?.battery && <section className="settings-card"><h2>{t("Battery and power")}</h2><div className="metrics-value">{battery?.percent ?? "—"}<small>%</small></div>
-        <p>{t(battery?.present===false ? "No system battery" : battery?.pluggedIn==null ? "Power status unavailable" : battery.pluggedIn ? "Plugged in" : "On battery")} · {t(battery?.charging==null ? "Unknown" : battery.charging ? "Charging" : "Not charging")}</p>
-        <SeriesChart history={hardwareHistory} series={[{label:"Battery",color:"#83bc68",value:(sample)=>sample.battery?.percent}]} max={100} label="Battery" />
-        <p>{t("Plugged in / charging · solid / dashed")}</p><SeriesChart history={hardwareHistory} series={[{label:"Plugged in",color:"#d4ab72",value:(sample)=>sample.battery?.pluggedIn==null ? null : Number(sample.battery.pluggedIn)},{label:"Charging",color:"#83bc68",dashed:true,value:(sample)=>sample.battery?.charging==null ? null : Number(sample.battery.charging)}]} max={1} label="Power status" />
-      </section>}
-      <section className="settings-card"><h2>{t("Physical memory")}</h2><div className="metrics-value">{ram == null ? "—" : (ram / 1024 ** 3).toFixed(2)}<small>GiB {latest?.memoryTotalBytes ? `/ ${(latest.memoryTotalBytes / 1024 ** 3).toFixed(1)}` : ""}</small></div><p>{t(!settings?.ram ? "RAM sampling disabled" : "Memory in use")}</p><MetricChart history={history} field="memoryUsedBytes" max={memoryCapacity} color="#5485df" /></section>
       </>}
       {showIo && <>
       {([

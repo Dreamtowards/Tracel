@@ -13,7 +13,6 @@ mod windows;
 pub struct CollectionSettings {
     pub enabled: bool,
     pub cpu: bool,
-    pub cpu_frequency: bool,
     pub gpu: bool,
     pub battery: bool,
     pub ram: bool,
@@ -39,7 +38,6 @@ impl CollectionSettings {
     pub fn collecting(&self) -> bool {
         self.enabled
             && (self.cpu
-                || self.cpu_frequency
                 || self.gpu
                 || self.battery
                 || self.ram
@@ -94,9 +92,6 @@ pub fn media_sessions() -> Result<MediaSessions, String> {
 }
 
 pub trait SystemReader {
-    fn cpu_frequency(&mut self) -> Result<f64, String> {
-        Err("Unavailable".into())
-    }
     fn gpu(&mut self) -> Result<Option<Vec<tracel_core::GpuObservation>>, String> {
         Err("Unavailable".into())
     }
@@ -179,12 +174,6 @@ impl Sampler {
         if sample.interval_start_ms.is_none() {
             self.previous_cpu = None;
             reader.reset();
-        }
-        if settings.enabled && settings.cpu_frequency {
-            match reader.cpu_frequency() {
-                Ok(value) => sample.cpu_frequency_mhz = Some(value),
-                Err(e) => sample.errors.push(format!("CPU frequency: {e}")),
-            }
         }
         if settings.enabled && settings.gpu {
             match reader.gpu() {
@@ -279,9 +268,6 @@ pub struct NativeReader {
 }
 #[cfg(windows)]
 impl SystemReader for NativeReader {
-    fn cpu_frequency(&mut self) -> Result<f64, String> {
-        hardware::cpu_frequency()
-    }
     fn battery(&mut self) -> Result<tracel_core::BatteryObservation, String> {
         hardware::battery()
     }
@@ -428,7 +414,7 @@ mod tests {
     fn hardware_is_selective_and_preserves_unavailable_zero_and_reset_semantics() {
         #[derive(Default)]
         struct Hardware {
-            calls: [u32; 3],
+            calls: [u32; 2],
             resets: u32,
         }
         impl SystemReader for Hardware {
@@ -456,24 +442,19 @@ mod tests {
                     ..Default::default()
                 })
             }
-            fn cpu_frequency(&mut self) -> Result<f64, String> {
-                self.calls[2] += 1;
-                Err("not reported".into())
-            }
         }
         let old: CollectionSettings =
             serde_json::from_str(r#"{"enabled":true,"cpu":true,"ram":true}"#).unwrap();
-        assert!(!old.gpu && !old.battery && !old.cpu_frequency);
+        assert!(!old.gpu && !old.battery);
         let mut reader = Hardware::default();
         let mut sampler = Sampler::default();
         let mut settings = CollectionSettings {
             gpu: true,
             battery: true,
-            cpu_frequency: true,
             ..Default::default()
         };
         let disabled = sampler.sample(&settings, &mut reader, 10000);
-        assert_eq!(reader.calls, [0; 3]);
+        assert_eq!(reader.calls, [0; 2]);
         assert!(disabled.gpus.is_none() && disabled.battery.is_none());
         settings.enabled = true;
         assert!(settings.collecting());
@@ -481,7 +462,7 @@ mod tests {
         assert_eq!(sample.gpus.unwrap()[0].utilization_percent, Some(0.0));
         assert_eq!(sample.battery.unwrap().present, Some(false));
         assert!(sample.cpu_frequency_mhz.is_none());
-        assert_eq!(sample.errors, vec!["CPU frequency: not reported"]);
+        assert!(sample.errors.is_empty());
         let previous_resets = reader.resets;
         assert_eq!(
             sampler
@@ -496,11 +477,34 @@ mod tests {
             .is_none());
         assert_eq!(reader.resets, previous_resets + 1);
         settings.gpu = false;
-        settings.cpu_frequency = false;
         let sample = sampler.sample(&settings, &mut reader, 32000);
         assert!(sample.gpus.is_none() && sample.cpu_frequency_mhz.is_none());
-        assert_eq!(reader.calls, [3, 4, 3]);
+        assert_eq!(reader.calls, [3, 4]);
     }
+    #[test]
+    fn retired_frequency_preference_does_not_enable_collection() {
+        let settings: CollectionSettings =
+            serde_json::from_str(r#"{"enabled":true,"cpuFrequency":true}"#).unwrap();
+        assert!(!settings.collecting());
+        assert!(serde_json::to_value(&settings)
+            .unwrap()
+            .get("cpuFrequency")
+            .is_none());
+        let sample = Sampler::default().sample(&settings, &mut HardwareDisabled, 10000);
+        assert!(sample.cpu_frequency_mhz.is_none());
+        assert!(sample.errors.is_empty());
+    }
+
+    struct HardwareDisabled;
+    impl SystemReader for HardwareDisabled {
+        fn cpu_times(&mut self) -> Result<CpuTimes, String> {
+            panic!("CPU disabled")
+        }
+        fn memory(&mut self) -> Result<(u64, u64), String> {
+            panic!("RAM disabled")
+        }
+    }
+
     #[derive(Default)]
     struct Reader {
         cpu_calls: u32,

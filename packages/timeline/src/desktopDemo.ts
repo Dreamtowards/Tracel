@@ -10,7 +10,6 @@ export function createDesktopDemoCapture(): Capture {
   capture.source = "Tracel · fabricated online demo";
   capture.initialView = { start: 6 * DAY + 9 * 3600, end: 6 * DAY + 11 * 3600 };
   capture.metricTracks = [
-    { id: "cpuFrequency", name: "CPU frequency", keys: ["cpuFrequency"], subtitle: "GHz", after: "cpu" },
     { id: "demo-gpu", name: "AMD Radeon 780M", keys: [gpu], details: engines, subtitle: "GPU · expand for engines" },
     { id: "demo-vram", name: "GPU memory", keys: [dedicated, shared], subtitle: "AMD Radeon 780M" },
     { id: "battery", name: "Battery", keys: ["battery"], subtitle: "0 – 100%" },
@@ -38,7 +37,6 @@ export function createDesktopDemoCapture(): Capture {
     values[gpu] = Math.max(...engines.map(key => values[key] ?? 0));
     values[dedicated] = .35 + (values[gpu] / 100) * 2;
     values[shared] = .15 + busy * .65;
-    values.cpuFrequency = 1.6 + busy * 2.8;
     values.battery = hour < 10 ? 86 - hour * 3 : hour < 18 ? Math.min(100, 56 + (hour - 10) * 10) : 100 - (hour - 18) * 6;
     values.pluggedIn = plugged ? 1 : 0;
     values.charging = plugged && values.battery < 100 ? 1 : 0;

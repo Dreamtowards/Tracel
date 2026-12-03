@@ -1,5 +1,9 @@
 # Data model
 
+## Retired CPU frequency
+
+CPU frequency is no longer collected or projected into UI tracks. The optional `cpuFrequencyMhz` observation field and schema/codec slots remain for lossless access to existing archives and raw exports; new readings leave it null. The removed `cpuFrequency` collection preference is ignored when loading older settings. No history is deleted and no schema migration is required.
+
 ## Calendar local store and sync state (`calendar.sqlite3`, schema 1)
 
 `calendar.sqlite3` stores `calendar_accounts`, `calendar_secrets` (Windows DPAPI-encrypted OAuth tokens and client config), `calendars`, `calendar_events`, and `calendar_outbox` with WAL and `synchronous = FULL`. A default `local` account and `local-default` calendar are seeded on initialization. Events support timed UTC millisecond ranges (`start_ms`/`end_ms`), all-day ISO date spans (`start_date`/`end_date` with padded `start_ms`/`end_ms` bounds for range indexing), IANA `timezone`, RFC 5545 `rrule`/`exdates_json`, recurring exception links (`recurring_event_id`, `external_recurring_event_id`, `original_start_ms`/`original_start_date`, `status = 'cancelled'`), `etag`, `sync_status` (`local`/`pending`/`synced`/`conflict`), and `remote_snapshot_json`. Mutations on remote calendars atomically coalesce into `calendar_outbox` (`create`, `update`, `delete`) with exponential backoff retries (`attempts`, `next_retry_at_ms`) and `paused_conflict` handling on HTTP 412 ETag mismatches.

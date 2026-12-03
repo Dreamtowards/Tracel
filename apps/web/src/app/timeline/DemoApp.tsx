@@ -11,7 +11,7 @@ import Settings from "@tracel/timeline/desktop/Settings";
 import { TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
 import "./demo.css";
 
-const demoSettings: CollectionSettings = { enabled: true, foreground: true, background: true, idle: true, cpu: true, cpuFrequency: true, ram: true, gpu: true, network: true, disk: true, battery: true, audioInput: true, audio: true, media: true };
+const demoSettings: CollectionSettings = { enabled: true, foreground: true, background: true, idle: true, cpu: true, ram: true, gpu: true, network: true, disk: true, battery: true, audioInput: true, audio: true, media: true };
 const categories = parseCategories(defaultCategories);
 
 /** Supply a different provider to inject another example dataset into the same UI. */

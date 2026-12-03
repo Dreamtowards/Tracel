@@ -479,12 +479,6 @@ export function percent(value: number | null | undefined) {
     : "—";
 }
 
-export function compactGhz(mhz: number | null | undefined): string | null {
-  if (mhz == null || !Number.isFinite(mhz) || mhz <= 0) return null;
-  if (mhz < 1000) return `${Math.round(mhz)}MHz`;
-  return `${Number((mhz / 1000).toFixed(1))}GHz`;
-}
-
 export function compactGigabytes(bytes: number | null | undefined): string | null {
   if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return null;
   if (bytes === 0) return "0G";
@@ -523,9 +517,7 @@ export function widgetDetail(
   if (!sample || !settings) return null;
   switch (id) {
     case "cpu":
-      return settings.cpu && settings.cpuFrequency
-        ? compactGhz(sample.cpuFrequencyMhz)
-        : null;
+      return null;
     case "memory":
       return settings.ram &&
         sample.memoryUsedBytes != null &&

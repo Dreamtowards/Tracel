@@ -36,13 +36,13 @@ test("hardware tracks keep adapters, measured engines, gauge support and missing
   assert.equal(metricAt(capture,20,"gpu:a:dedicated"),null);
   assert.equal(metricAt(capture,31,"gpu:a:total"),null,"no counter interval must not invent utilization");
   assert.equal(metricAt(capture,31,"gpu:a:shared"),null);
-  assert.equal(metricAt(capture,11,"cpuFrequency"),3.2);
+  assert.equal(metricAt(capture,11,"cpuFrequency"),null);
   assert.equal(metricAt(capture,11,"pluggedIn"),1);
   assert.equal(metricAt(capture,11,"charging"),0,"plugged in does not imply charging");
   assert.equal(metricAt(capture,13,"pluggedIn"),null);
   assert.equal(metricAt(capture,13,"battery"),51);
   assert.equal(capture.metricTracks?.filter((track)=>track.details).length,2);
-  assert.equal(capture.metricTracks?.find((track)=>track.id==="cpuFrequency")?.after,"cpu");
+  assert.ok(!capture.metricTracks?.some((track)=>track.id==="cpuFrequency"));
   const stats = analyze(capture,{start:10,end:30});
   assert.equal(stats.metrics["gpu:a:engine:0"].average,80);
   assert.equal(stats.metrics["gpu:a:engine:0"].coverage,2);

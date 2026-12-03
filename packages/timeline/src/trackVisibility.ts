@@ -1,4 +1,4 @@
-export const trackSources = ["foreground", "background", "idle", "cpu", "cpuFrequency", "ram", "gpu", "network", "disk", "battery", "audioInput", "audio", "media"] as const;
+export const trackSources = ["foreground", "background", "idle", "cpu", "ram", "gpu", "network", "disk", "battery", "audioInput", "audio", "media"] as const;
 export type TrackSource = typeof trackSources[number];
 
 export function normalizeHiddenSources(value: unknown): TrackSource[] {
@@ -7,7 +7,7 @@ export function normalizeHiddenSources(value: unknown): TrackSource[] {
 
 const groups: Record<string, readonly TrackSource[]> = {
   activity: ["foreground", "background", "idle"],
-  performance: ["cpu", "cpuFrequency", "ram", "gpu", "network", "disk", "battery"],
+  performance: ["cpu", "ram", "gpu", "network", "disk", "battery"],
   sound: ["audioInput", "audio", "media"],
 };
 export function isTrackHidden(id: string, hidden: readonly TrackSource[]) {

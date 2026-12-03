@@ -535,6 +535,7 @@ a { color: inherit; text-decoration: none; }
 .metrics-state > i.active { background: #96c7a6; }
 .metrics-state > span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .metrics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.metrics-section-heading { grid-column: 1 / -1; margin: 12px 0 0; padding-top: 16px; border-top: 1px solid var(--border-subtle); color: var(--muted); font-size: 13px; font-weight: 500; }
 .metrics-grid .settings-card { padding: 4px 20px 16px; }
 .metrics-value { font-size: 36px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -1px; margin: 10px 0 6px; }
 .metrics-value small { font-size: 13px; letter-spacing: 0; margin-left: 8px; color: var(--muted); }

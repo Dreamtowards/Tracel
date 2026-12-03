@@ -21,7 +21,6 @@ use windows_sys::Win32::{
     Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives},
     System::{
         Performance::*,
-        Power::{CallNtPowerInformation, ProcessorInformation},
         ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION},
         SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
         Threading::{
@@ -40,7 +39,6 @@ type Interfaces = HashMap<u64, [u64; 2]>;
 pub(crate) struct Sampler {
     cpu: Option<[u64; 2]>,
     cores: Option<Vec<[i64; 3]>>,
-    max_mhz: Option<Option<f32>>,
     net: Option<(Instant, Interfaces)>,
     counters: Option<Counters>,
     gpu: Option<Gpu>,
@@ -98,22 +96,13 @@ impl Sampler {
         if self.counters.is_none() {
             self.counters = Counters::open();
         }
-        let mut perf_pct: Option<f32> = None;
         if let Some(counters) = &self.counters {
-            let [read, write, idle, processor_perf, free_bytes] = counters.read();
+            let [read, write, idle, free_bytes] = counters.read();
             s.disk_read_bps = read;
             s.disk_write_bps = write;
             s.disk_active_percent = idle.map(|v| (100.0 - v).clamp(0.0, 100.0));
-            perf_pct = processor_perf;
             s.memory_free_bytes = free_bytes.map(|b| b as u64);
         }
-
-        let max = *self.max_mhz.get_or_insert_with(max_mhz);
-        s.cpu_frequency_mhz = max
-            .zip(perf_pct)
-            .map(|(m, pct)| m * pct / 100.0)
-            .filter(|v| *v > 0.0)
-            .or_else(current_mhz_fallback);
 
         if self.gpu.is_none() && self.gpu_retry.is_none_or(|t| now >= t) {
             self.gpu = Gpu::open();
@@ -339,45 +328,6 @@ fn core_loads(prev: &[[i64; 3]], cur: &[[i64; 3]]) -> (Vec<f32>, Option<f32>) {
     )
 }
 
-fn max_mhz() -> Option<f32> {
-    let count = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .max(1)
-        * 2;
-    let mut info = vec![[0u32; 6]; count];
-    let status = unsafe {
-        CallNtPowerInformation(
-            ProcessorInformation,
-            std::ptr::null(),
-            0,
-            info.as_mut_ptr().cast(),
-            (info.len() * size_of::<[u32; 6]>()) as u32,
-        )
-    };
-    if status < 0 {
-        return None;
-    }
-    info.iter().map(|p| p[1]).max().filter(|m| *m > 0).map(|m| m as f32)
-}
-
-fn current_mhz_fallback() -> Option<f32> {
-    let count = logical_processors().unwrap_or(1).clamp(1, 256);
-    let mut info = vec![[0u32; 6]; count];
-    let status = unsafe {
-        CallNtPowerInformation(
-            ProcessorInformation,
-            std::ptr::null(),
-            0,
-            info.as_mut_ptr().cast(),
-            (info.len() * size_of::<[u32; 6]>()) as u32,
-        )
-    };
-    if status < 0 || info.iter().any(|p| p[2] == 0) {
-        return None;
-    }
-    Some(info.iter().map(|p| p[2] as f32).sum::<f32>() / info.len() as f32)
-}
-
 fn cpu_times() -> Option<[u64; 2]> {
     let (mut idle, mut kernel, mut user) = (
         FILETIME::default(),
@@ -564,7 +514,7 @@ fn net_rates(prev: &Interfaces, cur: &Interfaces, secs: f64) -> [Option<f32>; 2]
 
 struct Counters {
     query: PDH_HQUERY,
-    counters: [PDH_HCOUNTER; 5],
+    counters: [PDH_HCOUNTER; 4],
 }
 
 impl Counters {
@@ -575,13 +525,12 @@ impl Counters {
         }
         let mut c = Self {
             query,
-            counters: [std::ptr::null_mut(); 5],
+            counters: [std::ptr::null_mut(); 4],
         };
         let names = [
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\Disk Read Bytes/sec"),
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\Disk Write Bytes/sec"),
             windows_sys::core::w!("\\PhysicalDisk(_Total)\\% Idle Time"),
-            windows_sys::core::w!("\\Processor Information(_Total)\\% Processor Performance"),
             windows_sys::core::w!("\\Memory\\Free & Zero Page List Bytes"),
         ];
         for (slot, name) in c.counters.iter_mut().zip(names) {
@@ -590,9 +539,9 @@ impl Counters {
         Some(c)
     }
 
-    fn read(&self) -> [Option<f32>; 5] {
+    fn read(&self) -> [Option<f32>; 4] {
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
-            return [None; 5];
+            return [None; 4];
         }
         self.counters.map(|c| {
             let mut v = PDH_FMT_COUNTERVALUE::default();

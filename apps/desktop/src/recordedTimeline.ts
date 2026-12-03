@@ -32,10 +32,8 @@ export function recordedCapture(day: string, rows: StoredObservation[], now = Da
   }
   const gpuKey = (id: string, field: string): MetricKey => `gpu:${gpuIdentity(id)}:${field}`;
   const engineColors = ["#54bdd6", "#ae9bdd", "#83bc68", "#d783c3", "#5485df", "#d4ab72"];
-  const hasFrequency = samples.some(({sample}) => sample.cpuFrequencyMhz != null);
   const hasBattery = samples.some(({sample}) => sample.battery?.present === true);
   const hasPower = samples.some(({sample}) => sample.battery?.pluggedIn != null);
-  if (hasFrequency) metricTracks.push({ id: "cpuFrequency", name: "CPU frequency", keys: ["cpuFrequency"], subtitle: "Windows-reported · GHz", after: "cpu" });
   for (const [id, device] of gpus) {
     const total = gpuKey(id,"total"), dedicated = gpuKey(id,"dedicated"), shared = gpuKey(id,"shared");
     const engines = [...device.engines].sort(([a],[b]) => a.localeCompare(b,undefined,{numeric:true}));
@@ -99,7 +97,6 @@ export function recordedCapture(day: string, rows: StoredObservation[], now = Da
     const continuous = next?.intervalStartMs === sample.capturedAtMs && next.capturedAtMs - sample.capturedAtMs <= 6000;
     const end = Math.min(bounds.end, seconds(continuous ? next.capturedAtMs : sample.capturedAtMs + 2000), next ? seconds(next.capturedAtMs) : Infinity, seconds(now));
     const hardwareValues: Partial<Record<MetricKey, number | null>> = {
-      cpuFrequency: sample.cpuFrequencyMhz == null ? null : sample.cpuFrequencyMhz / 1000,
       battery: sample.battery?.percent ?? null,
       pluggedIn: sample.battery?.pluggedIn == null ? null : Number(sample.battery.pluggedIn),
       charging: sample.battery?.charging == null ? null : Number(sample.battery.charging),
@@ -178,7 +175,6 @@ export function recordedCapture(day: string, rows: StoredObservation[], now = Da
     const max = maxRate(keys,1);
     keys.forEach((key) => { metricOverrides[key] = { ...metricOverrides[key], max }; });
   }
-  if (hasFrequency) metricOverrides.cpuFrequency = { max: maxRate(["cpuFrequency"],6) };
   const latest = Math.min(bounds.end, Math.max(3600, seconds(samples.at(-1)?.sample.capturedAtMs ?? Math.min(endMs, now)) + 120));
   return { kind: "recorded", source: "Tracel recorded system metrics", epoch: new Date(startMs).toISOString(), bounds,
     initialView: { start: Math.max(0, latest - 3600), end: latest }, samplePeriod: 2, maxSampleSpan: 6,
@@ -189,7 +185,6 @@ export function recordedCapture(day: string, rows: StoredObservation[], now = Da
 function hardwareInventory(rows: StoredObservation[]) {
   const result = new Set<string>();
   for (const { sample } of rows) {
-    if (sample.cpuFrequencyMhz != null) result.add("frequency");
     if (sample.battery?.present === true) result.add("battery");
     if (sample.battery?.pluggedIn != null) result.add("power");
     for (const gpu of sample.gpus ?? []) {

@@ -1,11 +1,7 @@
 //! Read-only Windows telemetry. Uses system DLLs, no vendor runtime or sensor driver.
 use std::collections::BTreeMap;
 use tracel_core::{BatteryObservation, GpuEngineObservation, GpuObservation};
-use windows_sys::Win32::System::{
-    Performance::*,
-    Power::*,
-    Threading::{GetActiveProcessorCount, ALL_PROCESSOR_GROUPS},
-};
+use windows_sys::Win32::System::{Performance::*, Power::*};
 
 pub fn battery() -> Result<BatteryObservation, String> {
     let mut status = SYSTEM_POWER_STATUS::default();
@@ -28,31 +24,6 @@ fn battery_status(s: SYSTEM_POWER_STATUS) -> BatteryObservation {
         charging: (present == Some(true)).then_some(s.BatteryFlag & 8 != 0),
     }
 }
-pub fn cpu_frequency() -> Result<f64, String> {
-    // ProcessorInformation reports one entry per logical processor. Limit allocations.
-    let count = unsafe { GetActiveProcessorCount(ALL_PROCESSOR_GROUPS) } as usize;
-    if count == 0 || count > 4096 {
-        return Err("Invalid logical processor count".into());
-    }
-    let mut entries = vec![PROCESSOR_POWER_INFORMATION::default(); count];
-    let status = unsafe {
-        CallNtPowerInformation(
-            ProcessorInformation,
-            std::ptr::null(),
-            0,
-            entries.as_mut_ptr().cast(),
-            std::mem::size_of_val(entries.as_slice()) as u32,
-        )
-    };
-    if status != 0 {
-        return Err(format!("ProcessorInformation: 0x{status:08x}"));
-    }
-    if entries.iter().any(|p| p.CurrentMhz == 0) {
-        return Err("Windows did not report current CPU frequency".into());
-    }
-    Ok(entries.iter().map(|p| p.CurrentMhz as f64).sum::<f64>() / count as f64)
-}
-
 pub struct GpuReader {
     query: PDH_HQUERY,
     counters: [PDH_HCOUNTER; 3],
@@ -387,10 +358,6 @@ mod tests {
     #[test]
     fn native_hardware_read_only_smoke() {
         assert!(battery().is_ok());
-        match cpu_frequency() {
-            Ok(v) => assert!(v > 0.0),
-            Err(e) => eprintln!("CPU frequency unavailable: {e}"),
-        }
         match GpuReader::new() {
             Ok(mut reader) => {
                 assert!(reader.read().unwrap().is_none());

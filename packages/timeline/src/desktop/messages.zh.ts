@@ -56,7 +56,7 @@ export const desktopZh: Readonly<Record<string, string>> = {
   "Per GPU · engines, dedicated and shared memory": "按显卡采集 · 各引擎、专用显存和共享内存",
   "Battery and power": "电池与供电",
   "Battery percentage · plugged in and charging": "电池百分比 · 插电与充电状态",
-  "CPU frequency": "CPU 频率",
+  "Graphics cards": "显卡",
   "Windows-reported frequency · separate GHz track": "Windows 报告频率 · 独立 GHz 轨道",
   "Windows-reported · GHz": "Windows 报告值 · GHz",
   "Mean Windows-reported frequency · not effective per-core clocks": "Windows 报告频率的平均值 · 非逐核心有效频率",

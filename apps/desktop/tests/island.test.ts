@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   byteRate,
   combinedIoRate,
-  compactGhz,
   compactGigabytes,
   compactIslandWidth,
   currentSample,
@@ -533,13 +532,6 @@ test("verboseWidgets preference, compact parameter formatting and widgetDetail r
   assert.equal(parsePreferences('{"verboseWidgets":false}').verboseWidgets, false);
   assert.equal(parsePreferences('{"verboseWidgets":"invalid"}').verboseWidgets, true);
 
-  assert.equal(compactGhz(4000), "4GHz");
-  assert.equal(compactGhz(3840), "3.8GHz");
-  assert.equal(compactGhz(950), "950MHz");
-  for (const bad of [null, undefined, NaN, Infinity, 0, -100]) {
-    assert.equal(compactGhz(bad), null);
-  }
-
   const GB = 1024 ** 3;
   const MB = 1024 ** 2;
   assert.equal(compactGigabytes(13.4 * GB), "13.4G");
@@ -557,7 +549,6 @@ test("verboseWidgets preference, compact parameter formatting and widgetDetail r
       settings: {
         enabled: true,
         cpu: true,
-        cpuFrequency: true,
         ram: true,
         gpu: true,
       },
@@ -575,7 +566,7 @@ test("verboseWidgets preference, compact parameter formatting and widgetDetail r
     },
   } as IslandSnapshot;
 
-  assert.equal(widgetDetail("cpu", snapshot, 22_000, defaultPreferences), "4GHz");
+  assert.equal(widgetDetail("cpu", snapshot, 22_000, defaultPreferences), null);
   assert.equal(widgetDetail("memory", snapshot, 22_000, defaultPreferences), "13.4G");
   assert.equal(widgetDetail("gpu", snapshot, 22_000, defaultPreferences), "4.5G");
   assert.equal(widgetDetail("battery", snapshot, 22_000, defaultPreferences), null);
@@ -592,7 +583,6 @@ test("verboseWidgets preference, compact parameter formatting and widgetDetail r
   assert.equal(widgetDetail("gpu", snapshot, 22_000, defaultPreferences), "1.2G");
 
   // Source flags and staleness
-  snapshot.collection.settings.cpuFrequency = false;
   assert.equal(widgetDetail("cpu", snapshot, 22_000, defaultPreferences), null);
   assert.equal(widgetDetail("memory", snapshot, 28_001, defaultPreferences), null);
 });

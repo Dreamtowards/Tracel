@@ -23,6 +23,8 @@ test("Desktop demo adds hardware with explicit units without filling missing sam
   }
   assert.ok(legacy.metrics.some(sample => sample.values?.gpu != null));
   assert.ok(demo.metrics.every(sample => sample.values?.gpu == null));
+  assert.ok(!keys.includes("cpuFrequency"));
+  assert.ok(demo.metrics.every(sample => sample.values?.cpuFrequency == null));
   const missing = demo.metrics.find(sample => sample.values === null)!;
   assert.equal(metricAt(demo, missing.time, "cpuFrequency"), null);
   assert.equal(getMetricInfo(demo, "gpu:demo:dedicated").unit, "GiB");

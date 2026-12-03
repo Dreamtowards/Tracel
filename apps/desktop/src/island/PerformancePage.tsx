@@ -20,7 +20,6 @@ import {
   formatBytes,
   formatCapacity,
   formatLinkSpeed,
-  formatMhz,
   formatPercent,
   formatSpeed,
   gpuMemorySummary,
@@ -584,9 +583,6 @@ function OverviewView({
                   <strong className="is-empty">—</strong>
                 )}
               </div>
-              <div className="island-perf-sub">
-                {formatMhz(perf?.cpuFrequencyMhz)}
-              </div>
               <div className="island-perf-spark-box">
                 <Sparkline
                   history={history}
@@ -995,7 +991,6 @@ function DetailView({
     const user =
       heroValue != null && kernel != null ? Math.max(0, heroValue - kernel) : null;
     heroRows = [
-      { label: "频率", value: formatMhz(perf?.cpuFrequencyMhz) },
       { label: "用户态", value: formatPercent(user) },
       { label: "内核态", value: formatPercent(kernel) },
       {
