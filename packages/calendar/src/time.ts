@@ -197,9 +197,17 @@ export function getVisibleDateKeys(
   return Array.from({ length: count }, (_, i) => addDaysToDateKey(anchorDateKey, i));
 }
 
+const dayStartCache = new Map<string, number>();
+
 export function localDayStartMs(dateKey: string, timeZone: string): number {
+  const cacheKey = `${timeZone}|${dateKey}`;
+  const cached = dayStartCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   const { year, month, day } = parseDateKey(dateKey);
-  return zonedPartsToUtcMs({ year, month, day, hour: 0, minute: 0, second: 0 }, timeZone);
+  const ms = zonedPartsToUtcMs({ year, month, day, hour: 0, minute: 0, second: 0 }, timeZone);
+  if (dayStartCache.size >= 512) dayStartCache.clear();
+  dayStartCache.set(cacheKey, ms);
+  return ms;
 }
 
 export function localDayEndMs(dateKey: string, timeZone: string): number {

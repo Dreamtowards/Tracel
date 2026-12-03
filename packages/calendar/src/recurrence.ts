@@ -199,14 +199,26 @@ function generateSeriesDateKeys(
   seriesStartDateKey: string,
   rule: ParsedRRule,
   horizonEndDateKey: string,
+  minDateKey?: string,
 ): string[] {
   const startParts = parseDateKey(seriesStartDateKey);
   const horizonDayNum = dateKeyToUtcDayNumber(horizonEndDateKey);
+  const canFastForward = rule.count == null && Boolean(minDateKey && minDateKey > seriesStartDateKey);
+  const minDayNum = canFastForward && minDateKey ? dateKeyToUtcDayNumber(minDateKey) : 0;
   const maxSteps = 5000;
   const results: string[] = [];
 
   if (rule.freq === "DAILY") {
     let cur = seriesStartDateKey;
+    if (canFastForward) {
+      const startDayNum = dateKeyToUtcDayNumber(seriesStartDateKey);
+      if (minDayNum > startDayNum) {
+        const jumpSteps = Math.floor((minDayNum - startDayNum) / rule.interval);
+        if (jumpSteps > 0) {
+          cur = addDaysToDateKey(seriesStartDateKey, jumpSteps * rule.interval);
+        }
+      }
+    }
     for (let i = 0; i < maxSteps; i += 1) {
       if (dateKeyToUtcDayNumber(cur) > horizonDayNum) break;
       if (rule.untilDate && cur > rule.untilDate) break;
@@ -226,6 +238,15 @@ function generateSeriesDateKeys(
     const startDow = dayOfWeekForDateKey(seriesStartDateKey);
     const weekStartOffset = (startDow - rule.wkst + 7) % 7;
     let weekAnchor = addDaysToDateKey(seriesStartDateKey, -weekStartOffset);
+    if (canFastForward) {
+      const weekAnchorDayNum = dateKeyToUtcDayNumber(weekAnchor);
+      if (minDayNum > weekAnchorDayNum) {
+        const jumpSteps = Math.floor((minDayNum - weekAnchorDayNum) / (7 * rule.interval));
+        if (jumpSteps > 0) {
+          weekAnchor = addDaysToDateKey(weekAnchor, jumpSteps * 7 * rule.interval);
+        }
+      }
+    }
 
     for (let w = 0; w < maxSteps; w += 1) {
       if (dateKeyToUtcDayNumber(weekAnchor) > horizonDayNum) break;
@@ -244,6 +265,16 @@ function generateSeriesDateKeys(
 
   if (rule.freq === "MONTHLY") {
     let monthIndex = startParts.year * 12 + (startParts.month - 1);
+    if (canFastForward && minDateKey) {
+      const minParts = parseDateKey(minDateKey);
+      const minMonthIndex = minParts.year * 12 + (minParts.month - 1);
+      if (minMonthIndex > monthIndex) {
+        const jumpSteps = Math.floor((minMonthIndex - monthIndex) / rule.interval);
+        if (jumpSteps > 0) {
+          monthIndex += jumpSteps * rule.interval;
+        }
+      }
+    }
     for (let step = 0; step < maxSteps; step += 1) {
       const year = Math.floor(monthIndex / 12);
       const month = (monthIndex % 12) + 1;
@@ -276,6 +307,15 @@ function generateSeriesDateKeys(
 
   // YEARLY
   let year = startParts.year;
+  if (canFastForward && minDateKey) {
+    const minParts = parseDateKey(minDateKey);
+    if (minParts.year > year) {
+      const jumpSteps = Math.floor((minParts.year - year) / rule.interval);
+      if (jumpSteps > 0) {
+        year += jumpSteps * rule.interval;
+      }
+    }
+  }
   for (let step = 0; step < maxSteps; step += 1) {
     const yearStartKey = formatDateKey(year, 1, 1);
     if (dateKeyToUtcDayNumber(yearStartKey) > horizonDayNum) break;
@@ -401,9 +441,21 @@ export function expandEventsForRange(
       ev.isAllDay && ev.startDate && ev.endDate
         ? Math.max(1, diffDateKeys(ev.endDate, ev.startDate))
         : 1;
+    const minPaddingDays = ev.isAllDay
+      ? allDaySpanDays + 1
+      : Math.ceil(durationMs / 86_400_000) + 2;
+    const minRelevantDateKey = firstVisible
+      ? addDaysToDateKey(firstVisible, -minPaddingDays)
+      : undefined;
 
-    const occurrenceDates = generateSeriesDateKeys(seriesStartDateKey, parsed, horizonDateKey);
+    const occurrenceDates = generateSeriesDateKeys(
+      seriesStartDateKey,
+      parsed,
+      horizonDateKey,
+      minRelevantDateKey,
+    );
     for (const occDateKey of occurrenceDates) {
+      if (minRelevantDateKey && occDateKey < minRelevantDateKey) continue;
       if (ev.isAllDay) {
         if (exdateSet.has(occDateKey)) continue;
         const exc = masterExceptions?.get(occDateKey);

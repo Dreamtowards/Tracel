@@ -212,3 +212,34 @@ test("adjustPatchForAllScope preserves series anchor date while applying relativ
   assert.equal(shiftedAllDay.startDate, "2026-12-01");
   assert.equal(shiftedAllDay.endDate, "2026-12-03");
 });
+
+test("expanding many multi-year recurring events into a 2026 week stays fast and accurate", () => {
+  const start2020 = Date.UTC(2020, 0, 1, 9, 0, 0);
+  const rules = [
+    "FREQ=DAILY",
+    "FREQ=WEEKLY;BYDAY=MO,WE,FR",
+    "FREQ=MONTHLY",
+    "FREQ=YEARLY",
+    "FREQ=DAILY;COUNT=10",
+  ];
+  const masters: CalendarEvent[] = Array.from({ length: 50 }, (_, idx) =>
+    baseEvent({
+      id: `perf-${idx}`,
+      timezone: "America/New_York",
+      startMs: start2020 + (idx % 5) * 3_600_000,
+      endMs: start2020 + (idx % 5) * 3_600_000 + 1_800_000,
+      rrule: rules[idx % rules.length],
+    }),
+  );
+  const week = getWeekDateKeys("2026-12-03", 1);
+  const rangeStart = localDayStartMs(week[0], "America/New_York");
+  const rangeEnd = localDayEndMs(week[6], "America/New_York");
+
+  const t0 = performance.now();
+  const expanded = expandEventsForRange(masters, calendarsById, rangeStart, rangeEnd, week);
+  const elapsed = performance.now() - t0;
+
+  // 10 DAILY (70) + 10 WEEKLY*3 (30) + 10 MONTHLY on Dec 1 (10) + 0 YEARLY + 0 ended COUNT=10 = 110
+  assert.equal(expanded.length, 110);
+  assert.ok(elapsed < 100, `Expected fast expansion (<100ms), got ${elapsed.toFixed(1)}ms`);
+});
