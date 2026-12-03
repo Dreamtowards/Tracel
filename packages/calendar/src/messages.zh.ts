@@ -82,4 +82,13 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Delete calendar": "删除日历",
   "Pending sync": "待同步",
   "Sync conflict": "同步冲突",
+  "Calendar settings": "日历设置",
+  "Show week numbers": "显示第几周",
+  "Visible days": "显示天数",
+  "Hour height": "时间轴缩放",
+  "{count} days": "{count} 天",
+  "{count}d": "{count}天",
+  "Reset": "重置",
+  "1–9 · Ctrl+Shift+Scroll": "1–9 · Ctrl+Shift+滚轮",
+  "Ctrl+Scroll": "Ctrl+滚轮",
 };

@@ -1,42 +1,62 @@
 import { useI18n } from "@tracel/timeline";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
+import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
+import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
 import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
   CloudOff,
+  Minus,
   PanelLeft,
   Plus,
   RefreshCw,
+  Settings,
 } from "lucide-react";
 import type { CalendarAccount, SyncSummary } from "./model";
-import { getIsoWeekNumber, parseDateKey } from "./time";
-
-export type CalendarViewMode = "week" | "day";
+import {
+  DEFAULT_HOUR_HEIGHT,
+  MAX_HOUR_HEIGHT,
+  MAX_VISIBLE_DAYS,
+  MIN_HOUR_HEIGHT,
+  MIN_VISIBLE_DAYS,
+  getIsoWeekNumber,
+  parseDateKey,
+} from "./time";
 
 function formatPeriodTitle(
-  view: CalendarViewMode,
+  visibleDays: number,
   visibleDateKeys: readonly string[],
   anchorDateKey: string,
+  showWeekNumber: boolean,
   locale: string,
 ): string {
   const intlLocale = locale.startsWith("zh") ? "zh-CN" : "en-US";
-  if (view === "day") {
+  const weekNum = getIsoWeekNumber(visibleDateKeys[0] ?? anchorDateKey);
+  const weekSuffix = showWeekNumber
+    ? locale.startsWith("zh")
+      ? ` · 第${weekNum}周`
+      : ` · W${weekNum}`
+    : "";
+
+  if (visibleDays === 1) {
     const p = parseDateKey(anchorDateKey);
     const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12));
-    return new Intl.DateTimeFormat(intlLocale, {
+    const dateLabel = new Intl.DateTimeFormat(intlLocale, {
       timeZone: "UTC",
       year: "numeric",
       month: "long",
       day: "numeric",
       weekday: "short",
     }).format(dt);
+    return `${dateLabel}${weekSuffix}`;
   }
+
   const first = parseDateKey(visibleDateKeys[0] ?? anchorDateKey);
   const last = parseDateKey(visibleDateKeys[visibleDateKeys.length - 1] ?? anchorDateKey);
-  const weekNum = getIsoWeekNumber(visibleDateKeys[0] ?? anchorDateKey);
   const firstDt = new Date(Date.UTC(first.year, first.month - 1, first.day, 12));
   const lastDt = new Date(Date.UTC(last.year, last.month - 1, last.day, 12));
+
   if (locale.startsWith("zh")) {
     const startYm = `${first.year}年${first.month}月`;
     const endYm =
@@ -45,8 +65,9 @@ function formatPeriodTitle(
           ? ""
           : `–${last.month}月`
         : `–${last.year}年${last.month}月`;
-    return `${startYm}${endYm} · 第${weekNum}周`;
+    return `${startYm}${endYm}${weekSuffix}`;
   }
+
   const startLabel = new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     month: "short",
@@ -61,12 +82,16 @@ function formatPeriodTitle(
     first.year === last.year && first.month === last.month
       ? endLabel
       : `${startLabel} – ${endLabel}`;
-  return `${rangeLabel} · W${weekNum}`;
+  return `${rangeLabel}${weekSuffix}`;
 }
 
 export function CalendarToolbar({
-  view,
-  onViewChange,
+  visibleDays,
+  onVisibleDaysChange,
+  showWeekNumber,
+  onShowWeekNumberChange,
+  hourHeight,
+  onHourHeightChange,
   anchorDateKey,
   visibleDateKeys,
   sidebarOpen,
@@ -82,8 +107,12 @@ export function CalendarToolbar({
   sync,
   isOnline,
 }: {
-  view: CalendarViewMode;
-  onViewChange: (view: CalendarViewMode) => void;
+  visibleDays: number;
+  onVisibleDaysChange: (days: number) => void;
+  showWeekNumber: boolean;
+  onShowWeekNumberChange: (show: boolean) => void;
+  hourHeight: number;
+  onHourHeightChange: (height: number) => void;
   anchorDateKey: string;
   visibleDateKeys: readonly string[];
   sidebarOpen: boolean;
@@ -103,7 +132,14 @@ export function CalendarToolbar({
   const remoteAccounts = accounts.filter((a) => a.provider !== "local");
   const hasRemote = remoteAccounts.length > 0;
   const needsReauth = remoteAccounts.some((a) => a.status === "reauth_required");
-  const title = formatPeriodTitle(view, visibleDateKeys, anchorDateKey, locale);
+  const title = formatPeriodTitle(
+    visibleDays,
+    visibleDateKeys,
+    anchorDateKey,
+    showWeekNumber,
+    locale,
+  );
+  const isCustomDays = visibleDays !== 1 && visibleDays !== 7;
 
   return (
     <header className="cal-toolbar" data-tauri-drag-region>
@@ -209,17 +245,27 @@ export function CalendarToolbar({
         <div className="tx-segmented cal-view-switch" role="group" aria-label={t("Calendar")}>
           <button
             type="button"
-            className={view === "week" ? "active" : ""}
-            aria-pressed={view === "week"}
-            onClick={() => onViewChange("week")}
+            className={visibleDays === 7 ? "active" : ""}
+            aria-pressed={visibleDays === 7}
+            onClick={() => onVisibleDaysChange(7)}
           >
             {t("Week")}
           </button>
+          {isCustomDays && (
+            <button
+              type="button"
+              className="active"
+              aria-pressed="true"
+              onClick={() => onVisibleDaysChange(visibleDays)}
+            >
+              {t("{count}d", { count: visibleDays })}
+            </button>
+          )}
           <button
             type="button"
-            className={view === "day" ? "active" : ""}
-            aria-pressed={view === "day"}
-            onClick={() => onViewChange("day")}
+            className={visibleDays === 1 ? "active" : ""}
+            aria-pressed={visibleDays === 1}
+            onClick={() => onVisibleDaysChange(1)}
           >
             {t("Day")}
           </button>
@@ -229,6 +275,99 @@ export function CalendarToolbar({
           <Plus size={14} />
           <span>{t("New event")}</span>
         </Button>
+
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              className="cal-icon-btn"
+              title={t("Calendar settings")}
+              aria-label={t("Calendar settings")}
+            >
+              <Settings size={14} />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="cal-settings-popover" align="end">
+            <div className="cal-settings-row">
+              <div>
+                <label htmlFor="cal-setting-weeknum">{t("Show week numbers")}</label>
+              </div>
+              <Switch
+                id="cal-setting-weeknum"
+                checked={showWeekNumber}
+                onCheckedChange={onShowWeekNumberChange}
+              />
+            </div>
+
+            <div className="cal-settings-block">
+              <div className="cal-settings-head">
+                <span>{t("Visible days")}</span>
+                <small>{t("1–9 · Ctrl+Shift+Scroll")}</small>
+              </div>
+              <div className="cal-days-control">
+                <Button
+                  variant="secondary"
+                  className="cal-step-btn"
+                  disabled={visibleDays <= MIN_VISIBLE_DAYS}
+                  aria-label={t("Previous period")}
+                  onClick={() => onVisibleDaysChange(visibleDays - 1)}
+                >
+                  <Minus size={12} />
+                </Button>
+                <span className="cal-days-value">{t("{count} days", { count: visibleDays })}</span>
+                <Button
+                  variant="secondary"
+                  className="cal-step-btn"
+                  disabled={visibleDays >= MAX_VISIBLE_DAYS}
+                  aria-label={t("Next period")}
+                  onClick={() => onVisibleDaysChange(visibleDays + 1)}
+                >
+                  <Plus size={12} />
+                </Button>
+              </div>
+              <div className="cal-days-presets">
+                {[1, 3, 4, 5, 7].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={visibleDays === n ? "active" : ""}
+                    onClick={() => onVisibleDaysChange(n)}
+                  >
+                    {t("{count}d", { count: n })}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="cal-settings-block">
+              <div className="cal-settings-head">
+                <span>{t("Hour height")}</span>
+                <small>{t("Ctrl+Scroll")}</small>
+              </div>
+              <div className="cal-zoom-control">
+                <input
+                  type="range"
+                  aria-label={t("Hour height")}
+                  min={MIN_HOUR_HEIGHT}
+                  max={MAX_HOUR_HEIGHT}
+                  step={4}
+                  value={hourHeight}
+                  onChange={(e) => onHourHeightChange(Number(e.target.value))}
+                />
+                <span className="cal-zoom-value">{`${hourHeight}px`}</span>
+                {hourHeight !== DEFAULT_HOUR_HEIGHT && (
+                  <Button
+                    variant="ghost"
+                    className="cal-mini-btn"
+                    onClick={() => onHourHeightChange(DEFAULT_HOUR_HEIGHT)}
+                  >
+                    {t("Reset")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
       </div>
     </header>
   );

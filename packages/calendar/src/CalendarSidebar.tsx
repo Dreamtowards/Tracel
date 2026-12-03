@@ -145,6 +145,7 @@ function CalendarSourceRow({
 
 export function CalendarSidebar({
   anchorDateKey,
+  showWeekNumber,
   onSelectDateKey,
   accounts,
   calendars,
@@ -155,6 +156,7 @@ export function CalendarSidebar({
   onDisconnectGoogle,
 }: {
   anchorDateKey: string;
+  showWeekNumber: boolean;
   onSelectDateKey: (dateKey: string) => void;
   accounts: readonly CalendarAccount[];
   calendars: readonly CalendarSource[];
@@ -194,6 +196,7 @@ export function CalendarSidebar({
           locale={locale.startsWith("zh") ? zhCN : enUS}
           mode="single"
           weekStartsOn={1}
+          showWeekNumber={showWeekNumber}
           selected={selectedDate}
           month={month}
           onMonthChange={setMonth}

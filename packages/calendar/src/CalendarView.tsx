@@ -1,7 +1,7 @@
 import { useI18n } from "@tracel/timeline";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarSidebar } from "./CalendarSidebar";
-import { CalendarToolbar, type CalendarViewMode } from "./CalendarToolbar";
+import { CalendarToolbar } from "./CalendarToolbar";
 import { ConflictDialog } from "./ConflictDialog";
 import { EventEditorDialog, type EventEditorInitial } from "./EventEditorDialog";
 import { GoogleConnectDialog } from "./GoogleConnectDialog";
@@ -20,9 +20,12 @@ import type {
 import { adjustPatchForAllScope, expandEventsForRange } from "./recurrence";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import {
+  DEFAULT_HOUR_HEIGHT,
   addDaysToDateKey,
+  clampHourHeight,
+  clampVisibleDays,
   getLocalTimeZone,
-  getWeekDateKeys,
+  getVisibleDateKeys,
   getZonedParts,
   localDayEndMs,
   localDayStartMs,
@@ -34,7 +37,10 @@ import { TimeGrid } from "./TimeGrid";
 import "./calendar.css";
 
 const VIEW_PREF_KEY = "tracel.calendar.view";
+const DAYS_PREF_KEY = "tracel.calendar.days";
 const SIDEBAR_PREF_KEY = "tracel.calendar.sidebar";
+const WEEKNUM_PREF_KEY = "tracel.calendar.showWeekNumber";
+const HOUR_HEIGHT_PREF_KEY = "tracel.calendar.hourHeight";
 
 const EMPTY_BOOTSTRAP: BootstrapPayload = {
   accounts: [],
@@ -81,8 +87,30 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const todayKey = useMemo(() => todayDateKey(nowMs, viewerTz), [nowMs, viewerTz]);
 
-  const [view, setView] = useState<CalendarViewMode>(() =>
-    readPref(VIEW_PREF_KEY, "week", (r) => (r === "day" ? "day" : "week")),
+  const [visibleDays, setVisibleDays] = useState<number>(() =>
+    readPref(DAYS_PREF_KEY, 7, (r) => {
+      const n = Number(r);
+      if (Number.isFinite(n)) return clampVisibleDays(n);
+      return 7;
+    }),
+  );
+  // Migrate legacy binary view pref if days key was never stored.
+  useEffect(() => {
+    try {
+      if (typeof localStorage === "undefined") return;
+      if (localStorage.getItem(DAYS_PREF_KEY) == null && localStorage.getItem(VIEW_PREF_KEY) === "day") {
+        setVisibleDays(1);
+        localStorage.setItem(DAYS_PREF_KEY, "1");
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+  const [showWeekNumber, setShowWeekNumber] = useState<boolean>(() =>
+    readPref(WEEKNUM_PREF_KEY, true, (r) => r !== "false"),
+  );
+  const [hourHeight, setHourHeight] = useState<number>(() =>
+    readPref(HOUR_HEIGHT_PREF_KEY, DEFAULT_HOUR_HEIGHT, (r) => clampHourHeight(Number(r))),
   );
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
@@ -103,8 +131,8 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [conflictsOpen, setConflictsOpen] = useState(false);
 
   const visibleDateKeys = useMemo(
-    () => (view === "day" ? [anchorDateKey] : getWeekDateKeys(anchorDateKey, 1)),
-    [view, anchorDateKey],
+    () => getVisibleDateKeys(anchorDateKey, visibleDays, 1),
+    [anchorDateKey, visibleDays],
   );
 
   const queryRange = useMemo(() => {
@@ -164,14 +192,34 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     };
   }, [backend]);
 
-  const setViewAndPersist = (next: CalendarViewMode) => {
-    setView(next);
+  const setVisibleDaysAndPersist = useCallback((next: number) => {
+    const clamped = clampVisibleDays(next);
+    setVisibleDays(clamped);
     try {
-      localStorage.setItem(VIEW_PREF_KEY, next);
+      localStorage.setItem(DAYS_PREF_KEY, String(clamped));
     } catch {
       // ignore
     }
-  };
+  }, []);
+
+  const setShowWeekNumberAndPersist = useCallback((next: boolean) => {
+    setShowWeekNumber(next);
+    try {
+      localStorage.setItem(WEEKNUM_PREF_KEY, String(next));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setHourHeightAndPersist = useCallback((next: number) => {
+    const clamped = clampHourHeight(next);
+    setHourHeight(clamped);
+    try {
+      localStorage.setItem(HOUR_HEIGHT_PREF_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const toggleSidebar = () => {
     setSidebarOpen((prev) => {
@@ -185,7 +233,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     });
   };
 
-  const stepDays = view === "week" ? 7 : 1;
+  const stepDays = visibleDays;
   const goPrev = () => setAnchorDateKey((k) => addDaysToDateKey(k, -stepDays));
   const goNext = () => setAnchorDateKey((k) => addDaysToDateKey(k, stepDays));
   const goToday = () => setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
@@ -230,8 +278,12 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "w" || e.key === "W") setViewAndPersist("week");
-      else if (e.key === "d" || e.key === "D") setViewAndPersist("day");
+      if (e.key >= "1" && e.key <= "9") {
+        setVisibleDaysAndPersist(Number(e.key));
+        return;
+      }
+      if (e.key === "w" || e.key === "W") setVisibleDaysAndPersist(7);
+      else if (e.key === "d" || e.key === "D") setVisibleDaysAndPersist(1);
       else if (e.key === "t" || e.key === "T") setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
       else if (e.key === "ArrowLeft") setAnchorDateKey((k) => addDaysToDateKey(k, -stepDays));
       else if (e.key === "ArrowRight") setAnchorDateKey((k) => addDaysToDateKey(k, stepDays));
@@ -242,7 +294,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editorInitial, pendingScoped, connectOpen, conflictsOpen, openNewEventModal, stepDays, viewerTz]);
+  }, [editorInitial, pendingScoped, connectOpen, conflictsOpen, openNewEventModal, setVisibleDaysAndPersist, stepDays, viewerTz]);
 
   const calendarsById = useMemo(
     () => new Map(bootstrap.calendars.map((c) => [c.id, c])),
@@ -513,8 +565,12 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   return (
     <div className="cal-root">
       <CalendarToolbar
-        view={view}
-        onViewChange={setViewAndPersist}
+        visibleDays={visibleDays}
+        onVisibleDaysChange={setVisibleDaysAndPersist}
+        showWeekNumber={showWeekNumber}
+        onShowWeekNumberChange={setShowWeekNumberAndPersist}
+        hourHeight={hourHeight}
+        onHourHeightChange={setHourHeightAndPersist}
         anchorDateKey={anchorDateKey}
         visibleDateKeys={visibleDateKeys}
         sidebarOpen={sidebarOpen}
@@ -547,6 +603,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         {sidebarOpen && (
           <CalendarSidebar
             anchorDateKey={anchorDateKey}
+            showWeekNumber={showWeekNumber}
             onSelectDateKey={setAnchorDateKey}
             accounts={bootstrap.accounts}
             calendars={bootstrap.calendars}
@@ -563,7 +620,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         )}
 
         <TimeGrid
-          view={view}
+          visibleDays={visibleDays}
+          hourHeight={hourHeight}
+          onHourHeightChange={setHourHeightAndPersist}
+          onVisibleDaysChange={setVisibleDaysAndPersist}
           visibleDateKeys={visibleDateKeys}
           todayKey={todayKey}
           viewerTz={viewerTz}
@@ -571,7 +631,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           nowMs={nowMs}
           onSelectDateKey={(key) => {
             setAnchorDateKey(key);
-            if (view === "week") setViewAndPersist("day");
+            if (visibleDays > 1) setVisibleDaysAndPersist(1);
           }}
           onOpenEvent={(inst) =>
             setEditorInitial({

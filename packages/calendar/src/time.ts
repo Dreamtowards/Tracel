@@ -170,6 +170,32 @@ export function getWeekDateKeys(anchorDateKey: string, weekStartsOn: 0 | 1 = 1):
   return Array.from({ length: 7 }, (_, i) => addDaysToDateKey(start, i));
 }
 
+export const MIN_VISIBLE_DAYS = 1;
+export const MAX_VISIBLE_DAYS = 9;
+export const MIN_HOUR_HEIGHT = 28;
+export const MAX_HOUR_HEIGHT = 120;
+export const DEFAULT_HOUR_HEIGHT = 52;
+
+export function clampVisibleDays(days: number): number {
+  if (!Number.isFinite(days)) return 7;
+  return Math.max(MIN_VISIBLE_DAYS, Math.min(MAX_VISIBLE_DAYS, Math.round(days)));
+}
+
+export function clampHourHeight(height: number): number {
+  if (!Number.isFinite(height)) return DEFAULT_HOUR_HEIGHT;
+  return Math.max(MIN_HOUR_HEIGHT, Math.min(MAX_HOUR_HEIGHT, Math.round(height)));
+}
+
+export function getVisibleDateKeys(
+  anchorDateKey: string,
+  visibleDays: number,
+  weekStartsOn: 0 | 1 = 1,
+): string[] {
+  const count = clampVisibleDays(visibleDays);
+  if (count === 7) return getWeekDateKeys(anchorDateKey, weekStartsOn);
+  return Array.from({ length: count }, (_, i) => addDaysToDateKey(anchorDateKey, i));
+}
+
 export function localDayStartMs(dateKey: string, timeZone: string): number {
   const { year, month, day } = parseDateKey(dateKey);
   return zonedPartsToUtcMs({ year, month, day, hour: 0, minute: 0, second: 0 }, timeZone);

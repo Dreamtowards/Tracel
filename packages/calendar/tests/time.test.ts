@@ -5,6 +5,7 @@ import {
   addDaysToDateKey,
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
+  getVisibleDateKeys,
   getWeekDateKeys,
   layoutAllDayBars,
   splitInstanceByDays,
@@ -148,4 +149,17 @@ test("layoutAllDayBars packs multi-day spans and marks week boundary continuatio
   assert.equal(bars[0].startCol, 0);
   assert.equal(bars[0].spanCols, 2);
   assert.equal(bars[1].lane, 1);
+});
+
+test("getVisibleDateKeys supports 1..9 days, clamping, and Monday-first 7-day weeks", () => {
+  assert.deepEqual(getVisibleDateKeys("2026-12-03", 1), ["2026-12-03"]);
+  assert.deepEqual(getVisibleDateKeys("2026-12-03", 4), [
+    "2026-12-03",
+    "2026-12-04",
+    "2026-12-05",
+    "2026-12-06",
+  ]);
+  assert.equal(getVisibleDateKeys("2026-12-03", 7)[0], "2026-11-30");
+  assert.equal(getVisibleDateKeys("2026-12-03", 0).length, 1);
+  assert.equal(getVisibleDateKeys("2026-12-03", 20).length, 9);
 });

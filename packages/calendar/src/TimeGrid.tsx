@@ -1,10 +1,12 @@
 import { useI18n } from "@tracel/timeline";
 import { Repeat } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { layoutDaySegments } from "./layout";
 import type { ExpandedEventInstance } from "./model";
 import {
   addDaysToDateKey,
+  clampHourHeight,
+  clampVisibleDays,
   formatMinutesAsClock,
   getTimeZoneShortOffset,
   getZonedParts,
@@ -17,8 +19,6 @@ import {
   type DayTimedSegment,
 } from "./time";
 
-const HOUR_HEIGHT = 52;
-const TOTAL_HEIGHT = HOUR_HEIGHT * 24;
 const ALL_DAY_ROW_HEIGHT = 24;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 
@@ -89,7 +89,10 @@ function formatTimeRange(startMs: number, endMs: number, tz: string): string {
 }
 
 export function TimeGrid({
-  view,
+  visibleDays,
+  hourHeight,
+  onHourHeightChange,
+  onVisibleDaysChange,
   visibleDateKeys,
   todayKey,
   viewerTz,
@@ -100,7 +103,10 @@ export function TimeGrid({
   onCreateRange,
   onMoveOrResize,
 }: {
-  view: "week" | "day";
+  visibleDays: number;
+  hourHeight: number;
+  onHourHeightChange: (next: number) => void;
+  onVisibleDaysChange: (next: number) => void;
   visibleDateKeys: readonly string[];
   todayKey: string;
   viewerTz: string;
@@ -123,17 +129,97 @@ export function TimeGrid({
 }) {
   const { t, locale } = useI18n();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const gridColsRef = useRef<HTMLDivElement>(null);
   const didAutoScrollRef = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const totalHeight = hourHeight * 24;
+
+  const zoomStateRef = useRef({
+    hourHeight,
+    visibleDays,
+    onHourHeightChange,
+    onVisibleDaysChange,
+  });
+  zoomStateRef.current = {
+    hourHeight,
+    visibleDays,
+    onHourHeightChange,
+    onVisibleDaysChange,
+  };
+  const zoomAnchorRef = useRef<{ oldHeight: number; pointerInBodyCssY: number } | null>(null);
+  const horizAccumRef = useRef(0);
 
   useEffect(() => {
     if (didAutoScrollRef.current || !scrollRef.current) return;
     didAutoScrollRef.current = true;
     const nowParts = getZonedParts(Date.now(), viewerTz);
     const targetHour = nowParts.hour >= 7 && nowParts.hour <= 20 ? nowParts.hour - 1 : 8;
-    scrollRef.current.scrollTop = Math.max(0, targetHour * HOUR_HEIGHT);
-  }, [viewerTz]);
+    scrollRef.current.scrollTop = Math.max(0, targetHour * hourHeight);
+  }, [viewerTz, hourHeight]);
+
+  useLayoutEffect(() => {
+    const anchor = zoomAnchorRef.current;
+    const scrollEl = scrollRef.current;
+    if (!anchor || !scrollEl) return;
+    zoomAnchorRef.current = null;
+    if (anchor.oldHeight !== hourHeight) {
+      scrollEl.scrollTop += anchor.pointerInBodyCssY * (hourHeight / anchor.oldHeight - 1);
+    }
+  }, [hourHeight]);
+
+  useEffect(() => {
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const {
+        hourHeight: curHeight,
+        visibleDays: curDays,
+        onHourHeightChange: setHeight,
+        onVisibleDaysChange: setDays,
+      } = zoomStateRef.current;
+
+      if (e.shiftKey) {
+        const dominantDelta =
+          Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+        horizAccumRef.current += dominantDelta;
+        if (Math.abs(horizAccumRef.current) >= 60) {
+          const step = horizAccumRef.current > 0 ? 1 : -1;
+          horizAccumRef.current = 0;
+          const nextDays = clampVisibleDays(curDays + step);
+          if (nextDays !== curDays) setDays(nextDays);
+        }
+        return;
+      }
+
+      const rawDelta =
+        e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 240 : e.deltaY;
+      let nextHeight = clampHourHeight(curHeight * Math.exp(-rawDelta * 0.0015));
+      if (nextHeight === curHeight && rawDelta !== 0) {
+        nextHeight = clampHourHeight(curHeight + (rawDelta < 0 ? 1 : -1));
+      }
+      if (nextHeight === curHeight) return;
+
+      const bodyEl = bodyRef.current;
+      if (bodyEl) {
+        const bodyRect = bodyEl.getBoundingClientRect();
+        const scale = bodyRect.height / Math.max(1, bodyEl.offsetHeight);
+        const pointerInBodyCssY = Math.max(
+          0,
+          Math.min(bodyEl.offsetHeight, (e.clientY - bodyRect.top) / Math.max(0.1, scale)),
+        );
+        zoomAnchorRef.current = { oldHeight: curHeight, pointerInBodyCssY };
+      }
+      setHeight(nextHeight);
+    };
+
+    scrollEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => scrollEl.removeEventListener("wheel", onWheel);
+  }, []);
 
   const { bars: allDayBars, laneCount: allDayLanes } = useMemo(
     () => layoutAllDayBars(instances, visibleDateKeys),
@@ -305,109 +391,110 @@ export function TimeGrid({
 
   return (
     <div className="cal-grid-shell">
-      <div className="cal-sticky-top">
-        <div
-          className="cal-day-headers"
-          style={{ gridTemplateColumns: `54px repeat(${visibleDateKeys.length}, minmax(0, 1fr))` }}
-        >
-          <div className="cal-gutter-head" title={viewerTz}>
-            {tzOffsetLabel}
-          </div>
-          {visibleDateKeys.map((dateKey) => {
-            const p = parseDateKey(dateKey);
-            const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12));
-            const weekday = new Intl.DateTimeFormat(intlLocale, {
-              timeZone: "UTC",
-              weekday: view === "day" ? "long" : "short",
-            }).format(dt);
-            const isToday = dateKey === todayKey;
-            return (
-              <button
-                key={dateKey}
-                type="button"
-                className={`cal-day-head${isToday ? " is-today" : ""}`}
-                onClick={() => onSelectDateKey(dateKey)}
-              >
-                <span className="cal-day-weekday">{weekday}</span>
-                <span className="cal-day-num">{p.day}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div
-          className="cal-allday-row"
-          style={{ gridTemplateColumns: `54px minmax(0, 1fr)` }}
-        >
-          <div className="cal-allday-gutter">{t("All-day")}</div>
+      <div ref={scrollRef} className="cal-scroll-area">
+        <div className="cal-sticky-top">
           <div
-            className="cal-allday-track"
-            style={{ height: `${allDayHeight}px` }}
+            className="cal-day-headers"
+            style={{ gridTemplateColumns: `54px repeat(${visibleDateKeys.length}, minmax(0, 1fr))` }}
           >
-            <div
-              className="cal-allday-cells"
-              style={{ gridTemplateColumns: `repeat(${visibleDateKeys.length}, minmax(0, 1fr))` }}
-            >
-              {visibleDateKeys.map((dateKey) => (
-                <div
-                  key={dateKey}
-                  className="cal-allday-cell"
-                  onClick={() => {
-                    const nextDay = addDaysToDateKey(dateKey, 1);
-                    onCreateRange({
-                      isAllDay: true,
-                      startMs: Date.parse(`${dateKey}T00:00:00Z`) - 14 * 3_600_000,
-                      endMs: Date.parse(`${nextDay}T00:00:00Z`) + 14 * 3_600_000,
-                      startDate: dateKey,
-                      endDate: nextDay,
-                    });
-                  }}
-                />
-              ))}
+            <div className="cal-gutter-head" title={viewerTz}>
+              {tzOffsetLabel}
             </div>
-            {allDayBars.map((bar) => {
-              const color = bar.instance.event.colorOverride ?? bar.instance.calendar.color;
-              const leftPct = (bar.startCol / visibleDateKeys.length) * 100;
-              const widthPct = (bar.spanCols / visibleDateKeys.length) * 100;
+            {visibleDateKeys.map((dateKey) => {
+              const p = parseDateKey(dateKey);
+              const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12));
+              const weekday = new Intl.DateTimeFormat(intlLocale, {
+                timeZone: "UTC",
+                weekday: visibleDays === 1 ? "long" : "short",
+              }).format(dt);
+              const isToday = dateKey === todayKey;
               return (
                 <button
-                  key={`${bar.instance.instanceKey}-${bar.startCol}`}
+                  key={dateKey}
                   type="button"
-                  className={`cal-allday-bar${bar.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
-                  style={{
-                    left: `calc(${leftPct}% + 2px)`,
-                    width: `calc(${widthPct}% - 4px)`,
-                    top: `${3 + bar.lane * ALL_DAY_ROW_HEIGHT}px`,
-                    height: `${ALL_DAY_ROW_HEIGHT - 4}px`,
-                    ["--ev-color" as string]: color,
-                  }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenEvent(bar.instance);
-                  }}
+                  className={`cal-day-head${isToday ? " is-today" : ""}`}
+                  onClick={() => onSelectDateKey(dateKey)}
                 >
-                  {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
-                  <span className="cal-allday-title">{bar.instance.event.title}</span>
-                  {bar.instance.isRecurringInstance && <Repeat size={10} className="cal-ev-rec" />}
-                  {bar.continuesAfter && <span className="cal-bar-cont">›</span>}
+                  <span className="cal-day-weekday">{weekday}</span>
+                  <span className="cal-day-num">{p.day}</span>
                 </button>
               );
             })}
           </div>
-        </div>
-      </div>
 
-      <div ref={scrollRef} className="cal-scroll-area">
+          <div
+            className="cal-allday-row"
+            style={{ gridTemplateColumns: `54px minmax(0, 1fr)` }}
+          >
+            <div className="cal-allday-gutter">{t("All-day")}</div>
+            <div
+              className="cal-allday-track"
+              style={{ height: `${allDayHeight}px` }}
+            >
+              <div
+                className="cal-allday-cells"
+                style={{ gridTemplateColumns: `repeat(${visibleDateKeys.length}, minmax(0, 1fr))` }}
+              >
+                {visibleDateKeys.map((dateKey) => (
+                  <div
+                    key={dateKey}
+                    className="cal-allday-cell"
+                    onClick={() => {
+                      const nextDay = addDaysToDateKey(dateKey, 1);
+                      onCreateRange({
+                        isAllDay: true,
+                        startMs: Date.parse(`${dateKey}T00:00:00Z`) - 14 * 3_600_000,
+                        endMs: Date.parse(`${nextDay}T00:00:00Z`) + 14 * 3_600_000,
+                        startDate: dateKey,
+                        endDate: nextDay,
+                      });
+                    }}
+                  />
+                ))}
+              </div>
+              {allDayBars.map((bar) => {
+                const color = bar.instance.event.colorOverride ?? bar.instance.calendar.color;
+                const leftPct = (bar.startCol / visibleDateKeys.length) * 100;
+                const widthPct = (bar.spanCols / visibleDateKeys.length) * 100;
+                return (
+                  <button
+                    key={`${bar.instance.instanceKey}-${bar.startCol}`}
+                    type="button"
+                    className={`cal-allday-bar${bar.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
+                    style={{
+                      left: `calc(${leftPct}% + 2px)`,
+                      width: `calc(${widthPct}% - 4px)`,
+                      top: `${3 + bar.lane * ALL_DAY_ROW_HEIGHT}px`,
+                      height: `${ALL_DAY_ROW_HEIGHT - 4}px`,
+                      ["--ev-color" as string]: color,
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenEvent(bar.instance);
+                    }}
+                  >
+                    {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
+                    <span className="cal-allday-title">{bar.instance.event.title}</span>
+                    {bar.instance.isRecurringInstance && <Repeat size={10} className="cal-ev-rec" />}
+                    {bar.continuesAfter && <span className="cal-bar-cont">›</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
         <div
+          ref={bodyRef}
           className="cal-time-body"
           style={{
-            height: `${TOTAL_HEIGHT}px`,
+            height: `${totalHeight}px`,
             gridTemplateColumns: `54px minmax(0, 1fr)`,
           }}
         >
           <div className="cal-hours-gutter">
             {HOURS.map((hour) => (
-              <div key={hour} className="cal-hour-label" style={{ height: `${HOUR_HEIGHT}px` }}>
+              <div key={hour} className="cal-hour-label" style={{ height: `${hourHeight}px` }}>
                 {hour > 0 && <span>{`${String(hour).padStart(2, "0")}:00`}</span>}
               </div>
             ))}
@@ -424,7 +511,7 @@ export function TimeGrid({
           >
             <div className="cal-hour-lines" aria-hidden="true">
               {HOURS.map((hour) => (
-                <div key={hour} className="cal-hour-band" style={{ height: `${HOUR_HEIGHT}px` }}>
+                <div key={hour} className="cal-hour-band" style={{ height: `${hourHeight}px` }}>
                   <div className="cal-halfhour-line" />
                 </div>
               ))}
@@ -444,6 +531,7 @@ export function TimeGrid({
                     const leftPct = (seg.col / seg.totalCols) * 100;
                     const widthPct = (1 / seg.totalCols) * 100;
                     const durationMins = seg.endMinute - seg.startMinute;
+                    const segHeightPx = (durationMins / 60) * hourHeight;
                     const isDragged =
                       drag &&
                       drag.mode !== "create" &&
@@ -525,12 +613,12 @@ export function TimeGrid({
                               <span className="cal-ev-dot" title={t("Pending sync")} />
                             )}
                           </div>
-                          {durationMins >= 35 && seg.isStartSegment && (
+                          {segHeightPx >= 32 && seg.isStartSegment && (
                             <div className="cal-event-time">
                               {formatTimeRange(seg.instance.startMs, seg.instance.endMs, viewerTz)}
                             </div>
                           )}
-                          {durationMins >= 60 && seg.instance.event.location && (
+                          {segHeightPx >= 52 && seg.instance.event.location && (
                             <div className="cal-event-loc">{seg.instance.event.location}</div>
                           )}
                         </div>
