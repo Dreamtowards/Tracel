@@ -336,23 +336,28 @@ pub fn island_surface(
         .map_err(|e| e.to_string())
 }
 
-fn nearest_edge(rect: (f64, f64, f64, f64), area: Attachment, threshold: f64) -> Option<Edge> {
+fn nearest_edge(
+    rect: (f64, f64, f64, f64),
+    area: Attachment,
+    threshold: f64,
+    overshoot: f64,
+) -> Option<Edge> {
     let (x, y, width, height) = rect;
     let candidates = [
-        (Edge::Top, (y - area.y as f64).abs()),
+        (Edge::Top, y - area.y as f64),
         (
             Edge::Bottom,
-            (y + height - area.y as f64 - area.height as f64).abs(),
+            area.y as f64 + area.height as f64 - (y + height),
         ),
-        (Edge::Left, (x - area.x as f64).abs()),
+        (Edge::Left, x - area.x as f64),
         (
             Edge::Right,
-            (x + width - area.x as f64 - area.width as f64).abs(),
+            area.x as f64 + area.width as f64 - (x + width),
         ),
     ];
     candidates
         .into_iter()
-        .filter(|(_, d)| *d <= threshold)
+        .filter(|(_, d)| *d >= -overshoot && *d <= threshold)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(edge, _)| edge)
 }
@@ -437,7 +442,8 @@ pub fn island_snap(window: WebviewWindow, rect: HitRect) -> Result<bool, String>
         if let Some(edge) = nearest_edge(
             (x, y, rect.width * scale, rect.height * scale),
             attachment,
-            18.0 * scale,
+            4.0 * scale,
+            40.0 * scale,
         ) {
             attachment.edge = edge;
             *controller
@@ -755,32 +761,56 @@ mod tests {
             width: 1920,
             height: 1040,
         };
+        // Casual near-edge placement (including default 14px padding) stays floating.
         assert_eq!(
-            nearest_edge((-1500.0, 12.0, 460.0, 48.0), area, 18.0),
+            nearest_edge((-1500.0, 14.0, 460.0, 48.0), area, 4.0, 40.0),
+            None
+        );
+        assert_eq!(
+            nearest_edge((-1500.0, 6.0, 460.0, 48.0), area, 4.0, 40.0),
+            None
+        );
+        // Very close to an edge triggers notch.
+        assert_eq!(
+            nearest_edge((-1500.0, 3.0, 460.0, 48.0), area, 4.0, 40.0),
             Some(Edge::Top)
         );
         assert_eq!(
-            nearest_edge((-1500.0, 980.0, 460.0, 48.0), area, 18.0),
+            nearest_edge((-1500.0, 989.0, 460.0, 48.0), area, 4.0, 40.0),
             Some(Edge::Bottom)
         );
         assert_eq!(
-            nearest_edge((-1910.0, 200.0, 460.0, 320.0), area, 18.0),
+            nearest_edge((-1917.0, 200.0, 460.0, 320.0), area, 4.0, 40.0),
             Some(Edge::Left)
         );
         assert_eq!(
-            nearest_edge((-470.0, 200.0, 460.0, 320.0), area, 18.0),
+            nearest_edge((-463.0, 200.0, 460.0, 320.0), area, 4.0, 40.0),
+            Some(Edge::Right)
+        );
+        // Crossing past an edge triggers notch within overshoot limit, not far across monitors.
+        assert_eq!(
+            nearest_edge((-1500.0, -12.0, 460.0, 48.0), area, 4.0, 40.0),
+            Some(Edge::Top)
+        );
+        assert_eq!(
+            nearest_edge((-1500.0, 1005.0, 460.0, 48.0), area, 4.0, 40.0),
+            Some(Edge::Bottom)
+        );
+        assert_eq!(
+            nearest_edge((-1940.0, 200.0, 460.0, 320.0), area, 4.0, 40.0),
+            Some(Edge::Left)
+        );
+        assert_eq!(
+            nearest_edge((-440.0, 200.0, 460.0, 320.0), area, 4.0, 40.0),
             Some(Edge::Right)
         );
         assert_eq!(
-            nearest_edge((-1500.0, 100.0, 460.0, 320.0), area, 18.0),
+            nearest_edge((-1500.0, -80.0, 460.0, 320.0), area, 4.0, 40.0),
             None
         );
+        // Scaled threshold (e.g. 1.5x scale -> 6.0px).
         assert_eq!(
-            nearest_edge((-1500.0, 26.0, 460.0, 320.0), area, 18.0),
-            None
-        );
-        assert_eq!(
-            nearest_edge((-1500.0, 26.0, 460.0, 320.0), area, 27.0),
+            nearest_edge((-1500.0, 6.0, 460.0, 320.0), area, 6.0, 60.0),
             Some(Edge::Top)
         );
     }
