@@ -11,9 +11,10 @@ import {
   type QuotaRingBrand,
 } from "./quotaRingModel";
 import { ActivityRing } from "./QuotaRings";
-import { ArrowDown, ArrowUp, Gauge, Plug } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Gauge, HardDrive, Plug } from "lucide-react";
 import type { BatteryObservation } from "@tracel/timeline/desktop/platformTypes";
 import {
+  combinedIoRate,
   currentSample,
   focusCompactMinutes,
   groupedWidgets,
@@ -358,7 +359,13 @@ export function WidgetStrip({
       aria-label="常驻组件"
     >
       {groups.map((group) => {
-        const paired = group.id === "network" || group.id === "disk";
+        const ioKind =
+          group.id === "network" || group.id === "disk" ? group.id : null;
+        const paired = ioKind !== null && preferences.verboseWidgets !== false;
+        const ioTotal =
+          ioKind !== null && !paired
+            ? combinedIoRate(ioKind, snapshot, now)
+            : null;
         const rows: WidgetId[] =
           group.id === "network"
             ? ["networkUp", "networkDown"]
@@ -494,16 +501,23 @@ export function WidgetStrip({
               ? `电量 ${values[0].value}`
               : group.id === "gpu"
                 ? "GPU 占用（最高适配器）"
-                : label;
+                : ioTotal !== null
+                  ? group.id === "network"
+                    ? "网络总速率（上传 + 下载）"
+                    : "磁盘总速率（读取 + 写入）"
+                  : label;
         const navTarget =
           !editable && onNavigate ? widgetNavigateTarget(group.id) : null;
-        const itemClassName = `island-widget${paired ? " island-widget-pair" : ""}${meterId ? " island-widget-meter" : ""}${group.id === "battery" ? " island-widget-battery" : ""}${pureSummaryRing ? " island-provider-ring-only" : ""}${navTarget ? " is-clickable" : ""}`;
-        const itemAriaLabel = values
-          .map(
-            ({ id, value, detail }) =>
-              `${widgetLabels[id]} ${value}${detail ? ` ${detail}` : ""}`,
-          )
-          .join("，");
+        const itemClassName = `island-widget${paired ? " island-widget-pair" : ""}${ioTotal !== null ? " island-widget-io-total" : ""}${meterId ? " island-widget-meter" : ""}${group.id === "battery" ? " island-widget-battery" : ""}${pureSummaryRing ? " island-provider-ring-only" : ""}${navTarget ? " is-clickable" : ""}`;
+        const itemAriaLabel =
+          ioTotal !== null
+            ? `${group.id === "network" ? "网络总速率" : "磁盘总速率"} ${ioTotal}`
+            : values
+                .map(
+                  ({ id, value, detail }) =>
+                    `${widgetLabels[id]} ${value}${detail ? ` ${detail}` : ""}`,
+                )
+                .join("，");
         const itemBody = (
           <>
             {group.id === "battery" ? (
@@ -521,6 +535,12 @@ export function WidgetStrip({
               )
             ) : meterId ? (
               <MiniMeterRing id={meterId} percent={meterPercent} />
+            ) : ioTotal !== null ? (
+              group.id === "network" ? (
+                <ArrowUpDown size={13} aria-hidden="true" />
+              ) : (
+                <HardDrive size={13} aria-hidden="true" />
+              )
             ) : paired ? null : (
               <span>{label}</span>
             )}
@@ -549,6 +569,8 @@ export function WidgetStrip({
                   </span>
                 ))}
               </span>
+            ) : ioTotal !== null ? (
+              <strong>{ioTotal}</strong>
             ) : group.id === "battery" || pureSummaryRing ? null : meterId ? (
               <span className="island-widget-meter-values">
                 <strong>{values[0].value}</strong>

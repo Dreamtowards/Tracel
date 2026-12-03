@@ -181,9 +181,9 @@ pub async fn island_open(
 fn checked_size(width: f64, height: f64) -> Result<(f64, f64), String> {
     if !width.is_finite()
         || !height.is_finite()
-        || !(340.0..=800.0).contains(&width)
+        || !(220.0..=1600.0).contains(&width)
         // Height is measured from content by the frontend, not a user-selected size.
-        || !(64.0..=1400.0).contains(&height)
+        || !(48.0..=2200.0).contains(&height)
     {
         return Err("Invalid island size".into());
     }
@@ -815,12 +815,12 @@ mod tests {
     #[test]
     fn resize_values_stay_within_supported_dimensions() {
         assert!(checked_size(460.0, 320.0).is_ok());
-        assert!(checked_size(340.0, 112.0).is_ok());
-        assert!(checked_size(800.0, 1400.0).is_ok());
+        assert!(checked_size(255.0, 48.0).is_ok());
+        assert!(checked_size(1200.0, 2200.0).is_ok());
         assert!(checked_size(f64::NAN, 320.0).is_err());
         assert!(checked_size(100.0, 320.0).is_err());
-        assert!(checked_size(460.0, 63.0).is_err());
-        assert!(checked_size(460.0, 1401.0).is_err());
+        assert!(checked_size(460.0, 47.0).is_err());
+        assert!(checked_size(460.0, 2201.0).is_err());
     }
     #[cfg(windows)]
     #[test]

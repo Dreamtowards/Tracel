@@ -6,13 +6,12 @@ import {
 import { useEffect, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
+import { ShaderCanvas, shaderPresetOptions } from "./IslandBackdrop";
 import Spectrum from "./Spectrum";
 import { Slider } from "../components/ui/Slider";
 import { Select } from "../components/ui/Select";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
 import {
-  ArrowLeft,
-  ArrowRight,
   Battery,
   Cpu,
   ExternalLink,
@@ -22,6 +21,7 @@ import {
   LocateFixed,
   MemoryStick,
   Network,
+  Plus,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -81,7 +81,14 @@ export default function IslandSettings({
   const [previewAttached, setPreviewAttached] = useState(false);
   const [previewDock, setPreviewDock] = useState<"top" | "bottom">("top");
   const [previewHeight, setPreviewHeight] = useState(220);
+  const [dragOverWidget, setDragOverWidget] = useState<WidgetId | null>(null);
   const groups = groupedWidgets(preferences.widgets);
+  const availablePalette = palette.filter(
+    (item) =>
+      !groupMembers(item.id).some((member) =>
+        preferences.widgets.includes(member),
+      ),
+  );
 
   useEffect(() => {
     if (!islandNative) return;
@@ -120,7 +127,7 @@ export default function IslandSettings({
           ? {}
           : {
               dock: preferences.dock,
-              width: preferences.width,
+              width: Math.round(preferences.width * (preferences.scale / 100)),
             },
       );
       setOpened(!opened);
@@ -147,21 +154,6 @@ export default function IslandSettings({
     } finally {
       setLocateBusy(false);
     }
-  };
-
-  const moveWidget = (index: number, step: number) => {
-    const target = index + step;
-    if (target < 0 || target >= groups.length) return;
-    const before =
-      step < 0 ? groups[target].dragId : groups[target + 1]?.dragId;
-    change({
-      ...preferences,
-      widgets: reorderWidgetGroup(
-        preferences.widgets,
-        groups[index].dragId,
-        before,
-      ),
-    });
   };
 
   const dragWidget = (event: DragEvent, id: WidgetId) => {
@@ -280,117 +272,101 @@ export default function IslandSettings({
           <div>
             <h2 id="island-widget-title">收起时常驻组件</h2>
             <p className="island-card-desc">
-              点击添加或直接拖入上方预览，支持调整排列顺序。
+              直接拖动已选组件调整顺序，点击下方组件即可添加或拖入上方预览。
             </p>
           </div>
         </div>
 
-        <div className="island-widget-palette" aria-label="可添加组件">
-          {palette.map(({ id, label, Icon }) => {
-            const active = groupMembers(id).some((member) =>
-              preferences.widgets.includes(member),
-            );
-            return (
+        {groups.length > 0 && (
+          <ol className="island-widget-order" aria-label="组件顺序">
+            {groups.map(({ dragId: id }) => (
+              <li
+                key={id}
+                draggable
+                className={dragOverWidget === id ? "is-drag-over" : undefined}
+                onDragStart={(event) => dragWidget(event, id)}
+                onDragEnd={() => setDragOverWidget(null)}
+                onDragOver={(event) => {
+                  if (event.dataTransfer.types.includes(widgetMime)) {
+                    event.preventDefault();
+                    if (dragOverWidget !== id) setDragOverWidget(id);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dragOverWidget === id) setDragOverWidget(null);
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragOverWidget(null);
+                  const dragged = parseWidgetId(
+                    event.dataTransfer.getData(widgetMime),
+                  );
+                  if (dragged) {
+                    const base = [
+                      ...new Set([
+                        ...preferences.widgets,
+                        ...groupMembers(dragged),
+                      ]),
+                    ];
+                    const next = reorderWidgetGroup(base, dragged, id);
+                    change({ ...preferences, widgets: next });
+                  }
+                }}
+              >
+                <GripVertical size={13} aria-hidden="true" />
+                <span>{groupLabel(id)}</span>
+                <button
+                  type="button"
+                  aria-label={`移除${groupLabel(id)}`}
+                  onClick={() =>
+                    change({
+                      ...preferences,
+                      widgets: preferences.widgets.filter(
+                        (widget) => !groupMembers(id).includes(widget),
+                      ),
+                    })
+                  }
+                >
+                  <X size={12} />
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {availablePalette.length > 0 && (
+          <div className="island-widget-palette" aria-label="可添加组件">
+            {availablePalette.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
                 draggable
                 onDragStart={(event) => dragWidget(event, id)}
-                aria-pressed={active}
-                title="拖入预览，或点击添加"
+                title="点击添加，或拖入预览"
                 onClick={() =>
                   change({
                     ...preferences,
-                    widgets: active
-                      ? preferences.widgets.filter(
-                          (widget) => !groupMembers(id).includes(widget),
-                        )
-                      : [...preferences.widgets, ...groupMembers(id)],
+                    widgets: [...preferences.widgets, ...groupMembers(id)],
                   })
                 }
               >
-                <Icon size={14} aria-hidden="true" />
+                <Plus size={12} aria-hidden="true" />
+                <Icon size={13} aria-hidden="true" />
                 <span>{label}</span>
               </button>
-            );
-          })}
-        </div>
-
-        {preferences.widgets.length > 0 && (
-          <div className="island-widget-order-wrap">
-            <span className="island-subsection-label">当前顺序</span>
-            <ol className="island-widget-order" aria-label="组件顺序">
-              {groups.map(({ dragId: id }, index) => (
-                <li
-                  key={id}
-                  draggable
-                  onDragStart={(event) => dragWidget(event, id)}
-                  onDragOver={(event) => {
-                    if (event.dataTransfer.types.includes(widgetMime))
-                      event.preventDefault();
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-                    const dragged = parseWidgetId(
-                      event.dataTransfer.getData(widgetMime),
-                    );
-                    if (dragged) {
-                      const base = [
-                        ...new Set([
-                          ...preferences.widgets,
-                          ...groupMembers(dragged),
-                        ]),
-                      ];
-                      const next = reorderWidgetGroup(base, dragged, id);
-                      change({ ...preferences, widgets: next });
-                    }
-                  }}
-                >
-                  <GripVertical size={13} aria-hidden="true" />
-                  <span>{groupLabel(id)}</span>
-                  <div className="island-widget-order-actions">
-                    <button
-                      type="button"
-                      aria-label={`上移${groupLabel(id)}`}
-                      disabled={index === 0}
-                      onClick={() => moveWidget(index, -1)}
-                    >
-                      <ArrowLeft size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`下移${groupLabel(id)}`}
-                      disabled={index === groups.length - 1}
-                      onClick={() => moveWidget(index, 1)}
-                    >
-                      <ArrowRight size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`移除${groupLabel(id)}`}
-                      onClick={() =>
-                        change({
-                          ...preferences,
-                          widgets: preferences.widgets.filter(
-                            (widget) => !groupMembers(id).includes(widget),
-                          ),
-                        })
-                      }
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            ))}
           </div>
         )}
+
         <div className="island-widget-options">
           <div className="island-option-row">
             <div className="island-option-label">
               <label htmlFor="island-widget-verbose-switch">
                 显示详细参数
               </label>
+              <small>
+                开启后显示频率/容量，并将网络上下行、磁盘读写分开展示；关闭则合并速率之和
+              </small>
             </div>
             <Switch
               id="island-widget-verbose-switch"
@@ -456,6 +432,25 @@ export default function IslandSettings({
             </div>
             <div className="island-option-row">
               <div className="island-option-label">
+                <label id="island-scale-label">整体缩放</label>
+                <small>等比例缩放文字、图标、组件与间距</small>
+              </div>
+              <div className="island-padding-control">
+                <Slider
+                  aria-labelledby="island-scale-label"
+                  min={75}
+                  max={150}
+                  step={5}
+                  value={[preferences.scale]}
+                  onValueChange={([scale]) =>
+                    change({ ...preferences, scale })
+                  }
+                />
+                <span>{preferences.scale}%</span>
+              </div>
+            </div>
+            <div className="island-option-row">
+              <div className="island-option-label">
                 <label htmlFor="island-glass-switch">磨砂玻璃</label>
                 <small>使用桌面半透明合成材质</small>
               </div>
@@ -468,7 +463,7 @@ export default function IslandSettings({
             <div className="island-option-row">
               <div className="island-option-label">
                 <label htmlFor="island-shader-switch">动态背景</label>
-                <small>随曲目色调缓慢流动的背景纹理</small>
+                <small>在胶囊底层渲染流光溢彩动态纹理</small>
               </div>
               <Switch
                 id="island-shader-switch"
@@ -476,6 +471,45 @@ export default function IslandSettings({
                 onCheckedChange={(shader) => change({ ...preferences, shader })}
               />
             </div>
+            {preferences.shader && (
+              <div className="island-shader-picker-row">
+                <div className="island-option-label">
+                  <span>动态背景风格</span>
+                  <small>实时预览并切换不同的动态着色器效果</small>
+                </div>
+                <div
+                  className="island-shader-picker"
+                  role="radiogroup"
+                  aria-label="动态背景风格"
+                >
+                  {shaderPresetOptions.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={preferences.shaderStyle === option.id}
+                      onClick={() =>
+                        change({ ...preferences, shaderStyle: option.id })
+                      }
+                    >
+                      <span
+                        className="island-shader-swatch"
+                        style={{ background: option.fallback }}
+                      >
+                        <ShaderCanvas
+                          light={preferences.theme === "cream"}
+                          styleId={option.id}
+                          thumbnail
+                          className="island-shader-thumb-canvas"
+                        />
+                      </span>
+                      <strong>{option.name}</strong>
+                      <small>{option.description}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="island-option-row">
               <div className="island-option-label">
                 <label htmlFor="island-border-switch">灵动岛边框</label>

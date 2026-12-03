@@ -19,9 +19,11 @@ function IslandWindow() {
     change,
     error: preferenceError,
   } = useIslandPreferences();
+  const islandScale = preferences.scale / 100;
+  const visualWidth = Math.round(preferences.width * islandScale);
   const appliedSize = useRef({
-    width: preferences.width,
-    height: 320,
+    width: visualWidth,
+    height: Math.round(320 * islandScale),
   });
   const { snapshot, error } = useIslandSnapshot();
   const frame = useRef<HTMLElement>(null);
@@ -72,9 +74,13 @@ function IslandWindow() {
     const snap = async () => {
       if (!active || !frame.current) return;
       const b = frame.current.getBoundingClientRect();
-      const radius = parseFloat(
-        getComputedStyle(frame.current).borderTopLeftRadius,
-      );
+      const zoomFactor =
+        frame.current.offsetWidth > 0
+          ? b.width / frame.current.offsetWidth
+          : 1;
+      const radius =
+        parseFloat(getComputedStyle(frame.current).borderTopLeftRadius) *
+        zoomFactor;
       try {
         const done = await invoke<boolean>("island_snap", {
           rect: { x: b.x, y: b.y, width: b.width, height: b.height, radius },
@@ -115,17 +121,17 @@ function IslandWindow() {
     };
   }, []);
   useEffect(() => {
-    if (!islandNative || appliedSize.current.width === preferences.width)
+    if (!islandNative || appliedSize.current.width === visualWidth)
       return;
     appliedSize.current = {
-      width: preferences.width,
+      width: visualWidth,
       height: appliedSize.current.height,
     };
     void invoke("island_resize", {
       ...appliedSize.current,
       edge: preferences.dock === "bottom" ? "ne" : "se",
     }).catch(() => setWindowError("无法调整窗口大小"));
-  }, [preferences.width, preferences.dock]);
+  }, [visualWidth, preferences.dock]);
   useEffect(() => {
     if (!islandNative || appliedDock.current === preferences.dock) return;
     appliedDock.current = preferences.dock;
@@ -147,9 +153,13 @@ function IslandWindow() {
       }
       pending = true;
       const bounds = frame.current.getBoundingClientRect();
-      const radius = parseFloat(
-        getComputedStyle(frame.current).borderTopLeftRadius,
-      );
+      const zoomFactor =
+        frame.current.offsetWidth > 0
+          ? bounds.width / frame.current.offsetWidth
+          : 1;
+      const radius =
+        parseFloat(getComputedStyle(frame.current).borderTopLeftRadius) *
+        zoomFactor;
       try {
         await surfaceReady.current;
         await invoke("island_hit_region", {
@@ -197,7 +207,7 @@ function IslandWindow() {
       window.removeEventListener("resize", schedule);
       cancelAnimationFrame(raf);
     };
-  }, [preferences.dock, attachment]);
+  }, [preferences.dock, preferences.scale, attachment]);
   return (
     <div className={`island-viewport dock-${preferences.dock}`}>
       <Island

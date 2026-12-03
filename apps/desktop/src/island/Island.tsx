@@ -303,11 +303,21 @@ export default function Island({
       setSize(next);
     }
   }, [preferences.width]);
+  const islandScale = preferences.scale / 100;
+  const islandScaleRef = useRef(islandScale);
+  islandScaleRef.current = islandScale;
   const applySize = (next: typeof size, edge: ResizeEdge) => {
     sizeRef.current = next;
     setSize(next);
     if (!onResize) return;
-    resizeQueued.current = { size: next, edge };
+    const scale = islandScaleRef.current;
+    resizeQueued.current = {
+      size: {
+        width: Math.round(next.width * scale),
+        height: Math.max(48, Math.ceil(next.height * scale)),
+      },
+      edge,
+    };
     const flush = async () => {
       if (resizePending.current || !resizeQueued.current) return;
       const request = resizeQueued.current;
@@ -325,6 +335,10 @@ export default function Island({
     };
     void flush();
   };
+  useEffect(() => {
+    if (!onResize) return;
+    applyRef.current(sizeRef.current, "se");
+  }, [islandScale]);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -503,7 +517,7 @@ export default function Island({
       return sum + gap + 24;
     }
     if (group.id === "network" || group.id === "disk") {
-      return sum + gap + 66;
+      return sum + gap + (preferences.verboseWidgets ? 66 : 58);
     }
     if (group.id === "cpu" || group.id === "gpu" || group.id === "memory") {
       return sum + gap + (preferences.verboseWidgets ? 58 : 48);
@@ -528,8 +542,7 @@ export default function Island({
   useLayoutEffect(() => {
     const node = localFrame.current;
     if (!node) return;
-    const rect = node.getBoundingClientRect();
-    syncAttachmentShape.current(node, rect.width, rect.height);
+    syncAttachmentShape.current(node, node.offsetWidth, node.offsetHeight);
   }, [
     attachment,
     expanded,
@@ -538,6 +551,7 @@ export default function Island({
     compactWidth,
     compactHeight,
     preferences.showBorder,
+    islandScale,
   ]);
   useEffect(() => {
     const content = contentRef.current,
@@ -548,7 +562,12 @@ export default function Island({
       try {
         const range = document.createRange();
         range.selectNodeContents(el);
-        return Math.ceil(range.getBoundingClientRect().width);
+        const frame = localFrame.current;
+        const zoomFactor =
+          frame && frame.offsetWidth > 0
+            ? frame.getBoundingClientRect().width / frame.offsetWidth
+            : 1;
+        return Math.ceil(range.getBoundingClientRect().width / zoomFactor);
       } catch {
         return el.scrollWidth;
       }
@@ -623,6 +642,7 @@ export default function Island({
     preferences.widgetLayout,
     preferences.compactQuotaLabels,
     preferences.verboseWidgets,
+    islandScale,
     compactMusic,
     hasCompactLyrics,
     media.snapshot?.track?.key,
@@ -811,6 +831,7 @@ export default function Island({
       data-widget-layout={preferences.widgetLayout}
       style={
         {
+          "--island-scale": String(islandScale),
           "--island-width": `${size.width}px`,
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,

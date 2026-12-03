@@ -7,6 +7,14 @@ import type {
 import type { QuotaStatus } from "@tracel/quota/local";
 
 export type IslandPage = "media" | "shelf" | "overview" | "quota" | "focus";
+export const shaderStyles = [
+  "aurora",
+  "iridescent",
+  "nebula",
+  "prism",
+  "ocean",
+] as const;
+export type ShaderStyle = (typeof shaderStyles)[number];
 export const focusDurations = [15, 25, 45, 60] as const;
 export type FocusDurationMinutes = (typeof focusDurations)[number];
 export type QuotaProviderId =
@@ -26,9 +34,11 @@ export type IslandPreferences = {
   dock: "top" | "bottom";
   theme: "midnight" | "cream";
   width: number;
+  scale: number;
   padding: number;
   glass: boolean;
   shader: boolean;
+  shaderStyle: ShaderStyle;
   showBorder: boolean;
   shaderBlur: number;
   overlayBlur: number;
@@ -55,9 +65,11 @@ export const defaultPreferences: IslandPreferences = {
   dock: "top",
   theme: "midnight",
   width: 460,
+  scale: 100,
   padding: 18,
   glass: false,
   shader: false,
+  shaderStyle: "aurora",
   showBorder: true,
   shaderBlur: 8,
   overlayBlur: 12,
@@ -97,6 +109,13 @@ function parsePage(value: unknown): IslandPage {
     value === "focus"
     ? value
     : "media";
+}
+
+function parseShaderStyle(value: unknown): ShaderStyle {
+  return typeof value === "string" &&
+    (shaderStyles as readonly string[]).includes(value)
+    ? (value as ShaderStyle)
+    : defaultPreferences.shaderStyle;
 }
 
 function parseFocusMinutes(value: unknown): FocusDurationMinutes {
@@ -155,9 +174,16 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       dock: value?.dock === "bottom" ? "bottom" : "top",
       theme: value?.theme === "cream" ? "cream" : "midnight",
       width: islandSize(value?.width, undefined).width,
+      scale: boundedRange(
+        value?.scale,
+        75,
+        150,
+        defaultPreferences.scale,
+      ),
       padding: defaultPreferences.padding,
       glass: value?.glass === true,
       shader: value?.shader === true,
+      shaderStyle: parseShaderStyle(value?.shaderStyle),
       showBorder: value?.showBorder !== false,
       shaderBlur: boundedBlur(value?.shaderBlur, defaultPreferences.shaderBlur),
       overlayBlur: boundedBlur(
@@ -527,6 +553,30 @@ export function byteRate(value: number | null | undefined) {
   if (value < 1024) return `${Math.round(value)} B/s`;
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB/s`;
   return `${(value / 1024 / 1024).toFixed(1)} MB/s`;
+}
+
+export function combinedIoRate(
+  kind: "network" | "disk",
+  snapshot: IslandSnapshot | null,
+  now: number,
+): string {
+  const sample = currentSample(snapshot, now);
+  const settings = snapshot?.collection.settings;
+  if (!sample || !settings) return "—";
+  if (kind === "network" && !settings.network) return "—";
+  if (kind === "disk" && !settings.disk) return "—";
+  const a =
+    kind === "network"
+      ? sample.networkSendBytesPerSecond
+      : sample.diskReadBytesPerSecond;
+  const b =
+    kind === "network"
+      ? sample.networkReceiveBytesPerSecond
+      : sample.diskWriteBytesPerSecond;
+  const aOk = a != null && Number.isFinite(a) && a >= 0;
+  const bOk = b != null && Number.isFinite(b) && b >= 0;
+  if (!aOk && !bOk) return "—";
+  return byteRate((aOk ? a : 0) + (bOk ? b : 0));
 }
 
 export function focusRemaining(deadline: number | null, now: number) {

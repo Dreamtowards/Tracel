@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   byteRate,
+  combinedIoRate,
   compactGhz,
   compactGigabytes,
   compactIslandWidth,
@@ -11,6 +12,7 @@ import {
   parsePreferences,
   percent,
   quotaCards,
+  shaderStyles,
   timerLabel,
   type IslandSnapshot,
   defaultPreferences,
@@ -657,4 +659,48 @@ test("widgetClickNavigation, focusMinutes and compact focus pill helpers validat
     focusVisible: true,
   });
   assert.equal(withFocus - baseWidth, 58);
+});
+
+test("combinedIoRate sums network and disk throughput safely and scale/shaderStyle preferences validate cleanly", () => {
+  const snapshot = {
+    collection: {
+      settings: {
+        enabled: true,
+        network: true,
+        disk: true,
+      },
+      latest: {
+        capturedAtMs: 20_000,
+        networkReceiveBytesPerSecond: 1536,
+        networkSendBytesPerSecond: 512,
+        diskReadBytesPerSecond: 0,
+        diskWriteBytesPerSecond: 2048,
+      },
+    },
+  } as IslandSnapshot;
+  assert.equal(combinedIoRate("network", snapshot, 22_000), "2.0 KB/s");
+  assert.equal(combinedIoRate("disk", snapshot, 22_000), "2.0 KB/s");
+  snapshot.collection.latest!.networkReceiveBytesPerSecond = null;
+  assert.equal(combinedIoRate("network", snapshot, 22_000), "512 B/s");
+  snapshot.collection.latest!.networkSendBytesPerSecond = null;
+  assert.equal(combinedIoRate("network", snapshot, 22_000), "—");
+  snapshot.collection.settings.disk = false;
+  assert.equal(combinedIoRate("disk", snapshot, 22_000), "—");
+
+  assert.equal(defaultPreferences.scale, 100);
+  assert.equal(defaultPreferences.shaderStyle, "aurora");
+  assert.equal(parsePreferences(JSON.stringify({ scale: 50 })).scale, 75);
+  assert.equal(parsePreferences(JSON.stringify({ scale: 220 })).scale, 150);
+  assert.equal(parsePreferences(JSON.stringify({ scale: 125 })).scale, 125);
+  assert.equal(parsePreferences(JSON.stringify({ scale: "bad" })).scale, 100);
+  for (const style of shaderStyles) {
+    assert.equal(
+      parsePreferences(JSON.stringify({ shaderStyle: style })).shaderStyle,
+      style,
+    );
+  }
+  assert.equal(
+    parsePreferences(JSON.stringify({ shaderStyle: "unknown" })).shaderStyle,
+    "aurora",
+  );
 });
