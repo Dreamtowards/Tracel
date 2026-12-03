@@ -9,10 +9,13 @@ import type { QuotaStatus } from "@tracel/quota/local";
 export type IslandPage = "media" | "shelf" | "overview" | "quota" | "focus";
 export const shaderStyles = [
   "aurora",
-  "iridescent",
+  "silk",
+  "ember",
+  "forest",
+  "ocean",
   "nebula",
   "prism",
-  "ocean",
+  "starfield",
 ] as const;
 export type ShaderStyle = (typeof shaderStyles)[number];
 export const focusDurations = [15, 25, 45, 60] as const;

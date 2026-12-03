@@ -894,16 +894,16 @@
 }
 .island-shader-picker {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .island-shader-picker button {
   appearance: none;
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  padding: 6px;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--fill-subtle, rgba(255, 255, 255, 0.04));
@@ -925,7 +925,9 @@
 .island-shader-swatch {
   position: relative;
   display: block;
-  height: 36px;
+  flex: none;
+  width: 44px;
+  height: 30px;
   border-radius: 6px;
   overflow: hidden;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
@@ -935,15 +937,32 @@
   height: 100%;
   display: block;
 }
-.island-shader-picker button strong {
-  font-size: 11.5px;
+.island-shader-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.island-shader-meta strong {
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.island-shader-picker button small {
+.island-shader-meta small {
   font-size: 10.5px;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--muted, #8b8b96);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 520px) {
+  .island-shader-picker {
+    grid-template-columns: 1fr;
+  }
 }
 .island-option-row:first-child {
   padding-top: 2px;

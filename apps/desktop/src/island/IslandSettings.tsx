@@ -552,7 +552,7 @@ export default function IslandSettings({
             <div className="island-option-row">
               <div className="island-option-label">
                 <label htmlFor="island-shader-switch">动态背景</label>
-                <small>在胶囊底层渲染流光溢彩动态纹理</small>
+                <small>在胶囊底层渲染柔和动态着色器纹理</small>
               </div>
               <Switch
                 id="island-shader-switch"
@@ -592,8 +592,10 @@ export default function IslandSettings({
                           className="island-shader-thumb-canvas"
                         />
                       </span>
-                      <strong>{option.name}</strong>
-                      <small>{option.description}</small>
+                      <span className="island-shader-meta">
+                        <strong>{option.name}</strong>
+                        <small>{option.description}</small>
+                      </span>
                     </button>
                   ))}
                 </div>
