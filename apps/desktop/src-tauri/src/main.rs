@@ -420,6 +420,7 @@ fn main() {
             calendar::calendar_notify_online,
             calendar::calendar_resolve_conflict,
             calendar::calendar_google_oauth_config_save,
+            calendar::calendar_google_oauth_config_clear,
             calendar::calendar_google_connect,
             calendar::calendar_google_cancel_connect,
             calendar::calendar_google_disconnect,

@@ -9,6 +9,7 @@ export function GoogleConnectDialog({
   supportsOAuth,
   bootstrap,
   onSaveConfig,
+  onClearConfig,
   onConnect,
   onCancelConnect,
   onClose,
@@ -17,6 +18,7 @@ export function GoogleConnectDialog({
   supportsOAuth: boolean;
   bootstrap: BootstrapPayload;
   onSaveConfig: (clientId: string, clientSecret: string) => Promise<void>;
+  onClearConfig: () => Promise<void>;
   onConnect: () => Promise<void>;
   onCancelConnect: () => Promise<void>;
   onClose: () => void;
@@ -57,6 +59,30 @@ export function GoogleConnectDialog({
       setBusy(false);
     }
   };
+
+  const handleClearConfig = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      await onClearConfig();
+      setClientId("");
+      setClientSecret("");
+      setEditingConfig(false);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sourceLabel =
+    bootstrap.oauthSource === "builtin"
+      ? t("Built-in OAuth")
+      : bootstrap.oauthSource === "env"
+        ? t("Environment OAuth")
+        : bootstrap.oauthSource === "custom"
+          ? t("Custom OAuth")
+          : t("OAuth configured");
 
   const handleConnect = async () => {
     setError("");
@@ -122,21 +148,40 @@ export function GoogleConnectDialog({
             <div className="cal-oauth-configured">
               <div className="cal-oauth-badge">
                 <Check size={13} />
-                <span>{t("OAuth configured")}</span>
+                <span>{sourceLabel}</span>
                 {bootstrap.oauthClientIdHint && (
                   <code>{bootstrap.oauthClientIdHint}</code>
                 )}
               </div>
-              <Button
-                variant="ghost"
-                className="cal-mini-btn"
-                onClick={() => setEditingConfig(true)}
-              >
-                {t("Change OAuth client")}
-              </Button>
+              <div className="cal-oauth-actions">
+                {bootstrap.oauthHasCustomConfig && (
+                  <Button
+                    variant="ghost"
+                    className="cal-mini-btn"
+                    disabled={busy}
+                    onClick={() => void handleClearConfig()}
+                  >
+                    {t("Clear custom config")}
+                  </Button>
+                )}
+                <Button
+                  variant="ghost"
+                  className="cal-mini-btn"
+                  disabled={busy}
+                  onClick={() => setEditingConfig(true)}
+                >
+                  {t("Change OAuth client")}
+                </Button>
+              </div>
             </div>
           ) : (
             <form className="cal-oauth-form" onSubmit={(e) => void handleSaveConfig(e)}>
+              {bootstrap.oauthConfigured && (
+                <div className="cal-oauth-current-hint">
+                  <span>{`${t("Active OAuth client")}: ${sourceLabel}`}</span>
+                  {bootstrap.oauthClientIdHint && <code>{bootstrap.oauthClientIdHint}</code>}
+                </div>
+              )}
               <div className="cal-form-row">
                 <label htmlFor="cal-oauth-id">{t("Client ID")}</label>
                 <input
@@ -160,10 +205,21 @@ export function GoogleConnectDialog({
                 />
               </div>
               <div className="cal-oauth-form-actions">
+                {bootstrap.oauthHasCustomConfig && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => void handleClearConfig()}
+                  >
+                    {t("Clear custom config")}
+                  </Button>
+                )}
                 {bootstrap.oauthConfigured && (
                   <Button
                     type="button"
                     variant="ghost"
+                    disabled={busy}
                     onClick={() => setEditingConfig(false)}
                   >
                     {t("Cancel")}

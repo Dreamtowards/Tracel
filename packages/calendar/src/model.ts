@@ -116,6 +116,8 @@ export interface BootstrapPayload {
   sync: SyncSummary;
   oauthConfigured: boolean;
   oauthClientIdHint: string | null;
+  oauthSource: "custom" | "env" | "builtin" | null;
+  oauthHasCustomConfig: boolean;
 }
 
 export interface ExpandedEventInstance {
@@ -158,6 +160,7 @@ export interface CalendarBackend {
   notifyOnline(): Promise<void>;
   resolveConflict(eventId: string, resolution: ConflictResolution): Promise<CalendarEvent>;
   saveGoogleOAuthConfig(clientId: string, clientSecret: string): Promise<BootstrapPayload>;
+  clearGoogleOAuthConfig(): Promise<BootstrapPayload>;
   connectGoogle(): Promise<BootstrapPayload>;
   cancelGoogleConnect(): Promise<void>;
   disconnectGoogle(accountId: string): Promise<BootstrapPayload>;

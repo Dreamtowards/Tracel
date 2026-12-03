@@ -222,15 +222,21 @@ impl Store {
         if sync.last_error.is_none() {
             sync.last_error = last_error;
         }
-        let client_cfg = self.effective_google_oauth_client()?;
-        let oauth_configured = client_cfg.is_some();
-        let oauth_client_id_hint = client_cfg.map(|c| mask_client_id(&c.client_id));
+        let oauth_has_custom_config = self.load_google_oauth_client_config()?.is_some();
+        let resolved = self.effective_google_oauth_client_with_source()?;
+        let oauth_configured = resolved.is_some();
+        let oauth_client_id_hint = resolved
+            .as_ref()
+            .map(|(c, _)| mask_client_id(&c.client_id));
+        let oauth_source = resolved.map(|(_, src)| src.to_string());
         Ok(BootstrapPayload {
             accounts,
             calendars,
             sync,
             oauth_configured,
             oauth_client_id_hint,
+            oauth_source,
+            oauth_has_custom_config,
         })
     }
 
@@ -425,7 +431,19 @@ impl Store {
         self.load_secret(GOOGLE_CLIENT_CONFIG_SECRET_KEY)
     }
 
-    pub fn effective_google_oauth_client(&self) -> Result<Option<GoogleOAuthClientConfig>, String> {
+    pub fn clear_google_oauth_client_config(&self) -> Result<(), String> {
+        self.0
+            .execute(
+                "DELETE FROM calendar_secrets WHERE key = ?1",
+                [GOOGLE_CLIENT_CONFIG_SECRET_KEY],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn effective_google_oauth_client_with_source(
+        &self,
+    ) -> Result<Option<(GoogleOAuthClientConfig, &'static str)>, String> {
         let saved = self.load_google_oauth_client_config()?;
         let runtime_id = std::env::var("TRACEL_GOOGLE_CLIENT_ID").ok();
         let runtime_secret = std::env::var("TRACEL_GOOGLE_CLIENT_SECRET").ok();
@@ -436,6 +454,12 @@ impl Store {
             option_env!("TRACEL_GOOGLE_CLIENT_ID"),
             option_env!("TRACEL_GOOGLE_CLIENT_SECRET"),
         ))
+    }
+
+    pub fn effective_google_oauth_client(&self) -> Result<Option<GoogleOAuthClientConfig>, String> {
+        Ok(self
+            .effective_google_oauth_client_with_source()?
+            .map(|(cfg, _)| cfg))
     }
 
     pub fn save_account_tokens(&self, account_id: &str, tokens: &OAuthTokens) -> Result<(), String> {
@@ -2339,27 +2363,31 @@ fn resolve_google_oauth_client(
     runtime_secret: Option<String>,
     builtin_id: Option<&str>,
     builtin_secret: Option<&str>,
-) -> Option<GoogleOAuthClientConfig> {
+) -> Option<(GoogleOAuthClientConfig, &'static str)> {
     let saved_cfg = saved.and_then(|c| normalize_oauth_pair(&c.client_id, &c.client_secret));
     let runtime_cfg =
         runtime_id.and_then(|id| normalize_oauth_pair(&id, runtime_secret.as_deref().unwrap_or("")));
     let builtin_cfg =
         builtin_id.and_then(|id| normalize_oauth_pair(id, builtin_secret.unwrap_or("")));
 
-    let candidates = [saved_cfg, runtime_cfg, builtin_cfg];
-    if let Some(complete) = candidates
+    let candidates = [
+        saved_cfg.map(|c| (c, "custom")),
+        runtime_cfg.map(|c| (c, "env")),
+        builtin_cfg.map(|c| (c, "builtin")),
+    ];
+    if let Some((complete, src)) = candidates
         .iter()
         .flatten()
-        .find(|c| !c.client_secret.is_empty())
+        .find(|(c, _)| !c.client_secret.is_empty())
     {
-        return Some(complete.clone());
+        return Some((complete.clone(), *src));
     }
     candidates.into_iter().flatten().next()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_google_oauth_client;
+    use super::{resolve_google_oauth_client, Store};
     use crate::secrets::GoogleOAuthClientConfig;
 
     #[test]
@@ -2377,7 +2405,7 @@ mod tests {
                 Some("builtin-id"),
                 Some("builtin-secret"),
             ),
-            Some(saved),
+            Some((saved, "custom")),
         );
 
         // Runtime overrides builtin (and blank saved is ignored).
@@ -2392,10 +2420,13 @@ mod tests {
                 Some("builtin-id"),
                 Some("builtin-secret"),
             ),
-            Some(GoogleOAuthClientConfig {
-                client_id: "runtime-id".into(),
-                client_secret: "runtime-secret".into(),
-            }),
+            Some((
+                GoogleOAuthClientConfig {
+                    client_id: "runtime-id".into(),
+                    client_secret: "runtime-secret".into(),
+                },
+                "env",
+            )),
         );
 
         // Builtin is used when neither saved nor runtime is present.
@@ -2407,10 +2438,13 @@ mod tests {
                 Some(" builtin-id "),
                 Some(" builtin-secret "),
             ),
-            Some(GoogleOAuthClientConfig {
-                client_id: "builtin-id".into(),
-                client_secret: "builtin-secret".into(),
-            }),
+            Some((
+                GoogleOAuthClientConfig {
+                    client_id: "builtin-id".into(),
+                    client_secret: "builtin-secret".into(),
+                },
+                "builtin",
+            )),
         );
 
         // Stale saved config without secret falls back to complete builtin config.
@@ -2425,10 +2459,13 @@ mod tests {
                 Some("builtin-id"),
                 Some("builtin-secret"),
             ),
-            Some(GoogleOAuthClientConfig {
-                client_id: "builtin-id".into(),
-                client_secret: "builtin-secret".into(),
-            }),
+            Some((
+                GoogleOAuthClientConfig {
+                    client_id: "builtin-id".into(),
+                    client_secret: "builtin-secret".into(),
+                },
+                "builtin",
+            )),
         );
 
         // If no tier has a secret, highest-priority tier with client_id is returned.
@@ -2443,10 +2480,13 @@ mod tests {
                 Some("builtin-id-no-secret"),
                 None,
             ),
-            Some(GoogleOAuthClientConfig {
-                client_id: "saved-id-no-secret".into(),
-                client_secret: "".into(),
-            }),
+            Some((
+                GoogleOAuthClientConfig {
+                    client_id: "saved-id-no-secret".into(),
+                    client_secret: "".into(),
+                },
+                "custom",
+            )),
         );
 
         // Blank builtin returns None.
@@ -2454,5 +2494,35 @@ mod tests {
             resolve_google_oauth_client(None, None, None, Some(" "), Some("secret")),
             None,
         );
+    }
+
+    #[test]
+    fn store_save_and_clear_google_oauth_client_config() {
+        let dir = std::env::temp_dir().join(format!(
+            "tracel-cal-oauth-clear-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("calendar.sqlite3");
+        let store = Store::open(&db).unwrap();
+
+        assert!(store.load_google_oauth_client_config().unwrap().is_none());
+        store
+            .save_google_oauth_client_config(&GoogleOAuthClientConfig {
+                client_id: "custom-client.apps.googleusercontent.com".into(),
+                client_secret: "GOCSPX-custom".into(),
+            })
+            .unwrap();
+        let boot_saved = store.bootstrap(false, None).unwrap();
+        assert!(boot_saved.oauth_has_custom_config);
+        assert_eq!(boot_saved.oauth_source.as_deref(), Some("custom"));
+
+        store.clear_google_oauth_client_config().unwrap();
+        assert!(store.load_google_oauth_client_config().unwrap().is_none());
+        let boot_cleared = store.bootstrap(false, None).unwrap();
+        assert!(!boot_cleared.oauth_has_custom_config);
+
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

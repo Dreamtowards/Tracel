@@ -152,6 +152,8 @@ pub struct BootstrapPayload {
     pub sync: SyncSummary,
     pub oauth_configured: bool,
     pub oauth_client_id_hint: Option<String>,
+    pub oauth_source: Option<String>,
+    pub oauth_has_custom_config: bool,
 }
 
 /// Computes padded UTC millisecond bounds [start_ms, end_ms) for an all-day date span

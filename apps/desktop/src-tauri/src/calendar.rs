@@ -447,6 +447,22 @@ pub async fn calendar_google_oauth_config_save(
 }
 
 #[tauri::command]
+pub async fn calendar_google_oauth_config_clear(
+    state: tauri::State<'_, CalendarService>,
+) -> Result<BootstrapPayload, String> {
+    let db_path = state.db_path.clone();
+    let syncing = state.is_syncing();
+    let last_error = state.current_error();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = Store::open(&db_path)?;
+        store.clear_google_oauth_client_config()?;
+        store.bootstrap(syncing, last_error)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn calendar_google_connect(
     state: tauri::State<'_, CalendarService>,
 ) -> Result<BootstrapPayload, String> {

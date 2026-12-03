@@ -178,6 +178,8 @@ export function createBrowserCalendarBackend(
     },
     oauthConfigured: false,
     oauthClientIdHint: null,
+    oauthSource: null,
+    oauthHasCustomConfig: false,
   });
 
   return {
@@ -463,6 +465,9 @@ export function createBrowserCalendarBackend(
       throw new Error("Preview mode does not support remote conflicts");
     },
     async saveGoogleOAuthConfig() {
+      throw new Error("Google Calendar OAuth requires the Windows desktop client");
+    },
+    async clearGoogleOAuthConfig() {
       throw new Error("Google Calendar OAuth requires the Windows desktop client");
     },
     async connectGoogle() {

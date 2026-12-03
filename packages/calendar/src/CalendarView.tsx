@@ -57,6 +57,8 @@ const EMPTY_BOOTSTRAP: BootstrapPayload = {
   },
   oauthConfigured: false,
   oauthClientIdHint: null,
+  oauthSource: null,
+  oauthHasCustomConfig: false,
 };
 
 type PendingScopedAction =
@@ -771,6 +773,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         bootstrap={bootstrap}
         onSaveConfig={async (clientId, clientSecret) => {
           const next = await backend.saveGoogleOAuthConfig(clientId, clientSecret);
+          setBootstrap(next);
+        }}
+        onClearConfig={async () => {
+          const next = await backend.clearGoogleOAuthConfig();
           setBootstrap(next);
         }}
         onConnect={async () => {

@@ -103,6 +103,10 @@ export function createDesktopCalendarBackend(): CalendarBackend {
       });
     },
 
+    clearGoogleOAuthConfig() {
+      return invoke<BootstrapPayload>("calendar_google_oauth_config_clear");
+    },
+
     connectGoogle() {
       return invoke<BootstrapPayload>("calendar_google_connect");
     },
