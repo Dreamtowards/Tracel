@@ -91,4 +91,7 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Reset": "重置",
   "1–9 · Ctrl+Shift+Scroll": "1–9 · Ctrl+Shift+滚轮",
   "Ctrl+Scroll": "Ctrl+滚轮",
+  "Week {count}": "第{count}周",
+  "Time format": "时间格式",
+  "24-hour": "24小时",
 };

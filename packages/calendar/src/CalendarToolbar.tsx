@@ -1,6 +1,7 @@
 import { useI18n } from "@tracel/timeline";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
+import { Slider } from "@tracel/timeline/desktop/components/ui/Slider";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
 import {
   AlertTriangle,
@@ -28,61 +29,29 @@ function formatPeriodTitle(
   visibleDays: number,
   visibleDateKeys: readonly string[],
   anchorDateKey: string,
-  showWeekNumber: boolean,
   locale: string,
 ): string {
-  const intlLocale = locale.startsWith("zh") ? "zh-CN" : "en-US";
-  const weekNum = getIsoWeekNumber(visibleDateKeys[0] ?? anchorDateKey);
-  const weekSuffix = showWeekNumber
-    ? locale.startsWith("zh")
-      ? ` · 第${weekNum}周`
-      : ` · W${weekNum}`
-    : "";
-
   if (visibleDays === 1) {
     const p = parseDateKey(anchorDateKey);
     const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12));
-    const dateLabel = new Intl.DateTimeFormat(intlLocale, {
+    const intlLocale = locale.startsWith("zh") ? "zh-CN" : "en-US";
+    const weekday = new Intl.DateTimeFormat(intlLocale, {
       timeZone: "UTC",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
       weekday: "short",
     }).format(dt);
-    return `${dateLabel}${weekSuffix}`;
+    return `${p.year}.${String(p.month).padStart(2, "0")}.${String(p.day).padStart(2, "0")} ${weekday}`;
   }
 
   const first = parseDateKey(visibleDateKeys[0] ?? anchorDateKey);
   const last = parseDateKey(visibleDateKeys[visibleDateKeys.length - 1] ?? anchorDateKey);
-  const firstDt = new Date(Date.UTC(first.year, first.month - 1, first.day, 12));
-  const lastDt = new Date(Date.UTC(last.year, last.month - 1, last.day, 12));
-
-  if (locale.startsWith("zh")) {
-    const startYm = `${first.year}年${first.month}月`;
-    const endYm =
-      first.year === last.year
-        ? first.month === last.month
-          ? ""
-          : `–${last.month}月`
-        : `–${last.year}年${last.month}月`;
-    return `${startYm}${endYm}${weekSuffix}`;
+  const startYm = `${first.year}.${String(first.month).padStart(2, "0")}`;
+  if (first.year === last.year && first.month === last.month) {
+    return startYm;
   }
-
-  const startLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    month: "short",
-    year: first.year === last.year ? undefined : "numeric",
-  }).format(firstDt);
-  const endLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    month: first.month === last.month ? undefined : "short",
-    year: "numeric",
-  }).format(lastDt);
-  const rangeLabel =
-    first.year === last.year && first.month === last.month
-      ? endLabel
-      : `${startLabel} – ${endLabel}`;
-  return `${rangeLabel}${weekSuffix}`;
+  if (first.year === last.year) {
+    return `${startYm}–${String(last.month).padStart(2, "0")}`;
+  }
+  return `${startYm}–${last.year}.${String(last.month).padStart(2, "0")}`;
 }
 
 export function CalendarToolbar({
@@ -92,6 +61,8 @@ export function CalendarToolbar({
   onShowWeekNumberChange,
   hourHeight,
   onHourHeightChange,
+  use24Hour,
+  onUse24HourChange,
   anchorDateKey,
   visibleDateKeys,
   sidebarOpen,
@@ -113,6 +84,8 @@ export function CalendarToolbar({
   onShowWeekNumberChange: (show: boolean) => void;
   hourHeight: number;
   onHourHeightChange: (height: number) => void;
+  use24Hour: boolean;
+  onUse24HourChange: (use24Hour: boolean) => void;
   anchorDateKey: string;
   visibleDateKeys: readonly string[];
   sidebarOpen: boolean;
@@ -132,13 +105,8 @@ export function CalendarToolbar({
   const remoteAccounts = accounts.filter((a) => a.provider !== "local");
   const hasRemote = remoteAccounts.length > 0;
   const needsReauth = remoteAccounts.some((a) => a.status === "reauth_required");
-  const title = formatPeriodTitle(
-    visibleDays,
-    visibleDateKeys,
-    anchorDateKey,
-    showWeekNumber,
-    locale,
-  );
+  const title = formatPeriodTitle(visibleDays, visibleDateKeys, anchorDateKey, locale);
+  const weekNum = getIsoWeekNumber(visibleDateKeys[0] ?? anchorDateKey);
   const isCustomDays = visibleDays !== 1 && visibleDays !== 7;
 
   return (
@@ -180,6 +148,11 @@ export function CalendarToolbar({
         </div>
 
         <h1 className="cal-period-title">{title}</h1>
+        {showWeekNumber && (
+          <span className="cal-week-pill" title={t("Week {count}", { count: weekNum })}>
+            {weekNum}
+          </span>
+        )}
       </div>
 
       <div className="cal-toolbar-right">
@@ -299,6 +272,28 @@ export function CalendarToolbar({
               />
             </div>
 
+            <div className="cal-settings-row">
+              <span>{t("Time format")}</span>
+              <div className="cal-time-format-switch" role="group" aria-label={t("Time format")}>
+                <button
+                  type="button"
+                  className={use24Hour ? "active" : ""}
+                  aria-pressed={use24Hour}
+                  onClick={() => onUse24HourChange(true)}
+                >
+                  {t("24-hour")}
+                </button>
+                <button
+                  type="button"
+                  className={!use24Hour ? "active" : ""}
+                  aria-pressed={!use24Hour}
+                  onClick={() => onUse24HourChange(false)}
+                >
+                  AM/PM
+                </button>
+              </div>
+            </div>
+
             <div className="cal-settings-block">
               <div className="cal-settings-head">
                 <span>{t("Visible days")}</span>
@@ -345,14 +340,15 @@ export function CalendarToolbar({
                 <small>{t("Ctrl+Scroll")}</small>
               </div>
               <div className="cal-zoom-control">
-                <input
-                  type="range"
+                <Slider
                   aria-label={t("Hour height")}
                   min={MIN_HOUR_HEIGHT}
                   max={MAX_HOUR_HEIGHT}
                   step={4}
-                  value={hourHeight}
-                  onChange={(e) => onHourHeightChange(Number(e.target.value))}
+                  value={[hourHeight]}
+                  onValueChange={([next]) => {
+                    if (typeof next === "number") onHourHeightChange(next);
+                  }}
                 />
                 <span className="cal-zoom-value">{`${hourHeight}px`}</span>
                 {hourHeight !== DEFAULT_HOUR_HEIGHT && (

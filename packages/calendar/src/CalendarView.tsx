@@ -41,6 +41,7 @@ const DAYS_PREF_KEY = "tracel.calendar.days";
 const SIDEBAR_PREF_KEY = "tracel.calendar.sidebar";
 const WEEKNUM_PREF_KEY = "tracel.calendar.showWeekNumber";
 const HOUR_HEIGHT_PREF_KEY = "tracel.calendar.hourHeight";
+const TIME_FORMAT_PREF_KEY = "tracel.calendar.use24Hour";
 const EVENT_CACHE_PAD_MS = 28 * 86_400_000;
 const EVENT_CACHE_MARGIN_MS = 3 * 86_400_000;
 
@@ -113,6 +114,9 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   );
   const [hourHeight, setHourHeight] = useState<number>(() =>
     readPref(HOUR_HEIGHT_PREF_KEY, DEFAULT_HOUR_HEIGHT, (r) => clampHourHeight(Number(r))),
+  );
+  const [use24Hour, setUse24Hour] = useState<boolean>(() =>
+    readPref(TIME_FORMAT_PREF_KEY, true, (r) => r !== "false"),
   );
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
@@ -281,6 +285,15 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     setHourHeight(clamped);
     try {
       localStorage.setItem(HOUR_HEIGHT_PREF_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setUse24HourAndPersist = useCallback((next: boolean) => {
+    setUse24Hour(next);
+    try {
+      localStorage.setItem(TIME_FORMAT_PREF_KEY, String(next));
     } catch {
       // ignore
     }
@@ -642,6 +655,8 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         onShowWeekNumberChange={setShowWeekNumberAndPersist}
         hourHeight={hourHeight}
         onHourHeightChange={setHourHeightAndPersist}
+        use24Hour={use24Hour}
+        onUse24HourChange={setUse24HourAndPersist}
         anchorDateKey={anchorDateKey}
         visibleDateKeys={visibleDateKeys}
         sidebarOpen={sidebarOpen}
@@ -696,6 +711,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         <TimeGrid
           visibleDays={visibleDays}
           hourHeight={hourHeight}
+          use24Hour={use24Hour}
           onHourHeightChange={setHourHeightAndPersist}
           onVisibleDaysChange={setVisibleDaysAndPersist}
           onPanDays={handlePanDays}

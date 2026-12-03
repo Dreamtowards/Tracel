@@ -7,6 +7,8 @@ import {
   addDaysToDateKey,
   clampHourHeight,
   clampVisibleDays,
+  formatClock,
+  formatHourLabel,
   formatMinutesAsClock,
   getTimeZoneShortOffset,
   getZonedParts,
@@ -80,17 +82,16 @@ function minuteToUtcMs(dateKey: string, minute: number, viewerTz: string): numbe
   return zonedPartsToUtcMs({ year, month, day, hour: h, minute: m, second: 0 }, viewerTz);
 }
 
-function formatTimeRange(startMs: number, endMs: number, tz: string): string {
+function formatTimeRange(startMs: number, endMs: number, tz: string, use24Hour: boolean): string {
   const s = getZonedParts(startMs, tz);
   const e = getZonedParts(endMs, tz);
-  const sStr = `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")}`;
-  const eStr = `${String(e.hour).padStart(2, "0")}:${String(e.minute).padStart(2, "0")}`;
-  return `${sStr} – ${eStr}`;
+  return `${formatClock(s.hour, s.minute, use24Hour)} – ${formatClock(e.hour, e.minute, use24Hour)}`;
 }
 
 export function TimeGrid({
   visibleDays,
   hourHeight,
+  use24Hour,
   onHourHeightChange,
   onVisibleDaysChange,
   onPanDays,
@@ -107,6 +108,7 @@ export function TimeGrid({
 }: {
   visibleDays: number;
   hourHeight: number;
+  use24Hour: boolean;
   onHourHeightChange: (next: number) => void;
   onVisibleDaysChange: (next: number) => void;
   onPanDays: (deltaDays: number) => void;
@@ -668,7 +670,7 @@ export function TimeGrid({
           <div className="cal-hours-gutter">
             {HOURS.map((hour) => (
               <div key={hour} className="cal-hour-label" style={{ height: `${hourHeight}px` }}>
-                {hour > 0 && <span>{`${String(hour).padStart(2, "0")}:00`}</span>}
+                {hour > 0 && <span>{formatHourLabel(hour, use24Hour)}</span>}
               </div>
             ))}
           </div>
@@ -789,7 +791,7 @@ export function TimeGrid({
                           </div>
                           {segHeightPx >= 32 && seg.isStartSegment && (
                             <div className="cal-event-time">
-                              {formatTimeRange(seg.instance.startMs, seg.instance.endMs, viewerTz)}
+                              {formatTimeRange(seg.instance.startMs, seg.instance.endMs, viewerTz, use24Hour)}
                             </div>
                           )}
                           {segHeightPx >= 52 && seg.instance.event.location && (
@@ -840,6 +842,7 @@ export function TimeGrid({
                       }
                       title={t("New event")}
                       color="#79d8bd"
+                      use24Hour={use24Hour}
                     />
                   )}
 
@@ -849,6 +852,7 @@ export function TimeGrid({
                       endMinute={Math.min(1440, drag.previewStartMinute + drag.durationMinutes)}
                       title={drag.instance.event.title}
                       color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                      use24Hour={use24Hour}
                     />
                   )}
 
@@ -858,6 +862,7 @@ export function TimeGrid({
                       endMinute={drag.previewEndMinute}
                       title={drag.instance.event.title}
                       color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                      use24Hour={use24Hour}
                     />
                   )}
 
@@ -867,6 +872,7 @@ export function TimeGrid({
                       endMinute={drag.endMinute}
                       title={drag.instance.event.title}
                       color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                      use24Hour={use24Hour}
                     />
                   )}
 
@@ -895,11 +901,13 @@ function DragGhost({
   endMinute,
   title,
   color,
+  use24Hour,
 }: {
   startMinute: number;
   endMinute: number;
   title: string;
   color: string;
+  use24Hour: boolean;
 }) {
   const topPct = (startMinute / 1440) * 100;
   const heightPct = Math.max(1.04, ((endMinute - startMinute) / 1440) * 100);
@@ -919,7 +927,7 @@ function DragGhost({
           <span className="cal-event-title">{title}</span>
         </div>
         <div className="cal-event-time">
-          {`${formatMinutesAsClock(startMinute)} – ${formatMinutesAsClock(endMinute)}`}
+          {`${formatMinutesAsClock(startMinute, use24Hour)} – ${formatMinutesAsClock(endMinute, use24Hour)}`}
         </div>
       </div>
     </div>

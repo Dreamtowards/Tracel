@@ -205,6 +205,17 @@ export function CalendarSidebar({
           selected={selectedDate}
           month={month}
           onMonthChange={setMonth}
+          formatters={{
+            formatCaption: (date) =>
+              `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}`,
+          }}
+          components={{
+            WeekNumber: ({ week, ...thProps }) => (
+              <th {...thProps}>
+                <span className="cal-mini-weeknum">{week.weekNumber}</span>
+              </th>
+            ),
+          }}
           onSelect={(day) => {
             if (!day) return;
             onSelectDateKey(

@@ -222,11 +222,31 @@ export function allDayInclusiveToExclusive(inclusiveEndDate: string): string {
   return addDaysToDateKey(inclusiveEndDate, 1);
 }
 
-export function formatMinutesAsClock(minutes: number): string {
+export function formatClock(hour: number, minute: number, use24Hour = true): string {
+  if (use24Hour) {
+    return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  }
+  const h24 = ((hour % 24) + 24) % 24;
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${String(minute).padStart(2, "0")} ${period}`;
+}
+
+export function formatHourLabel(hour: number, use24Hour = true): string {
+  if (use24Hour) {
+    return `${String(hour).padStart(2, "0")}:00`;
+  }
+  const h24 = ((hour % 24) + 24) % 24;
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12} ${period}`;
+}
+
+export function formatMinutesAsClock(minutes: number, use24Hour = true): string {
   const clamped = Math.max(0, Math.min(1440, Math.round(minutes)));
   const h = Math.floor(clamped / 60);
   const m = clamped % 60;
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  return formatClock(h, m, use24Hour);
 }
 
 export function splitInstanceByDays(

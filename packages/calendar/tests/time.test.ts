@@ -5,6 +5,9 @@ import {
   addDaysToDateKey,
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
+  formatClock,
+  formatHourLabel,
+  formatMinutesAsClock,
   getVisibleDateKeys,
   getWeekDateKeys,
   layoutAllDayBars,
@@ -164,4 +167,20 @@ test("getVisibleDateKeys supports 1..9 days, clamping, and Monday-first 7-day we
   assert.equal(getVisibleDateKeys("2026-12-03", 7, 1, false).length, 7);
   assert.equal(getVisibleDateKeys("2026-12-03", 0).length, 1);
   assert.equal(getVisibleDateKeys("2026-12-03", 20).length, 9);
+});
+
+test("formatClock, formatHourLabel, and formatMinutesAsClock support 24-hour and AM/PM", () => {
+  assert.equal(formatClock(0, 5, true), "00:05");
+  assert.equal(formatClock(13, 30, true), "13:30");
+  assert.equal(formatClock(0, 5, false), "12:05 AM");
+  assert.equal(formatClock(12, 0, false), "12:00 PM");
+  assert.equal(formatClock(13, 30, false), "1:30 PM");
+
+  assert.equal(formatHourLabel(9, true), "09:00");
+  assert.equal(formatHourLabel(9, false), "9 AM");
+  assert.equal(formatHourLabel(12, false), "12 PM");
+  assert.equal(formatHourLabel(15, false), "3 PM");
+
+  assert.equal(formatMinutesAsClock(1440, true), "24:00");
+  assert.equal(formatMinutesAsClock(1440, false), "12:00 AM");
 });

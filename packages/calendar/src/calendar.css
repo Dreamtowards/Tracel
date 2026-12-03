@@ -60,10 +60,30 @@
   margin: 0 0 0 6px;
   font-size: 14px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   letter-spacing: -0.2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.cal-week-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 1px 7px 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.08));
+  background: var(--fill-subtle, rgba(255, 255, 255, 0.06));
+  color: var(--text-secondary, #b4b4be);
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cal-sync-group {
@@ -146,25 +166,91 @@
 }
 
 .cal-mini-wrap {
-  padding: 8px 8px 6px;
+  padding: 6px 10px 8px;
   border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
 }
 .cal-mini-wrap .ui-calendar {
   --rdp-day-width: 26px;
   --rdp-day-height: 25px;
-  --rdp-nav_button-width: 24px;
-  --rdp-nav_button-height: 24px;
-  --rdp-nav-height: 28px;
+  --rdp-nav_button-width: 22px;
+  --rdp-nav_button-height: 22px;
+  --rdp-nav-height: 26px;
   font-size: 11px;
+  width: 100%;
+}
+.cal-mini-wrap .rdp-months,
+.cal-mini-wrap .rdp-month,
+.cal-mini-wrap .rdp-month_grid {
+  width: 100%;
+  max-width: none;
+}
+.cal-mini-wrap .rdp-day {
+  width: auto;
+  padding: 0;
+}
+.cal-mini-wrap .rdp-day_button {
   margin: 0 auto;
+}
+.cal-mini-wrap .rdp-month_caption {
+  display: flex;
+  align-items: center;
+  height: var(--rdp-nav-height);
+  padding-left: 6px;
+  margin-bottom: 2px;
+}
+.cal-mini-wrap .rdp-caption_label {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--text, #ededf0);
+}
+.cal-mini-wrap .rdp-nav {
+  height: var(--rdp-nav-height);
+  gap: 2px;
+  right: 0;
+}
+.cal-mini-wrap .rdp-button_previous,
+.cal-mini-wrap .rdp-button_next {
+  border-radius: 5px;
+  color: var(--muted, #8b8b96);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.cal-mini-wrap .rdp-button_previous:hover:not(:disabled),
+.cal-mini-wrap .rdp-button_next:hover:not(:disabled) {
+  background: var(--fill-hover, rgba(255, 255, 255, 0.09));
+  color: var(--text, #ededf0);
+}
+.cal-mini-wrap .rdp-selected {
+  font-size: inherit;
+  font-weight: 600;
+}
+.cal-mini-wrap .rdp-selected .rdp-day_button {
+  font-size: inherit;
+  font-weight: 600;
 }
 .cal-mini-wrap .rdp-week_number,
 .cal-mini-wrap .rdp-week_number_header {
   width: 22px;
+  height: var(--rdp-day-height);
+  padding: 0;
+  border: 0;
+  vertical-align: middle;
+  text-align: center;
+  line-height: 1;
   font-size: 9.5px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--muted, #8b8b96);
+}
+.cal-mini-weeknum {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--rdp-day-height);
+  padding-top: 1px;
+  line-height: 1;
 }
 
 .cal-sidebar-scroll {
@@ -1042,11 +1128,42 @@
   justify-content: space-between;
   gap: 10px;
 }
-.cal-settings-row label {
+.cal-settings-row label,
+.cal-settings-row > span {
   font-size: 12px;
   font-weight: 500;
   color: var(--text, #ededf0);
+}
+.cal-settings-row label {
   cursor: pointer;
+}
+.cal-time-format-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: calc(var(--radius-control, 6px) + 1px);
+  background: var(--fill-subtle, rgba(255, 255, 255, 0.05));
+}
+.cal-time-format-switch button {
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-item, 4px);
+  padding: 3px 9px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted, #8b8b96);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.cal-time-format-switch button:hover:not(.active) {
+  background: var(--fill-hover, rgba(255, 255, 255, 0.06));
+  color: var(--text-secondary, #b4b4be);
+}
+.cal-time-format-switch button.active {
+  background: var(--fill-active, rgba(255, 255, 255, 0.14));
+  color: var(--text, #ededf0);
+  font-weight: 500;
 }
 .cal-settings-block {
   padding-top: 10px;
@@ -1114,10 +1231,9 @@
   align-items: center;
   gap: 8px;
 }
-.cal-zoom-control input[type="range"] {
+.cal-zoom-control .ui-slider {
   flex: 1;
   min-width: 0;
-  accent-color: var(--primary, #d4d4d8);
 }
 .cal-zoom-value {
   font-family: var(--font-mono);

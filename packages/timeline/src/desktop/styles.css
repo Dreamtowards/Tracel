@@ -493,6 +493,47 @@ a { color: inherit; text-decoration: none; }
   transform: translateX(15px);
   background: var(--primary-foreground);
 }
+.ui-slider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 24px;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.ui-slider-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.ui-slider-range {
+  position: absolute;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary, #f5f5f7);
+}
+.ui-slider-thumb {
+  display: block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--primary, #f5f5f7);
+  border-radius: 50%;
+  background: var(--surface, #161619);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 120ms ease;
+}
+.ui-slider-thumb:hover {
+  transform: scale(1.1);
+}
+.ui-slider-thumb:focus-visible {
+  outline: 2px solid var(--primary, rgba(255, 255, 255, 0.5));
+  outline-offset: 3px;
+}
 
 .settings-footnote { border-top: 1px solid var(--border-hairline); padding: 12px 0 0; font-size: 11px !important; }
 .settings-startup-repair { border-top: 1px solid var(--border-hairline); padding: 12px 0 16px; }
@@ -669,13 +710,14 @@ a { color: inherit; text-decoration: none; }
   --rdp-nav-height: calc(34px * var(--ui-scale));
   --rdp-disabled-opacity: .28;
 }
-.ui-calendar .rdp-month_caption { height: var(--rdp-nav-height); font-size: inherit; }
+.ui-calendar .rdp-month_caption { display: flex; align-items: center; height: var(--rdp-nav-height); font-size: inherit; }
 .ui-calendar .rdp-caption_label { font-weight: 600; }
 .ui-calendar .rdp-weekday { font-size: .85em; font-weight: 400; color: var(--muted); }
+.ui-calendar .rdp-selected { font-weight: 600; font-size: inherit; }
 .ui-calendar .rdp-selected .rdp-day_button { background: var(--primary); color: var(--primary-foreground); font-weight: 600; font-size: inherit; }
-.ui-calendar .rdp-day_button:hover:not(:disabled), .ui-calendar .rdp-button_previous:hover:not(:disabled), .ui-calendar .rdp-button_next:hover:not(:disabled) { background: var(--fill-hover); }
+.ui-calendar .rdp-button_previous, .ui-calendar .rdp-button_next { border-radius: var(--radius-item); color: var(--muted); transition: background-color 120ms ease, color 120ms ease; }
+.ui-calendar .rdp-day_button:hover:not(:disabled), .ui-calendar .rdp-button_previous:hover:not(:disabled), .ui-calendar .rdp-button_next:hover:not(:disabled) { background: var(--fill-hover); color: var(--text); }
 .ui-calendar .rdp-selected .rdp-day_button:hover { background: var(--primary); }
-.ui-calendar .rdp-chevron { fill: var(--muted); }
 
 /* Utilities & Inputs */
 .utilities-page .settings-card:has(.file-path-form) { padding-bottom: 16px; }
