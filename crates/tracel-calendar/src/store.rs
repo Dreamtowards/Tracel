@@ -426,25 +426,16 @@ impl Store {
     }
 
     pub fn effective_google_oauth_client(&self) -> Result<Option<GoogleOAuthClientConfig>, String> {
-        if let Some(cfg) = self.load_google_oauth_client_config()? {
-            if !cfg.client_id.trim().is_empty() {
-                return Ok(Some(cfg));
-            }
-        }
-        if let Ok(env_id) = std::env::var("TRACEL_GOOGLE_CLIENT_ID") {
-            let trimmed = env_id.trim().to_string();
-            if !trimmed.is_empty() {
-                let secret = std::env::var("TRACEL_GOOGLE_CLIENT_SECRET")
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string();
-                return Ok(Some(GoogleOAuthClientConfig {
-                    client_id: trimmed,
-                    client_secret: secret,
-                }));
-            }
-        }
-        Ok(None)
+        let saved = self.load_google_oauth_client_config()?;
+        let runtime_id = std::env::var("TRACEL_GOOGLE_CLIENT_ID").ok();
+        let runtime_secret = std::env::var("TRACEL_GOOGLE_CLIENT_SECRET").ok();
+        Ok(resolve_google_oauth_client(
+            saved,
+            runtime_id,
+            runtime_secret,
+            option_env!("TRACEL_GOOGLE_CLIENT_ID"),
+            option_env!("TRACEL_GOOGLE_CLIENT_SECRET"),
+        ))
     }
 
     pub fn save_account_tokens(&self, account_id: &str, tokens: &OAuthTokens) -> Result<(), String> {
@@ -2329,4 +2320,107 @@ pub fn parse_rrule_until_ms(rrule: &str) -> Option<i64> {
         }
     }
     None
+}
+
+fn resolve_google_oauth_client(
+    saved: Option<GoogleOAuthClientConfig>,
+    runtime_id: Option<String>,
+    runtime_secret: Option<String>,
+    builtin_id: Option<&str>,
+    builtin_secret: Option<&str>,
+) -> Option<GoogleOAuthClientConfig> {
+    if let Some(cfg) = saved {
+        if !cfg.client_id.trim().is_empty() {
+            return Some(cfg);
+        }
+    }
+    if let Some(id) = runtime_id {
+        let trimmed = id.trim().to_string();
+        if !trimmed.is_empty() {
+            return Some(GoogleOAuthClientConfig {
+                client_id: trimmed,
+                client_secret: runtime_secret
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            });
+        }
+    }
+    if let Some(id) = builtin_id {
+        let trimmed = id.trim().to_string();
+        if !trimmed.is_empty() {
+            return Some(GoogleOAuthClientConfig {
+                client_id: trimmed,
+                client_secret: builtin_secret
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string(),
+            });
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_google_oauth_client;
+    use crate::secrets::GoogleOAuthClientConfig;
+
+    #[test]
+    fn google_oauth_client_precedence_and_blank_handling() {
+        let saved = GoogleOAuthClientConfig {
+            client_id: "saved-id".into(),
+            client_secret: "saved-secret".into(),
+        };
+        // Saved takes priority over runtime and builtin.
+        assert_eq!(
+            resolve_google_oauth_client(
+                Some(saved.clone()),
+                Some("runtime-id".into()),
+                Some("runtime-secret".into()),
+                Some("builtin-id"),
+                Some("builtin-secret"),
+            ),
+            Some(saved),
+        );
+
+        // Runtime overrides builtin (and blank saved is ignored).
+        assert_eq!(
+            resolve_google_oauth_client(
+                Some(GoogleOAuthClientConfig {
+                    client_id: "  ".into(),
+                    client_secret: "".into(),
+                }),
+                Some(" runtime-id ".into()),
+                Some(" runtime-secret ".into()),
+                Some("builtin-id"),
+                Some("builtin-secret"),
+            ),
+            Some(GoogleOAuthClientConfig {
+                client_id: "runtime-id".into(),
+                client_secret: "runtime-secret".into(),
+            }),
+        );
+
+        // Builtin is used when neither saved nor runtime is present.
+        assert_eq!(
+            resolve_google_oauth_client(
+                None,
+                Some("   ".into()),
+                Some("ignored-runtime-secret".into()),
+                Some(" builtin-id "),
+                Some(" builtin-secret "),
+            ),
+            Some(GoogleOAuthClientConfig {
+                client_id: "builtin-id".into(),
+                client_secret: "builtin-secret".into(),
+            }),
+        );
+
+        // Blank builtin returns None.
+        assert_eq!(
+            resolve_google_oauth_client(None, None, None, Some(" "), Some("secret")),
+            None,
+        );
+    }
 }

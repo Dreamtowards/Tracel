@@ -65,7 +65,7 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "No conflicts remaining.": "已无待处理冲突。",
   "Google OAuth settings": "Google OAuth 配置",
   "Client ID": "Client ID",
-  "Client Secret (optional)": "Client Secret（可选）",
+  "Client Secret": "Client Secret",
   "Save configuration": "保存配置",
   "Sign in with Google": "使用 Google 登录",
   "Waiting for Google authorization in browser…": "请在打开的浏览器中完成 Google 授权…",

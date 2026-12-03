@@ -149,16 +149,25 @@ export function GoogleConnectDialog({
                 />
               </div>
               <div className="cal-form-row">
-                <label htmlFor="cal-oauth-secret">{t("Client Secret (optional)")}</label>
+                <label htmlFor="cal-oauth-secret">{t("Client Secret")}</label>
                 <input
                   id="cal-oauth-secret"
                   type="password"
-                  placeholder={t("Optional")}
+                  placeholder="GOCSPX-..."
                   value={clientSecret}
                   onChange={(e) => setClientSecret(e.target.value)}
                 />
               </div>
               <div className="cal-oauth-form-actions">
+                {bootstrap.oauthConfigured && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setEditingConfig(false)}
+                  >
+                    {t("Cancel")}
+                  </Button>
+                )}
                 <Button type="submit" variant="secondary" disabled={busy || !clientId.trim()}>
                   {t("Save configuration")}
                 </Button>
