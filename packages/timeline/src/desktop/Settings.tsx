@@ -16,7 +16,7 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
   language: Locale; onLanguage: (language: Locale) => void;
   zoom: number; onZoom: (zoom: number) => void; accent: string; onAccent: (accent: string) => void;
 }) {
-  const { openCategoryFolder, inspectForeground, openDatabaseFolder, readQuotaDatabaseSize, readAutostart, setAutostart, nativeClient } = usePlatform();
+  const { openCategoryFolder, inspectForeground, openDatabaseFolder, readQuotaDatabaseSize, readAutostart, setAutostart, previewSplash, nativeClient } = usePlatform();
   const { t, locale } = useI18n();
   const unavailable = !nativeClient || !status?.supported;
   const [debug, setDebug] = useState<ForegroundInfo | null>(null);
@@ -131,7 +131,10 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
       {folderError && <p role="alert" className="settings-error">{t("Could not open database folder.")} {folderError}</p>}
     </SettingsGroup>
     <SettingsGroup title={t("Diagnostics")}><p>{t("Capture a window title and executable. Switch windows within 3 seconds.")}</p>
-      <Button className="tx-button" disabled={unavailable || debugging} onClick={() => { void inspect(); }}>{t(debugging ? "Switch windows — capturing…" : "Inspect foreground in 3 seconds")}</Button>
+      <div className="settings-diagnostic-actions">
+        <Button className="tx-button" disabled={unavailable || debugging} onClick={() => { void inspect(); }}>{t(debugging ? "Switch windows — capturing…" : "Inspect foreground in 3 seconds")}</Button>
+        <Button className="tx-button" disabled={!nativeClient} onClick={() => { setToolError(""); void previewSplash().catch(() => setToolError("Could not open splash preview.")); }}>{t("Preview splash screen")}</Button>
+      </div>
       {toolMessage && <p role="status" className="settings-tool-status">{t(toolMessage)}</p>}
       {toolError && <p role="alert" className="settings-error">{t(toolError)}</p>}
       {debug && <dl className="settings-debug">

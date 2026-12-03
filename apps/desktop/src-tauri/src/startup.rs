@@ -1,10 +1,54 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use tauri::Manager;
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::Mutex;
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-#[derive(Default)]
+pub const PREVIEW_LABEL: &str = "splash-preview";
+
+#[derive(Serialize)]
+pub struct SplashStatus {
+    pub percent: u8,
+    pub stage: &'static str,
+}
+
 pub struct StartupState {
     main_revealed: AtomicBool,
     splash_revealed: AtomicBool,
+    percent: AtomicU8,
+    stage: Mutex<&'static str>,
+}
+
+impl Default for StartupState {
+    fn default() -> Self {
+        Self {
+            main_revealed: AtomicBool::new(false),
+            splash_revealed: AtomicBool::new(false),
+            percent: AtomicU8::new(15),
+            stage: Mutex::new("starting"),
+        }
+    }
+}
+
+pub fn set_stage(app: &tauri::AppHandle, percent: u8, stage: &'static str) {
+    if let Some(state) = app.try_state::<StartupState>() {
+        state.percent.store(percent.min(100), Ordering::Release);
+        if let Ok(mut current) = state.stage.lock() {
+            *current = stage;
+        }
+    }
+}
+
+#[tauri::command]
+pub fn splash_status(app: tauri::AppHandle) -> SplashStatus {
+    let Some(state) = app.try_state::<StartupState>() else {
+        return SplashStatus {
+            percent: 15,
+            stage: "starting",
+        };
+    };
+    let percent = state.percent.load(Ordering::Acquire);
+    let stage = state.stage.lock().map(|s| *s).unwrap_or("starting");
+    SplashStatus { percent, stage }
 }
 
 pub fn show_splash(app: &tauri::AppHandle) -> Result<(), String> {
@@ -24,16 +68,70 @@ pub fn show_splash(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+pub fn show_preview(app: &tauri::AppHandle) -> Result<(), String> {
+    if let Some(preview) = app.get_webview_window(PREVIEW_LABEL) {
+        let _ = preview.center();
+        preview.show().map_err(|error| error.to_string())?;
+        let _ = preview.set_focus();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn splash_ready(window: tauri::WebviewWindow) -> Result<(), String> {
-    if window.label() != "splash" {
-        return Err("Only the splash window can complete splash startup".into());
+    match window.label() {
+        "splash" => show_splash(window.app_handle()),
+        PREVIEW_LABEL => show_preview(window.app_handle()),
+        _ => Err("Only splash windows can signal splash readiness".into()),
     }
-    show_splash(window.app_handle())
+}
+
+pub fn open_splash_preview(app: &tauri::AppHandle) -> Result<(), String> {
+    if let Some(preview) = app.get_webview_window(PREVIEW_LABEL) {
+        let _ = preview.center();
+        preview.show().map_err(|error| error.to_string())?;
+        let _ = preview.set_focus();
+        return Ok(());
+    }
+    let preview = WebviewWindowBuilder::new(
+        app,
+        PREVIEW_LABEL,
+        WebviewUrl::App("splash.html?preview=1".into()),
+    )
+    .title("Tracel — Splash Preview")
+    .inner_size(520.0, 320.0)
+    .center()
+    .decorations(false)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .background_color(tauri::utils::config::Color(0x13, 0x13, 0x16, 0xff))
+    .visible(false)
+    .build()
+    .map_err(|error| error.to_string())?;
+    apply_dark_frame(&preview);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn preview_splash(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_splash_preview(&app))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub fn close_splash_preview(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != PREVIEW_LABEL {
+        return Err("Only the splash preview window can be closed by this command".into());
+    }
+    let _ = window.close();
+    Ok(())
 }
 
 fn reveal(app: &tauri::AppHandle) -> Result<(), String> {
     // A repeated React effect or watchdog must not steal focus later in the session.
+    set_stage(app, 100, "ready");
     if let Some(state) = app.try_state::<StartupState>() {
         if state.main_revealed.swap(true, Ordering::AcqRel) {
             return Ok(());

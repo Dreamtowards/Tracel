@@ -24,72 +24,62 @@
       height: 100%;
       display: flex;
       flex-direction: column;
-      padding: 28px 32px 22px;
+      padding: 34px 36px 26px;
       background:
-        radial-gradient(68% 58% at 92% -4%, rgba(255, 255, 255, 0.055), transparent 72%),
+        radial-gradient(62% 52% at 88% -6%, rgba(255, 255, 255, 0.045), transparent 72%),
         linear-gradient(180deg, #16161a 0%, #121215 100%);
       box-shadow:
         inset 0 0 0 1px rgba(255, 255, 255, 0.075),
-        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        inset 0 1px 0 rgba(255, 255, 255, 0.055);
     }
-    header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
+    .preview-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: #74747e;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: color 140ms ease;
     }
+    .preview-close[hidden] { display: none; }
+    .preview-close:hover { color: #f4f4f7; }
+    .preview-close:focus-visible { outline: 1px solid #d4d4d8; border-radius: 4px; }
     .brand {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 13px;
     }
     .brand svg {
-      width: 28px;
-      height: 28px;
+      width: 34px;
+      height: 34px;
       display: block;
+      flex-shrink: 0;
     }
-    .brand span {
-      font-size: 11.5px;
-      font-weight: 600;
-      letter-spacing: 0.2em;
-      color: #d4d4dc;
-    }
-    .edition {
-      font: 500 9.5px/1 "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-      letter-spacing: 0.14em;
-      color: #6f6f79;
-    }
-    .hero {
-      margin-top: 24px;
-    }
-    h1 {
-      margin: 0 0 6px;
+    .brand-name {
       font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Inter", "Segoe UI", sans-serif;
-      font-size: 29px;
-      line-height: 1.16;
-      font-weight: 500;
-      letter-spacing: -0.035em;
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
       color: #f4f4f7;
-    }
-    p {
-      margin: 0;
-      font-size: 12px;
-      line-height: 1.5;
-      letter-spacing: 0.01em;
-      color: #8b8b96;
     }
     .timeline {
       position: relative;
-      margin-top: 24px;
-      height: 74px;
+      margin-top: 34px;
+      height: 88px;
       overflow: hidden;
       border-top: 1px solid rgba(255, 255, 255, 0.055);
       border-bottom: 1px solid rgba(255, 255, 255, 0.055);
       background:
         repeating-linear-gradient(
           90deg,
-          transparent 0 109px,
-          rgba(255, 255, 255, 0.04) 109px 110px
+          transparent 0 111px,
+          rgba(255, 255, 255, 0.035) 111px 112px
         );
     }
     .lane {
@@ -97,18 +87,18 @@
       height: 5px;
       border-radius: 2.5px;
     }
-    .lane-a1 { top: 13px; left: 0; width: 34%; background: rgba(244, 244, 246, 0.34); }
-    .lane-a2 { top: 13px; left: 37%; width: 18%; background: rgba(244, 244, 246, 0.18); }
-    .lane-a3 { top: 13px; left: 58%; width: 22%; background: rgba(244, 244, 246, 0.28); }
-    .lane-b1 { top: 27px; left: 10%; width: 26%; background: rgba(180, 180, 190, 0.22); }
-    .lane-b2 { top: 27px; left: 42%; width: 41%; background: rgba(180, 180, 190, 0.15); }
+    .lane-a1 { top: 16px; left: 0; width: 32%; background: rgba(244, 244, 246, 0.34); }
+    .lane-a2 { top: 16px; left: 35%; width: 17%; background: rgba(244, 244, 246, 0.16); }
+    .lane-a3 { top: 16px; left: 56%; width: 24%; background: rgba(244, 244, 246, 0.28); }
+    .lane-b1 { top: 32px; left: 9%; width: 27%; background: rgba(180, 180, 190, 0.2); }
+    .lane-b2 { top: 32px; left: 41%; width: 42%; background: rgba(180, 180, 190, 0.13); }
     .spark {
       position: absolute;
       left: 0;
       right: 0;
       bottom: 0;
       width: 100%;
-      height: 30px;
+      height: 36px;
       display: block;
     }
     .cursor {
@@ -116,8 +106,8 @@
       top: 0;
       bottom: 0;
       width: 1px;
-      background: linear-gradient(180deg, rgba(244, 244, 246, 0.85) 0%, rgba(244, 244, 246, 0.25) 100%);
-      animation: scan 3.6s ease-in-out infinite alternate;
+      background: linear-gradient(180deg, rgba(244, 244, 246, 0.85) 0%, rgba(244, 244, 246, 0.2) 100%);
+      animation: scan 3.8s ease-in-out infinite alternate;
     }
     .cursor::before {
       content: "";
@@ -128,33 +118,58 @@
       height: 5px;
       border-radius: 50%;
       background: #f4f4f6;
-      box-shadow: 0 0 8px rgba(255, 255, 255, 0.35);
+      box-shadow: 0 0 8px rgba(255, 255, 255, 0.3);
     }
     footer {
       margin-top: auto;
       display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .status-row {
+      display: flex;
       align-items: center;
       justify-content: space-between;
-      color: #6b6b75;
-      font-size: 11px;
+      gap: 12px;
     }
     .status {
       display: flex;
       align-items: center;
       gap: 8px;
-      color: #a1a1ac;
+      font-size: 11px;
+      color: #9e9ea9;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .dot {
-      width: 5px;
-      height: 5px;
+      width: 4.5px;
+      height: 4.5px;
       border-radius: 50%;
       background: #d4d4d8;
+      flex-shrink: 0;
       animation: pulse 1.8s ease-in-out infinite;
     }
-    .tag {
-      font: 500 9.5px/1 "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
-      letter-spacing: 0.12em;
-      color: #676771;
+    .percent {
+      font: 500 10.5px/1 "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: #777782;
+      flex-shrink: 0;
+    }
+    .progress-track {
+      width: 100%;
+      height: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+    }
+    .progress-fill {
+      width: 15%;
+      height: 100%;
+      border-radius: inherit;
+      background: #d4d4d8;
+      transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
     }
     @keyframes scan {
       from { left: 26%; opacity: 0.55; }
@@ -162,46 +177,45 @@
     }
     @keyframes pulse {
       0%, 100% { opacity: 0.95; }
-      50% { opacity: 0.25; }
+      50% { opacity: 0.28; }
     }
     @media (prefers-reduced-motion: reduce) {
       .cursor { animation: none; left: 68%; opacity: 0.8; }
       .dot { animation: none; }
+      .progress-fill { transition: none; }
     }
   </style>
   <script src="/splash.js" defer></script>
 </head>
 <body>
-  <main aria-label="Tracel is starting">
-    <header>
-      <div class="brand">
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="logo-bg" x1="24" y1="0" x2="24" y2="48" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stop-color="#222228"/>
-              <stop offset="1" stop-color="#141418"/>
-            </linearGradient>
-            <linearGradient id="logo-cursor" x1="33" y1="11" x2="33" y2="37" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stop-color="#f4f4f6" stop-opacity=".12"/>
-              <stop offset=".5" stop-color="#f4f4f6" stop-opacity=".55"/>
-              <stop offset="1" stop-color="#f4f4f6" stop-opacity=".12"/>
-            </linearGradient>
-          </defs>
-          <rect width="48" height="48" rx="12" fill="url(#logo-bg)"/>
-          <rect x=".75" y=".75" width="46.5" height="46.5" rx="11.25" stroke="#ffffff" stroke-opacity=".12" stroke-width="1.5"/>
-          <rect x="11.5" y="14.2" width="16.5" height="3.8" rx="1.9" fill="#f4f4f6"/>
-          <rect x="16" y="22.1" width="20.5" height="3.8" rx="1.9" fill="#b4b4be"/>
-          <rect x="11.5" y="30" width="12.5" height="3.8" rx="1.9" fill="#7c7c88"/>
-          <rect x="32.25" y="11" width="1.5" height="26" rx=".75" fill="url(#logo-cursor)"/>
-          <circle cx="33" cy="16.1" r="2.1" fill="#f4f4f6"/>
-        </svg>
-        <span>TRACEL</span>
-      </div>
-      <span class="edition">ACTIVITY</span>
-    </header>
-    <div class="hero">
-      <h1>Your time, in view.</h1>
-      <p>A quiet timeline of your digital day.</p>
+  <main aria-label="Tracel">
+    <button class="preview-close" id="preview-close" type="button" aria-label="Close splash preview" title="Esc" hidden>
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+        <path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>
+    </button>
+    <div class="brand">
+      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="logo-bg" x1="24" y1="0" x2="24" y2="48" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#222228"/>
+            <stop offset="1" stop-color="#141418"/>
+          </linearGradient>
+          <linearGradient id="logo-cursor" x1="33" y1="11" x2="33" y2="37" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#f4f4f6" stop-opacity=".12"/>
+            <stop offset=".5" stop-color="#f4f4f6" stop-opacity=".55"/>
+            <stop offset="1" stop-color="#f4f4f6" stop-opacity=".12"/>
+          </linearGradient>
+        </defs>
+        <rect width="48" height="48" rx="12" fill="url(#logo-bg)"/>
+        <rect x=".75" y=".75" width="46.5" height="46.5" rx="11.25" stroke="#ffffff" stroke-opacity=".12" stroke-width="1.5"/>
+        <rect x="11.5" y="14.2" width="16.5" height="3.8" rx="1.9" fill="#f4f4f6"/>
+        <rect x="16" y="22.1" width="20.5" height="3.8" rx="1.9" fill="#b4b4be"/>
+        <rect x="11.5" y="30" width="12.5" height="3.8" rx="1.9" fill="#7c7c88"/>
+        <rect x="32.25" y="11" width="1.5" height="26" rx=".75" fill="url(#logo-cursor)"/>
+        <circle cx="33" cy="16.1" r="2.1" fill="#f4f4f6"/>
+      </svg>
+      <span class="brand-name">Tracel</span>
     </div>
     <div class="timeline" aria-hidden="true">
       <i class="lane lane-a1"></i>
@@ -209,21 +223,26 @@
       <i class="lane lane-a3"></i>
       <i class="lane lane-b1"></i>
       <i class="lane lane-b2"></i>
-      <svg class="spark" viewBox="0 0 456 30" preserveAspectRatio="none">
+      <svg class="spark" viewBox="0 0 448 36" preserveAspectRatio="none">
         <defs>
           <linearGradient id="spark-fill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#f4f4f6" stop-opacity="0.1"/>
+            <stop offset="0" stop-color="#f4f4f6" stop-opacity="0.09"/>
             <stop offset="1" stop-color="#f4f4f6" stop-opacity="0"/>
           </linearGradient>
         </defs>
-        <path d="M0 24 L28 22 L52 25 L80 17 L106 19 L134 9 L160 13 L188 21 L220 18 L248 11 L276 16 L306 7 L338 15 L368 20 L404 12 L434 17 L456 14 L456 30 L0 30 Z" fill="url(#spark-fill)"/>
-        <path d="M0 24 L28 22 L52 25 L80 17 L106 19 L134 9 L160 13 L188 21 L220 18 L248 11 L276 16 L306 7 L338 15 L368 20 L404 12 L434 17 L456 14" fill="none" stroke="#d4d4d8" stroke-opacity="0.42" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
+        <path d="M0 29 L28 26 L52 30 L80 21 L106 23 L134 11 L160 16 L188 25 L220 22 L248 13 L276 19 L306 8 L338 18 L368 24 L404 14 L434 20 L448 17 L448 36 L0 36 Z" fill="url(#spark-fill)"/>
+        <path d="M0 29 L28 26 L52 30 L80 21 L106 23 L134 11 L160 16 L188 25 L220 22 L248 13 L276 19 L306 8 L338 18 L368 24 L404 14 L434 20 L448 17" fill="none" stroke="#d4d4d8" stroke-opacity="0.38" stroke-width="1.2" vector-effect="non-scaling-stroke"/>
       </svg>
       <i class="cursor"></i>
     </div>
     <footer>
-      <span class="status" role="status"><i class="dot"></i>Starting workspace…</span>
-      <span class="tag">LOCAL FIRST</span>
+      <div class="status-row">
+        <span class="status" role="status"><i class="dot"></i><span id="splash-stage">Starting services…</span></span>
+        <span class="percent" id="splash-percent">15%</span>
+      </div>
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill" id="splash-fill"></div>
+      </div>
     </footer>
   </main>
 </body>

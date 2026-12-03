@@ -58,5 +58,6 @@ export const getAudioStatus = () => invoke<AudioSnapshot>("audio_status");
 export const setAudioMonitor = (enabled: boolean) => invoke<AudioSnapshot>("set_audio_monitor", { enabled });
 export const openSoundSettings = () => invoke<void>("open_sound_settings");
 export const openDatabaseFolder = () => invoke<void>("open_database_folder");
+export const previewSplash = () => invoke<void>("preview_splash");
 
 export const getMediaSessions = () => invoke<MediaSessions>("media_sessions");

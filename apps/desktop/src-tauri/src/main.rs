@@ -264,18 +264,24 @@ async fn open_category_folder(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 fn main() {
-    let _instance = match instance::acquire() {
-        Ok(Some(guard)) => guard,
-        Ok(None) => return,
-        Err(error) => panic!("{error}"),
+    let splash_only = std::env::args().any(|arg| arg == "--splash");
+    let _instance = if splash_only {
+        None
+    } else {
+        match instance::acquire() {
+            Ok(Some(guard)) => Some(guard),
+            Ok(None) => return,
+            Err(error) => panic!("{error}"),
+        }
     };
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .manage(startup::StartupState::default())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
-        .plugin(
+        .plugin(tauri_plugin_fs::init());
+    if !splash_only {
+        builder = builder.plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_denylist(&["splash", "island"])
+                .with_denylist(&["splash", "island", startup::PREVIEW_LABEL])
                 // Geometry is restored while hidden; only startup controls visibility.
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::all()
@@ -283,8 +289,24 @@ fn main() {
                         & !tauri_plugin_window_state::StateFlags::DECORATIONS,
                 )
                 .build(),
-        )
-        .setup(|app| {
+        );
+    }
+    let app = builder
+        .setup(move |app| {
+            if splash_only {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    if startup::open_splash_preview(&handle).is_ok() {
+                        if let Some(splash) = handle.get_webview_window("splash") {
+                            let _ = splash.close();
+                        }
+                        if let Some(main) = handle.get_webview_window("main") {
+                            let _ = main.close();
+                        }
+                    }
+                });
+                return Ok(());
+            }
             app.manage(island::Controller::default());
             let local_data = app.path().app_local_data_dir()?;
             app.manage(island_shelf::ShelfStore::load(
@@ -304,11 +326,24 @@ fn main() {
                 app.path().app_local_data_dir()?.join("quota.sqlite3"),
             )?);
             startup::configure_main_window(app.handle());
+            startup::set_stage(app.handle(), 45, "loading_ui");
             startup::start_watchdog(app.handle());
             Ok(())
         })
         .on_page_load(|window, payload| {
-            if window.label() == "splash"
+            let label = window.label().to_string();
+            if label == "main" {
+                match payload.event() {
+                    tauri::webview::PageLoadEvent::Started => {
+                        startup::set_stage(window.app_handle(), 65, "loading_modules");
+                    }
+                    tauri::webview::PageLoadEvent::Finished => {
+                        startup::set_stage(window.app_handle(), 88, "initializing_workspace");
+                    }
+                }
+                return;
+            }
+            if (label == "splash" || label == startup::PREVIEW_LABEL)
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
             {
                 let app = window.app_handle().clone();
@@ -316,7 +351,11 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_millis(120));
                     let handle = app.clone();
                     let _ = app.run_on_main_thread(move || {
-                        let _ = startup::show_splash(&handle);
+                        if label == startup::PREVIEW_LABEL {
+                            let _ = startup::show_preview(&handle);
+                        } else {
+                            let _ = startup::show_splash(&handle);
+                        }
                     });
                 });
             }
@@ -353,6 +392,9 @@ fn main() {
             media::media_control,
             media_lyrics::media_lyrics,
             startup::splash_ready,
+            startup::splash_status,
+            startup::preview_splash,
+            startup::close_splash_preview,
             startup::frontend_ready,
             quota::quota_status,
             quota::quota_check,
@@ -402,13 +444,27 @@ fn main() {
         .expect("failed to build Tracel desktop client");
     app.run(|app, event| {
         if matches!(event, tauri::RunEvent::Exit) {
-            app.state::<island::Controller>().environment.stop();
-            app.state::<island_clipboard::ClipboardMonitor>().stop();
-            app.state::<telemetry::Telemetry>().stop();
-            app.state::<audio::Monitor>().stop();
-            app.state::<spectrum::Monitor>().stop();
-            app.state::<island_performance::Monitor>().stop();
-            app.state::<quota::Monitor>().stop();
+            if let Some(controller) = app.try_state::<island::Controller>() {
+                controller.environment.stop();
+            }
+            if let Some(clipboard) = app.try_state::<island_clipboard::ClipboardMonitor>() {
+                clipboard.stop();
+            }
+            if let Some(telemetry) = app.try_state::<telemetry::Telemetry>() {
+                telemetry.stop();
+            }
+            if let Some(audio) = app.try_state::<audio::Monitor>() {
+                audio.stop();
+            }
+            if let Some(spectrum) = app.try_state::<spectrum::Monitor>() {
+                spectrum.stop();
+            }
+            if let Some(perf) = app.try_state::<island_performance::Monitor>() {
+                perf.stop();
+            }
+            if let Some(quota) = app.try_state::<quota::Monitor>() {
+                quota.stop();
+            }
         }
     });
 }

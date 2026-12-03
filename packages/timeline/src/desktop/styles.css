@@ -524,6 +524,7 @@ a { color: inherit; text-decoration: none; }
 .settings-debug dd, .desktop-about dd { margin: 0; overflow-wrap: anywhere; }
 .settings-debug dd { font-family: var(--font-mono); }
 .settings-tool-status { margin-top: 12px !important; }
+.settings-diagnostic-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-page .settings-group:last-child .settings-card { padding: 16px 20px; }
 .audio-page .settings-group:last-child .settings-card { padding: 14px 20px; }
 

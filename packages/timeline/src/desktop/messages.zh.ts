@@ -209,6 +209,7 @@ export const desktopZh: Readonly<Record<string, string>> = {
   "Turn display off": "关闭屏幕", "Applying power request…": "正在应用电源请求…", "Power request failed:": "电源请求失败：",
   "Diagnostics": "诊断", "Capture a window title and executable. Switch windows within 3 seconds.": "获取窗口标题与程序路径。点击后请在3秒内切换到目标窗口。",
   "Inspect foreground in 3 seconds": "3秒后检查前台窗口", "Switch windows — capturing…": "请切换窗口，正在获取…",
+  "Preview splash screen": "预览启动画面", "Could not open splash preview.": "无法打开启动画面预览。",
   "Switch to the window you want to inspect. Capturing in 3 seconds…": "请切换到目标窗口，3秒后获取信息…",
   "Snapshot captured.": "已获取窗口信息。",
   "Could not inspect the foreground window. Try an ordinary desktop window.": "无法检查前台窗口，请尝试普通桌面窗口。",

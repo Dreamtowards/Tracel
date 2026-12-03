@@ -18,6 +18,7 @@ export type PlatformServices = {
   inspectForeground: () => Promise<ForegroundInfo>;
   openDatabaseFolder: () => Promise<void>;
   openSoundSettings: () => Promise<void>;
+  previewSplash: () => Promise<void>;
   exportSystemMetrics: (title: string) => Promise<number | null>;
 };
 const unsupported = async (): Promise<never> => { throw new Error("This operation requires the Windows client."); };
@@ -27,7 +28,7 @@ export const browserPlatform: PlatformServices = Object.freeze({
   readDisplayTimeout: unsupported, setDisplayTimeout: unsupported,
   inspectEnvironment: unsupported, updatePolicy: unsupported, openSystemShortcut: unsupported,
   openCategoryFolder: unsupported, inspectForeground: unsupported,
-  openDatabaseFolder: unsupported, openSoundSettings: unsupported, exportSystemMetrics: unsupported,
+  openDatabaseFolder: unsupported, openSoundSettings: unsupported, previewSplash: unsupported, exportSystemMetrics: unsupported,
 });
 const PlatformContext = createContext<PlatformServices>(browserPlatform);
 export function PlatformProvider({ value, children }: { value: PlatformServices; children: ReactNode }) {

@@ -19,6 +19,7 @@ export const desktopPlatform: PlatformServices = {
   inspectForeground: native.inspectForeground,
   openDatabaseFolder: native.openDatabaseFolder,
   openSoundSettings: native.openSoundSettings,
+  previewSplash: native.previewSplash,
   async chooseFile(title) { return await open({ title, directory: false, multiple: false }); },
   async exportSystemMetrics(title) {
     const samples = await native.getSystemHistory();
