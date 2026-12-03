@@ -137,6 +137,12 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     () => getVisibleDateKeys(anchorDateKey, visibleDays, 1, alignWeek),
     [anchorDateKey, visibleDays, alignWeek],
   );
+  const renderDateKeys = useMemo(() => {
+    if (visibleDateKeys.length === 0) return visibleDateKeys;
+    const first = visibleDateKeys[0]!;
+    const last = visibleDateKeys[visibleDateKeys.length - 1]!;
+    return [addDaysToDateKey(first, -1), ...visibleDateKeys, addDaysToDateKey(last, 1)];
+  }, [visibleDateKeys]);
   const firstVisibleKeyRef = useRef<string>(visibleDateKeys[0] ?? anchorDateKey);
   firstVisibleKeyRef.current = visibleDateKeys[0] ?? anchorDateKey;
 
@@ -373,9 +379,9 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         calendarsById,
         queryRange.startMs,
         queryRange.endMs,
-        visibleDateKeys,
+        renderDateKeys,
       ),
-    [events, calendarsById, queryRange.startMs, queryRange.endMs, visibleDateKeys],
+    [events, calendarsById, queryRange.startMs, queryRange.endMs, renderDateKeys],
   );
 
   const handleCreateCalendar = async (draft: CalendarDraft) => {
@@ -694,6 +700,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           onVisibleDaysChange={setVisibleDaysAndPersist}
           onPanDays={handlePanDays}
           visibleDateKeys={visibleDateKeys}
+          renderDateKeys={renderDateKeys}
           todayKey={todayKey}
           viewerTz={viewerTz}
           instances={instances}

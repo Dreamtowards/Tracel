@@ -424,8 +424,36 @@
   border-right: 1px solid var(--border-hairline);
 }
 
+.cal-pan-viewport {
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.cal-pan-track {
+  width: calc(100% * var(--cal-total-cols, 9) / var(--cal-visible-cols, 7));
+  transform: translateX(calc(-100% / var(--cal-total-cols, 9) + var(--cal-pan-x, 0px)));
+}
+
+.cal-scroll-area.is-panning .cal-pan-track {
+  will-change: transform;
+}
+
+.cal-scroll-area.is-pan-settling .cal-pan-track {
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cal-scroll-area.is-pan-settling .cal-pan-track {
+    transition: none;
+  }
+}
+
+.cal-day-headers-track {
+  display: grid;
+}
+
 .cal-day-head {
-  transform: translateX(var(--cal-pan-x, 0px));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -486,7 +514,6 @@
 .cal-allday-track {
   position: relative;
   min-width: 0;
-  transform: translateX(var(--cal-pan-x, 0px));
 }
 .cal-allday-cells {
   position: absolute;
@@ -575,8 +602,8 @@
 .cal-columns {
   position: relative;
   display: grid;
+  height: 100%;
   touch-action: none;
-  transform: translateX(var(--cal-pan-x, 0px));
 }
 
 .cal-hour-lines {
