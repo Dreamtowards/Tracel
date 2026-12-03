@@ -576,12 +576,24 @@ a { color: inherit; text-decoration: none; }
 .metrics-state > i.active { background: #96c7a6; }
 .metrics-state > span { margin-left: auto; font-variant-numeric: tabular-nums; }
 .metrics-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.metrics-section-heading { grid-column: 1 / -1; margin: 12px 0 0; padding-top: 16px; border-top: 1px solid var(--border-subtle); color: var(--muted); font-size: 13px; font-weight: 500; }
-.metrics-grid .settings-card { padding: 4px 20px 16px; }
+.metrics-section-heading { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; margin: 10px 0 2px; }
+.metrics-section-heading h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; color: var(--text-secondary); white-space: nowrap; }
+.metrics-section-rule { flex: 1; height: 1px; background: linear-gradient(90deg, var(--border-subtle) 0%, rgba(255, 255, 255, 0.02) 85%, transparent 100%); }
+.metrics-grid .settings-card { margin: 0; padding: 4px 20px 16px; }
+.metrics-grid .settings-card.metrics-battery-card { grid-column: 1 / -1; padding: 14px 20px 16px; }
+.metrics-battery-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.metrics-battery-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.metrics-battery-title h2 { padding: 0; }
+.metrics-battery-title p { margin: 0; color: var(--muted); font-size: 12px; }
+.metrics-battery-head .metrics-value { margin: 0; font-size: 28px; line-height: 1; flex-shrink: 0; }
+.metrics-battery-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 10px; }
+.metrics-battery-series { min-width: 0; }
+.metrics-battery-label { display: block; color: var(--muted); font-size: 11px; }
+.metrics-grid .metrics-battery-charts svg { height: 76px; margin-top: 6px; }
 .metrics-value { font-size: 36px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -1px; margin: 10px 0 6px; }
 .metrics-value small { font-size: 13px; letter-spacing: 0; margin-left: 8px; color: var(--muted); }
 .metrics-grid svg { width: 100%; height: 130px; margin-top: 10px; }
-.metrics-updated { color: var(--muted); font-size: 11px; }
+.metrics-updated { margin-top: 14px; color: var(--muted); font-size: 11px; }
 
 /* Overlays, Dialogs, Tooltips, Notices */
 .desktop-overlay {
@@ -837,6 +849,7 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 1000px) { .desktop-page { padding: 24px 20px 40px; } }
 @media (max-width: 720px) {
   .metrics-grid { grid-template-columns: 1fr; }
+  .metrics-battery-charts { grid-template-columns: 1fr; gap: 12px; }
   .settings-card { padding-left: 16px; padding-right: 16px; }
   .settings-action { flex-wrap: wrap; }
   .settings-zoom { flex-wrap: nowrap; }

@@ -76,13 +76,27 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
     <div className="metrics-grid">
       {showSystem && <>
       <section className="settings-card"><h2>{t("CPU usage")}</h2><div className="metrics-value">{cpu == null ? "—" : cpu.toFixed(1)}<small>%</small></div><p>{t(!settings?.cpu ? "CPU sampling disabled" : active && cpu == null ? "Warming up…" : "System utilization")}</p><MetricChart history={history} field="cpuPercent" max={100} color="#54bdd6" /></section>
-      {settings?.battery && <section className="settings-card"><h2>{t("Battery and power")}</h2><div className="metrics-value">{battery?.percent ?? "—"}<small>%</small></div>
-        <p>{t(battery?.present===false ? "No system battery" : battery?.pluggedIn==null ? "Power status unavailable" : battery.pluggedIn ? "Plugged in" : "On battery")} · {t(battery?.charging==null ? "Unknown" : battery.charging ? "Charging" : "Not charging")}</p>
-        <SeriesChart history={hardwareHistory} series={[{label:"Battery",color:"#83bc68",value:(sample)=>sample.battery?.percent}]} max={100} label="Battery" />
-        <p>{t("Plugged in / charging · solid / dashed")}</p><SeriesChart history={hardwareHistory} series={[{label:"Plugged in",color:"#d4ab72",value:(sample)=>sample.battery?.pluggedIn==null ? null : Number(sample.battery.pluggedIn)},{label:"Charging",color:"#83bc68",dashed:true,value:(sample)=>sample.battery?.charging==null ? null : Number(sample.battery.charging)}]} max={1} label="Power status" />
-      </section>}
       <section className="settings-card"><h2>{t("Physical memory")}</h2><div className="metrics-value">{ram == null ? "—" : (ram / 1024 ** 3).toFixed(2)}<small>GiB {latest?.memoryTotalBytes ? `/ ${(latest.memoryTotalBytes / 1024 ** 3).toFixed(1)}` : ""}</small></div><p>{t(!settings?.ram ? "RAM sampling disabled" : "Memory in use")}</p><MetricChart history={history} field="memoryUsedBytes" max={memoryCapacity} color="#5485df" /></section>
-      {(settings?.gpu || gpuDevices.size > 0) && <h2 className="metrics-section-heading">{t("Graphics cards")}</h2>}
+      {settings?.battery && <section className="settings-card metrics-battery-card">
+        <div className="metrics-battery-head">
+          <div className="metrics-battery-title">
+            <h2>{t("Battery and power")}</h2>
+            <p>{t(battery?.present===false ? "No system battery" : battery?.pluggedIn==null ? "Power status unavailable" : battery.pluggedIn ? "Plugged in" : "On battery")} · {t(battery?.charging==null ? "Unknown" : battery.charging ? "Charging" : "Not charging")}</p>
+          </div>
+          <div className="metrics-value">{battery?.percent ?? "—"}<small>%</small></div>
+        </div>
+        <div className="metrics-battery-charts">
+          <div className="metrics-battery-series">
+            <span className="metrics-battery-label">{t("Battery")}</span>
+            <SeriesChart history={hardwareHistory} series={[{label:"Battery",color:"#83bc68",value:(sample)=>sample.battery?.percent}]} max={100} label="Battery" />
+          </div>
+          <div className="metrics-battery-series">
+            <span className="metrics-battery-label">{t("Plugged in / charging · solid / dashed")}</span>
+            <SeriesChart history={hardwareHistory} series={[{label:"Plugged in",color:"#d4ab72",value:(sample)=>sample.battery?.pluggedIn==null ? null : Number(sample.battery.pluggedIn)},{label:"Charging",color:"#83bc68",dashed:true,value:(sample)=>sample.battery?.charging==null ? null : Number(sample.battery.charging)}]} max={1} label="Power status" />
+          </div>
+        </div>
+      </section>}
+      {(settings?.gpu || gpuDevices.size > 0) && <div className="metrics-section-heading"><h2>{t("Graphics cards")}</h2><span className="metrics-section-rule" aria-hidden="true" /></div>}
       {settings?.gpu && gpuDevices.size === 0 && <section className="settings-card"><h2>GPU</h2><p>{t("Waiting for GPU counters · unsupported readings stay empty")}</p></section>}
       {Array.from(gpuDevices.values()).map((device) => {
         const current = settings?.enabled && settings.gpu ? latest?.gpus?.find((gpu)=>gpuIdentity(gpu.id)===device.id) : undefined;
