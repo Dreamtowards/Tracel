@@ -153,6 +153,7 @@ export function GoogleConnectDialog({
                 <input
                   id="cal-oauth-secret"
                   type="password"
+                  required
                   placeholder="GOCSPX-..."
                   value={clientSecret}
                   onChange={(e) => setClientSecret(e.target.value)}
@@ -168,7 +169,11 @@ export function GoogleConnectDialog({
                     {t("Cancel")}
                   </Button>
                 )}
-                <Button type="submit" variant="secondary" disabled={busy || !clientId.trim()}>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={busy || !clientId.trim() || !clientSecret.trim()}
+                >
                   {t("Save configuration")}
                 </Button>
               </div>

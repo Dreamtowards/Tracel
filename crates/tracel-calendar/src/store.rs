@@ -2322,6 +2322,17 @@ pub fn parse_rrule_until_ms(rrule: &str) -> Option<i64> {
     None
 }
 
+fn normalize_oauth_pair(id: &str, secret: &str) -> Option<GoogleOAuthClientConfig> {
+    let client_id = id.trim();
+    if client_id.is_empty() {
+        return None;
+    }
+    Some(GoogleOAuthClientConfig {
+        client_id: client_id.to_string(),
+        client_secret: secret.trim().to_string(),
+    })
+}
+
 fn resolve_google_oauth_client(
     saved: Option<GoogleOAuthClientConfig>,
     runtime_id: Option<String>,
@@ -2329,36 +2340,21 @@ fn resolve_google_oauth_client(
     builtin_id: Option<&str>,
     builtin_secret: Option<&str>,
 ) -> Option<GoogleOAuthClientConfig> {
-    if let Some(cfg) = saved {
-        if !cfg.client_id.trim().is_empty() {
-            return Some(cfg);
-        }
+    let saved_cfg = saved.and_then(|c| normalize_oauth_pair(&c.client_id, &c.client_secret));
+    let runtime_cfg =
+        runtime_id.and_then(|id| normalize_oauth_pair(&id, runtime_secret.as_deref().unwrap_or("")));
+    let builtin_cfg =
+        builtin_id.and_then(|id| normalize_oauth_pair(id, builtin_secret.unwrap_or("")));
+
+    let candidates = [saved_cfg, runtime_cfg, builtin_cfg];
+    if let Some(complete) = candidates
+        .iter()
+        .flatten()
+        .find(|c| !c.client_secret.is_empty())
+    {
+        return Some(complete.clone());
     }
-    if let Some(id) = runtime_id {
-        let trimmed = id.trim().to_string();
-        if !trimmed.is_empty() {
-            return Some(GoogleOAuthClientConfig {
-                client_id: trimmed,
-                client_secret: runtime_secret
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string(),
-            });
-        }
-    }
-    if let Some(id) = builtin_id {
-        let trimmed = id.trim().to_string();
-        if !trimmed.is_empty() {
-            return Some(GoogleOAuthClientConfig {
-                client_id: trimmed,
-                client_secret: builtin_secret
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string(),
-            });
-        }
-    }
-    None
+    candidates.into_iter().flatten().next()
 }
 
 #[cfg(test)]
@@ -2414,6 +2410,42 @@ mod tests {
             Some(GoogleOAuthClientConfig {
                 client_id: "builtin-id".into(),
                 client_secret: "builtin-secret".into(),
+            }),
+        );
+
+        // Stale saved config without secret falls back to complete builtin config.
+        assert_eq!(
+            resolve_google_oauth_client(
+                Some(GoogleOAuthClientConfig {
+                    client_id: "stale-saved-id".into(),
+                    client_secret: "   ".into(),
+                }),
+                None,
+                None,
+                Some("builtin-id"),
+                Some("builtin-secret"),
+            ),
+            Some(GoogleOAuthClientConfig {
+                client_id: "builtin-id".into(),
+                client_secret: "builtin-secret".into(),
+            }),
+        );
+
+        // If no tier has a secret, highest-priority tier with client_id is returned.
+        assert_eq!(
+            resolve_google_oauth_client(
+                Some(GoogleOAuthClientConfig {
+                    client_id: "saved-id-no-secret".into(),
+                    client_secret: "".into(),
+                }),
+                None,
+                None,
+                Some("builtin-id-no-secret"),
+                None,
+            ),
+            Some(GoogleOAuthClientConfig {
+                client_id: "saved-id-no-secret".into(),
+                client_secret: "".into(),
             }),
         );
 
