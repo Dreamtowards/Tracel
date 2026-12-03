@@ -380,7 +380,7 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   text-align: center;
 }
 .tx-overview {
-  padding: 17px 28px 12px;
+  padding: 12px 20px 8px;
   background: #111719;
   border-bottom: 1px solid var(--tx-line);
 }
@@ -393,7 +393,7 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
     9px Consolas,
     monospace;
   letter-spacing: 0.8px;
-  margin-bottom: 11px;
+  margin-bottom: 8px;
 }
 .tx-overview-heading > span {
   display: flex;
@@ -502,7 +502,7 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
 }
 .tx-timeline-heading {
   height: 47px;
-  padding: 0 12px 0 20px;
+  padding: 0 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -577,7 +577,7 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   top: 0;
   width: var(--track-label-width, 192px);
   height: 32px;
-  padding: 10px 14px;
+  padding: 10px 12px;
   font:
     9px Consolas,
     monospace;
@@ -1066,7 +1066,6 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   min-height: 35px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px 16px;
   padding: 4px 23px;
@@ -1074,6 +1073,9 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   font:
     9px Consolas,
     monospace;
+}
+.tx-status-meta {
+  margin-left: auto;
 }
 .tx-status > span {
   display: flex;

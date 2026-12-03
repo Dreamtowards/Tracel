@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { OverviewViewport } from "./OverviewViewport";
 import { constrainOverviewRange, metricOverviewGeometry } from "./overview";
-import { clampRange, getMetricInfo, zoomRange, type Capture, type MetricKey, type Range } from "./model";
-import { frameQueue } from "./frameQueue";
+import { useOverviewNavigation } from "./overviewNavigation";
+import { getMetricInfo, zoomRange, type Capture, type MetricKey, type Range } from "./model";
 import { useI18n } from "./i18n";
 import { OverviewCalendar } from "./OverviewCalendar";
 
@@ -18,36 +18,8 @@ export function MetricOverview({ data, metric, view, onView, bounds = data.bound
   markers?: readonly OverviewMarker[];
 }) {
   const { t } = useI18n();
-  const host = useRef<HTMLDivElement>(null);
-  const current = useRef({ bounds, view, archive: data.bounds, onBoundsChange });
-  current.current = { bounds, view, archive: data.bounds, onBoundsChange };
   const interactive = !!onBoundsChange;
-  useEffect(() => {
-    if (!interactive) return;
-    const element = host.current!;
-    const frames = frameQueue();
-    let pending: Range | null = null;
-    const wheel = (event: WheelEvent) => {
-      if (event.buttons) return;
-      event.preventDefault();
-      const state = current.current, range = pending ?? state.bounds;
-      const rect = element.getBoundingClientRect(), span = range.end - range.start;
-      const anchor = range.start + Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * span;
-      if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-        const delta = (event.deltaX || event.deltaY) / rect.width * span;
-        pending = clampRange({ start: range.start + delta, end: range.end + delta }, state.archive);
-      } else pending = zoomRange(range, Math.exp(Math.max(-150, Math.min(150, event.deltaY)) * .004), anchor, state.archive);
-      pending = constrainOverviewRange(pending, state.view, state.archive);
-      frames.schedule(() => {
-        const state = current.current, next = constrainOverviewRange(pending!, state.view, state.archive);
-        pending = null;
-        state.bounds = next;
-        state.onBoundsChange?.(next);
-      });
-    };
-    element.addEventListener("wheel", wheel, { passive: false });
-    return () => { frames.clear(); element.removeEventListener("wheel", wheel); };
-  }, [interactive]);
+  const { host, handlers } = useOverviewNavigation({ interactive, bounds, view, archive: data.bounds, onBoundsChange });
   const geometry = useMemo(() => metricOverviewGeometry(data, metric, 600, bounds), [data, metric, bounds]);
   const info = getMetricInfo(data, metric);
   const plotMarkers: readonly OverviewMarker[] = markers ?? data.metricMarkers?.filter(marker => marker.key === metric) ?? [];
@@ -65,7 +37,7 @@ export function MetricOverview({ data, metric, view, onView, bounds = data.bound
       })}
     </svg>
   </OverviewViewport>;
-  return <div ref={host} tabIndex={interactive ? 0 : undefined} role={interactive ? "group" : undefined}
+  return <div ref={host} {...handlers} tabIndex={interactive ? 0 : undefined} role={interactive ? "group" : undefined}
     aria-label={interactive ? t("Overview time range") : undefined}
     title={interactive && !calendar ? t("Scroll to zoom overview; Shift-scroll to pan") : undefined}
     aria-description={interactive && calendar ? t("Scroll to zoom overview; Shift-scroll to pan") : undefined}

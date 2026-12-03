@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { overviewContext } from "../src/history";
-import { historyOverviewGeometry } from "../src/overview";
 import { clampRange, zoomRange, MAX_VIEW_SECONDS } from "../src/model";
 import type { Capture } from "../src/model";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { I18nProvider } from "../src/i18n";
 import { RecordedOverview } from "../src/RecordedOverview";
+import { compactCalendarDate, historyOverviewGeometry } from "../src/overview";
 
 test("recorded overview always renders one heading and CPU paths without period controls or bars", () => {
   const range = { start: 100, end: 200 };
@@ -86,4 +87,40 @@ test("a sub-pixel isolated observation becomes a point without a vertical filled
   assert.equal(geometry.area, "");
   assert.equal(geometry.points.length, 1);
   assert.equal(geometry.points[0].y, 22);
+});
+
+test("recorded overview shows localized title, dot-formatted cross-day boundaries and midnight end", () => {
+  const origin = new Date(2026, 11, 2, 0, 0, 0).getTime();
+  const data: Capture = {
+    kind: "recorded", epoch: new Date(origin).toISOString(), bounds: { start: 0, end: 2 * 86400 }, samplePeriod: 2,
+    apps: [], metrics: [], activity: [], background: [], afk: [], media: [], events: [],
+  };
+  const crossDay = renderToStaticMarkup(createElement(I18nProvider, {
+    locale: "zh-CN",
+    children: createElement(RecordedOverview, {
+      data, color: "#fff", onView: () => {},
+      history: {
+        view: { start: 86400, end: 90000 }, onView: () => {}, selection: null, onSelection: () => {},
+        overviewRange: { start: 0, end: 2 * 86400 }, loading: false, progress: "",
+        preview: { range: { start: 0, end: 2 * 86400 }, cpu: [] },
+      },
+    }),
+  }));
+  assert.ok(crossDay.includes("<span>总览</span>"));
+  assert.ok(crossDay.includes("tx-overview-calendar-grid"));
+  assert.ok(crossDay.includes("12.02 — 12.03"));
+
+  const singleDay = renderToStaticMarkup(createElement(I18nProvider, {
+    locale: "zh-CN",
+    children: createElement(RecordedOverview, {
+      data, color: "#fff", onView: () => {},
+      history: {
+        view: { start: 3600, end: 7200 }, onView: () => {}, selection: null, onSelection: () => {},
+        overviewRange: { start: 0, end: 86400 }, loading: false, progress: "",
+        preview: { range: { start: 0, end: 86400 }, cpu: [] },
+      },
+    }),
+  }));
+  assert.ok(singleDay.includes("12.02 00:00 — 24:00"));
+  assert.equal(compactCalendarDate(new Date(2026, 11, 3)), "12.03");
 });

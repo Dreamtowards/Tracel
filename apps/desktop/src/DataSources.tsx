@@ -27,8 +27,9 @@ function DetectionCountdown({ at, retry }: {at?: number; retry: boolean}) {
   </span>;
 }
 
-export default function DataSources({system,quota,initialTab="system",onTabChange}:{system:ReactNode;quota:ReturnType<typeof useQuota>;initialTab?:string;onTabChange:(tab:string)=>void}){
+export default function DataSources({system,io,quota,initialTab="system",onTabChange}:{system:ReactNode;io?:ReactNode;quota:ReturnType<typeof useQuota>;initialTab?:string;onTabChange:(tab:string)=>void}){
   const [tab,setTab]=useState(initialTab);
+  useEffect(()=>{setTab(initialTab);},[initialTab]);
   const [copyState,setCopyState]=useState("");
   const [detected, setDetected] = useState<Record<string, QuotaToolDetection>>();
   const [detecting, setDetecting] = useState(false);
@@ -103,8 +104,9 @@ export default function DataSources({system,quota,initialTab="system",onTabChang
     </article>;
   };
   return <div className="data-sources">
-    <header className="sources-heading" data-tauri-drag-region><h1>数据源</h1><div role="tablist" aria-label="数据源分类"><button role="tab" aria-selected={tab==="system"} aria-controls="sources-system" id="tab-system" onClick={()=>{setTab("system");onTabChange("system");}}>系统指标</button><button role="tab" aria-selected={tab==="ai"} aria-controls="sources-ai" id="tab-ai" onClick={()=>{setTab("ai");onTabChange("ai");}}>AI 工具</button></div></header>
+    <header className="sources-heading" data-tauri-drag-region><h1>数据源</h1><div role="tablist" aria-label="数据源分类"><button role="tab" aria-selected={tab==="system"} aria-controls="sources-system" id="tab-system" onClick={()=>{setTab("system");onTabChange("system");}}>系统指标</button><button role="tab" aria-selected={tab==="io"} aria-controls="sources-io" id="tab-io" onClick={()=>{setTab("io");onTabChange("io");}}>I/O</button><button role="tab" aria-selected={tab==="ai"} aria-controls="sources-ai" id="tab-ai" onClick={()=>{setTab("ai");onTabChange("ai");}}>AI 工具</button></div></header>
     <section id="sources-system" role="tabpanel" aria-labelledby="tab-system" hidden={tab!=="system"}>{system}</section>
+    <section id="sources-io" role="tabpanel" aria-labelledby="tab-io" hidden={tab!=="io"}>{io}</section>
     <section id="sources-ai" role="tabpanel" aria-labelledby="tab-ai" hidden={tab!=="ai"} className="sources-ai">
       <div className="sources-intro"><span>连接检测</span><button type="button" className="tx-button" disabled={!nativeClient || detecting} onClick={() => void refreshTools()}><RefreshCw size={13} />{detecting ? "查找工具中…" : "重新检测安装"}</button></div>
       {!nativeClient&&<p className="settings-banner">浏览器预览无法读取本机工具；检测仅在 Windows 客户端可用。</p>}

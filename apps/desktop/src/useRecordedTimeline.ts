@@ -7,6 +7,7 @@ import { clampRange, type Capture, type Range } from "@tracel/timeline/model";
 import { combineAnalyses, combineCaptures, type HistoryAnalysis } from "./historyProjection";
 import { historyTiles, historyBudget, availableHistory, isLiveContinuation } from "./historyPlanning";
 import { overviewContext, type HistoryControls, type HistoryPreview, type HistoryCpuBucket } from "@tracel/timeline/history";
+import { constrainOverviewRange } from "@tracel/timeline/overview";
 type Result = {
     capture: Capture;
     stats: HistoryAnalysis;
@@ -265,7 +266,10 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
         setOverviewNavigation(context);
         setView(previous => sameRange(previous, next) ? previous : clampRange(next, bounds));
     }, [bounds]);
+    const onOverviewBoundsChange = useCallback((context: Range) => {
+        setOverviewNavigation(constrainOverviewRange(context, view, bounds));
+    }, [view, bounds]);
     const changeDay = useCallback((next: string) => { setOverviewNavigation(null); setDay(next); setSelection(null); setView(next === localDate() ? initialView() : seconds(dayRange(next))); }, []);
-    const history: HistoryControls = { view, onView, onOverviewView, selection, onSelection: setSelection, overviewRange, preview, loading, progress, analysis };
+    const history: HistoryControls = { view, onView, onOverviewView, onOverviewBoundsChange, selection, onSelection: setSelection, overviewRange, preview, loading, progress, analysis };
     return { capture, error: error || overviewError, loading, history, calendar: { value: day, min: earliest, max: localDate(), onChange: changeDay } };
 }

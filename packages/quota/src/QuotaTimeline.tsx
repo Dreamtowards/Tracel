@@ -18,7 +18,7 @@ import "./quota.css";
 const palette = { background: "#161619", grid: "#222227", divider: "#232328", group: "#1c1c20", focus: "#d4d4d814", selection: "#d4d4d8", text: "#ededf0", muted: "#8b8b96" };
 const appearance = { padding: 3, backgroundHeight: 16, contextOpacity: 72, durationLabels: true, currentTime: false };
 const presets = [{ label: "1 小时", seconds: 3600 }, { label: "1 天", seconds: 86400 }, { label: "7 天", seconds: 7 * 86400 }, { label: "30 天", seconds: 30 * 86400 }];
-const messages = { "Sample": "采样", "TRACKS": "额度轨道", "Capture date": "日期", "Choose capture date": "选择日期", "Overview time range": "总览时间范围", "Scroll to zoom overview; Shift-scroll to pan": "滚轮缩放总览跨度；Shift + 滚轮平移总览" };
+const messages = { "Sample": "采样", "TRACKS": "额度轨道", "Capture date": "日期", "Choose capture date": "选择日期", "Overview time range": "总览时间范围", "Scroll to zoom overview; Shift-scroll to pan": "滚轮缩放总览跨度；Shift + 滚轮或中键拖动平移总览" };
 const noFocus = () => {};
 const fillDirectionKey = "quota.lane-fill-direction";
 const markerCaptionMaxSpan = 7 * 86400;
@@ -227,7 +227,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       <p>{dataset.mode === "demo" ? "所有账号、套餐和读数均为模拟，未连接真实账号。" : dataset.label}</p>
       <p>{historyDays} 天历史 · 每 {dataset.samplePeriodSeconds / 60} 分钟采样 · {dataset.accounts.length} 个账号 · {dataset.tracks.length} 条额度</p>
       <p>默认拖动平移；滚轮缩放，切换选区图标后拖动选择，Esc 清除。</p>
-      <p>在总览上滚轮缩放总览跨度，Shift + 滚轮平移；主图选中的时段保持不变。</p>
+      <p>在总览上滚轮缩放总览跨度，Shift + 滚轮或中键拖动平移；主图选中的时段保持不变。</p>
       <p>“跟随”使时间轴停留在最新记录；手动浏览历史时暂停。</p>
       <p>循环箭头标记自动重置，卡片标记重置卡到期。悬停查看具体时间。</p>
       <p>留空表示缺采。{sourceSampledAt === undefined ? "暂无采样" : `最近采样于 ${date((sourceSampledAt - originMs) / 1000)}`}。</p>
@@ -254,7 +254,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           </div>
         </header>
         <section className="tx-overview" aria-label="额度总览">
-          <div className="tx-overview-heading"><label className="quota-overview-select">总览<select aria-label="总览额度轨道" value={metric} onChange={event => setMetric(event.target.value as MetricKey)}>{dataset.tracks.map(item => <option key={item.id} value={quotaKey(item.id)}>{fullName(dataset.accounts.find(account => account.id === item.accountId)!)} · {quotaTrackName(item)}</option>)}</select><ChevronDown size={13} /></label><span data-quota-overview-range>{quotaRangeLabel(capture.epoch, overviewBounds)}<b>{quotaDuration(overviewBounds.end - overviewBounds.start)}</b></span></div>
+          <div className="tx-overview-heading"><label className="quota-overview-select">总览<select aria-label="总览额度轨道" value={metric} onChange={event => setMetric(event.target.value as MetricKey)}>{dataset.tracks.map(item => <option key={item.id} value={quotaKey(item.id)}>{fullName(dataset.accounts.find(account => account.id === item.accountId)!)} · {quotaTrackName(item)}</option>)}</select><ChevronDown size={13} /></label><span data-quota-overview-range>{quotaRangeLabel(capture.epoch, overviewBounds)} <b>{quotaDuration(overviewBounds.end - overviewBounds.start)}</b></span></div>
           <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setOverviewRange} view={view} onView={changeView} markers={overviewMarkers} calendar />
         </section>
         <div className="tx-content">

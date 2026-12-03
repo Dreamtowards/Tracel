@@ -258,6 +258,26 @@ export default function Explorer({
     ? value >= 1024 ? `${(value / 1024).toFixed(2)} GiB` : `${value.toFixed(1)} MiB`
     : bytes(value);
   const dateProps = calendar ? { ...calendar,onChange:(value:string)=>{setFollow(false);setSelection(null);calendar.onChange(value)} } : { value: `2026-10-${String(day + 8).padStart(2, "0")}`, min: "2026-10-08", max: "2026-10-14", onChange: (value: string) => navigate(Number(value.slice(-2)) - 8,"Day") };
+  const viewRangeLabel = (() => {
+    if (!recorded) {
+      return `${dateLabel(view.start)} · ${clock(view.start)} — ${view.end - view.start > DAY ? dateLabel(view.end - 1) : clock(view.end)}`;
+    }
+    const origin = Date.parse(data.epoch);
+    const startDate = new Date(origin + view.start * 1000);
+    const endDate = new Date(origin + view.end * 1000);
+    const endMinusOne = new Date(origin + (view.end - 1) * 1000);
+    const sameDay = startDate.getFullYear() === endMinusOne.getFullYear()
+      && startDate.getMonth() === endMinusOne.getMonth()
+      && startDate.getDate() === endMinusOne.getDate();
+    const endIsNextMidnight = sameDay && (
+      endDate.getFullYear() !== startDate.getFullYear()
+      || endDate.getMonth() !== startDate.getMonth()
+      || endDate.getDate() !== startDate.getDate()
+    );
+    return sameDay
+      ? `${dateLabel(view.start)} ${clock(view.start)} — ${endIsNextMidnight ? "24:00" : clock(view.end)}`
+      : `${dateLabel(view.start)} ${clock(view.start)} — ${dateLabel(view.end)} ${clock(view.end)}`;
+  })();
   const shiftDate = (offset: number) => {
     const date = new Date(`${dateProps.value}T12:00:00`); date.setDate(date.getDate() + offset);
     dateProps.onChange(`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`);
@@ -557,9 +577,7 @@ export default function Explorer({
           {!history && recorded && !data.metrics.length && !data.media.length && !data.activity.length && !data.background.length && !data.afk.length && <p role="status" className="tx-note">{t("No recorded metrics for this day. Enable collection in Settings.")}</p>}
           {history ? <RecordedOverview data={data} history={history} label={captureLabel} color={metricInfo.cpu.color} onView={changeView} /> : <div className="tx-overview">
             <div className="tx-overview-heading">
-              <span>
-                
-              </span>
+              <span>{t("Overview")}</span>
 
               <span>
                 {recorded ? dateLabel(data.bounds.start) : t("OCT 08 – OCT 14, 2026")}{" "}<b>{duration(data.bounds.end - data.bounds.start)}</b>
@@ -607,12 +625,7 @@ export default function Explorer({
             <section className="tx-timeline-panel">
               <div className="tx-timeline-heading" onClick={() => setSelection(null)}>
                 <span>
-                  <small>
-                    {dateLabel(view.start)} · {clock(view.start)} —{" "}
-                    {view.end - view.start > DAY
-                      ? dateLabel(view.end - 1)
-                      : clock(view.end)}
-                  </small>
+                  <small>{viewRangeLabel}</small>
                   <span className="tx-range-duration">
                     {duration(view.end - view.start)}
                   </span>

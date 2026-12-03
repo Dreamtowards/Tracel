@@ -22,6 +22,8 @@ export type HistoryControls = {
     onView: (range: Range) => void;
     /** An overview gesture moves inside its existing coordinate system until another navigation source takes over. */
     onOverviewView?: (range: Range, context: Range) => void;
+    /** Wheel zoom or middle-drag pan on the overview context. */
+    onOverviewBoundsChange?: (context: Range) => void;
     selection: Range | null;
     onSelection: (range: Range | null) => void;
     overviewRange: Range;

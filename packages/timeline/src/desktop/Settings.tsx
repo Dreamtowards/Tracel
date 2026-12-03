@@ -126,12 +126,9 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
       </div>
       <dl className="settings-database-sizes">
         <div><dt>{t("Activity history")}<small>activity.sqlite3</small></dt><dd>{sizeLabel(activityBytes)}</dd></div>
-        <div><dt>{t("AI quota history")}<small>quota.sqlite3</small></dt><dd>{sizeLabel(quotaBytes)}</dd></div>{status?.databasePath && <div className="settings-storage-location"><dt>{t("Database path")}</dt><dd className="settings-storage-path">{status.databasePath}</dd></div>}
+        <div><dt>{t("AI quota history")}<small>quota.sqlite3</small></dt><dd>{sizeLabel(quotaBytes)}</dd></div>
       </dl>
-
       {folderError && <p role="alert" className="settings-error">{t("Could not open database folder.")} {folderError}</p>}
-
-      <p className="settings-footnote">{t("History survives restart. Close Tracel before copying the database for backup.")}</p>
     </SettingsGroup>
     <SettingsGroup title={t("Diagnostics")}><p>{t("Capture a window title and executable. Switch windows within 3 seconds.")}</p>
       <Button className="tx-button" disabled={unavailable || debugging} onClick={() => { void inspect(); }}>{t(debugging ? "Switch windows — capturing…" : "Inspect foreground in 3 seconds")}</Button>

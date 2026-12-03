@@ -39,7 +39,7 @@ function rate(value: number | null | undefined): string {
   return `${(value / 1024).toFixed(1)} KiB/s`;
 }
 
-export default function SystemMetrics({ status, history, error, onSettings, gpuOptions }: { status: CollectionStatus | null; history: SystemObservation[]; error: string; onSettings: () => void; gpuOptions?: GpuDisplayOptions }) {
+export default function SystemMetrics({ status, history, error, onSettings, gpuOptions, group = "all" }: { status: CollectionStatus | null; history: SystemObservation[]; error: string; onSettings: () => void; gpuOptions?: GpuDisplayOptions; group?: "all" | "system" | "io" }) {
   const { nativeClient, exportSystemMetrics } = usePlatform();
   const { t, locale } = useI18n();
   const [exportCount, setExportCount] = useState(0);
@@ -56,6 +56,8 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
   const hardwareHistory = latest && history.at(-1)?.capturedAtMs !== latest.capturedAtMs ? [...history,latest] : history;
   const battery = settings?.enabled && settings.battery ? latest?.battery : null;
   const ram = settings?.enabled && settings.ram ? latest?.memoryUsedBytes : null;
+  const showSystem = group !== "io";
+  const showIo = group !== "system";
   const exportHistory = async () => {
     setExporting(true); setExportStatus("");
     try {
@@ -67,11 +69,12 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
     finally { setExporting(false); }
   };
   return <div className="desktop-page metrics-page">
-    <header className="desktop-page-heading"><h1>{t("System metrics")}</h1><div className="metrics-actions"><Button className="tx-button" onClick={onSettings}>{t("Collection settings")}</Button><Button className="tx-button" onClick={() => { void exportHistory(); }} disabled={!nativeClient || exporting || !status?.sampleCount}>{t(exporting ? "Saving…" : "Export measurements")}</Button></div></header>
+    <header className="desktop-page-heading"><h1>{t(group === "io" ? "I/O" : "System metrics")}</h1><div className="metrics-actions"><Button className="tx-button" onClick={onSettings}>{t("Collection settings")}</Button><Button className="tx-button" onClick={() => { void exportHistory(); }} disabled={!nativeClient || exporting || !status?.sampleCount}>{t(exporting ? "Saving…" : "Export measurements")}</Button></div></header>
     <div className="metrics-state"><i className={active ? "active" : ""} />{t(!nativeClient ? "Windows client required" : !status ? "Connecting…" : active ? "Collecting every 2s" : "Paused")}<span>{status?.sampleCount ?? 0} {" "}{t("samples · local")}</span></div>
     {error && <p role="alert" className="settings-error">{t(error)}</p>}
     {!active && <p className="settings-banner">{t(!nativeClient ? "Preview: native features require the Windows client." : "Collection is paused. Right-click track headers to start.")}</p>}
     <div className="metrics-grid">
+      {showSystem && <>
       <section className="settings-card"><h2>{t("CPU usage")}</h2><div className="metrics-value">{cpu == null ? "—" : cpu.toFixed(1)}<small>%</small></div><p>{t(!settings?.cpu ? "CPU sampling disabled" : active && cpu == null ? "Warming up…" : "System utilization")}</p><MetricChart history={history} field="cpuPercent" max={100} color="#54bdd6" /></section>
       {settings?.cpuFrequency && <section className="settings-card"><h2>{t("CPU frequency")}</h2><div className="metrics-value">{settings.enabled && latest?.cpuFrequencyMhz != null ? (latest.cpuFrequencyMhz / 1000).toFixed(2) : "—"}<small>GHz</small></div><p>{t("Mean Windows-reported frequency · not effective per-core clocks")}</p><SeriesChart history={hardwareHistory} series={[{label:"CPU frequency",color:"#9dacce",value:(sample)=>sample.cpuFrequencyMhz}]} max={Math.max(6000,...hardwareHistory.map((sample)=>sample.cpuFrequencyMhz ?? 0))} label="CPU frequency" /></section>}
       {settings?.gpu && gpuDevices.size === 0 && <section className="settings-card"><h2>GPU</h2><p>{t("Waiting for GPU counters · unsupported readings stay empty")}</p></section>}
@@ -96,6 +99,8 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
         <p>{t("Plugged in / charging · solid / dashed")}</p><SeriesChart history={hardwareHistory} series={[{label:"Plugged in",color:"#d4ab72",value:(sample)=>sample.battery?.pluggedIn==null ? null : Number(sample.battery.pluggedIn)},{label:"Charging",color:"#83bc68",dashed:true,value:(sample)=>sample.battery?.charging==null ? null : Number(sample.battery.charging)}]} max={1} label="Power status" />
       </section>}
       <section className="settings-card"><h2>{t("Physical memory")}</h2><div className="metrics-value">{ram == null ? "—" : (ram / 1024 ** 3).toFixed(2)}<small>GiB {latest?.memoryTotalBytes ? `/ ${(latest.memoryTotalBytes / 1024 ** 3).toFixed(1)}` : ""}</small></div><p>{t(!settings?.ram ? "RAM sampling disabled" : "Memory in use")}</p><MetricChart history={history} field="memoryUsedBytes" max={memoryCapacity} color="#5485df" /></section>
+      </>}
+      {showIo && <>
       {([
         ["network", "Network traffic", "networkReceiveBytesPerSecond", "networkSendBytesPerSecond", "Receive", "Send", "Physical adapters"],
         ["disk", "Disk activity", "diskReadBytesPerSecond", "diskWriteBytesPerSecond", "Read", "Write", "Physical disks"],
@@ -114,6 +119,7 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
         {settings?.enabled && settings.media && latest?.media ? <><strong className="media-title">{latest.media.title || t("Untitled media")}</strong><p>{latest.media.artist || "—"}</p><span className="media-state">{t(latest.media.playbackStatus)}</span><small className="media-app">{latest.media.application}</small></> : <p>{t(!settings?.media ? "Sampling disabled" : !active ? "Paused" : latest?.errors.some((message) => message.startsWith("Media:")) ? "Unavailable" : latest ? "No current media session" : "Warming up…")}</p>}
         <p className="settings-footnote">{t("Media details are available only for apps that share them with Windows.")}</p>
       </section>
+      </>}
     </div>
     <div className="metrics-updated">{t("Last updated")}{" "}{latest ? new Date(latest.capturedAtMs).toLocaleTimeString(locale) : "—"} {" "}{t("· Recent history · saved in SQLite")}</div>
     {status?.storageError && <p className="settings-error" role="alert">{t("Storage unavailable:")} {status.storageError}</p>}

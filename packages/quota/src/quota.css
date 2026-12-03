@@ -30,26 +30,28 @@
 .quota-toolbar-actions { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
 .quota-toolbar-actions > * { flex-shrink: 0; }
 .quota-root .tx-segmented button { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; font-size: 11px; }
+.quota-root .ui-date-trigger { font-size: 11px; }
 .quota-root .quota-follow { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; min-height: 28px; white-space: nowrap; color: var(--muted); font: inherit !important; }
 .quota-root .quota-follow[aria-pressed="true"] { color: var(--text); }
 .quota-follow-controls { display: flex; align-items: center; font: 11px/16px var(--font-ui); }
 .quota-freshness { padding-right: 8px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .quota-root .quota-modes button { justify-content: center; min-width: 28px; padding: 2px 8px; }
-.quota-root .tx-overview { padding-top: 10px; padding-bottom: 10px; }
+.quota-root .tx-overview { padding: 8px 12px 6px; }
 .quota-root .tx-overview-plot { height: 52px; }
-.quota-root .tx-overview-heading { font-size: 10px; gap: 16px; }
-.quota-overview-select { display: flex; position: relative; align-items: center; gap: 10px; color: #b7b7c2; font-size: 10.5px; }
-.quota-overview-select select { appearance: none; border: 0; border-radius: 5px; padding: 4px 20px 4px 0; background: transparent; color: #c4c4cf; min-width: 0; font-size: 10.5px; cursor: pointer; }
+.quota-root .tx-overview-heading { font-size: 10px; gap: 16px; margin-bottom: 6px; }
+.quota-overview-select { display: flex; position: relative; align-items: center; gap: 8px; color: #b7b7c2; font-size: 10px; }
+.quota-overview-select select { appearance: none; border: 0; border-radius: 5px; padding: 3px 20px 3px 0; background: transparent; color: #c4c4cf; min-width: 0; font-size: 10px; cursor: pointer; }
 .quota-overview-select select:hover { color: #fafafa; }
 .quota-overview-select option { background: #1c1c20; color: #ededf0; }
 .quota-overview-select > svg { position: absolute; right: 2px; pointer-events: none; }
 .quota-root .tx-timeline-heading, .quota-root .tx-inspector-title { height: 34px; min-height: 34px; padding-right: 6px; }
+.quota-root .tx-timeline-heading { padding-left: 12px; }
 .quota-root .tx-timeline-heading small { font: 400 10px/16px var(--font-ui); margin-left: 0; font-variant-numeric: tabular-nums; }
 .quota-range-duration { margin-left: 4px; padding-left: 12px; border-left: 1px solid var(--border-subtle); font: 400 10px/16px var(--font-ui); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .quota-root .tx-track-label { padding-right: 6px; }
 .quota-root .tx-track-label button { font-size: 11px; }
 .quota-root .tx-track-label small { font: 10px/1.4 var(--font-ui); }
-.quota-root .tx-track-label.tx-group button { font: 500 11px/1.3 var(--font-ui); }
+.quota-root .tx-track-label.tx-group button { font: 500 10px/1.3 var(--font-ui); letter-spacing: .2px; }
 .quota-root .tx-track-label.tx-metric-active { background: color-mix(in srgb, var(--primary) 10%, var(--surface)); box-shadow: inset 2px 0 var(--primary); }
 .quota-account-label { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .quota-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -126,7 +128,7 @@
 .quota-account-info .quota-stale { color: #edc17b; }
 .quota-range-info { border-top: 1px solid var(--border-hairline); }
 .quota-range-heading, .quota-range-heading-end { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.quota-range-heading-end { font-size: 11px; color: #c4c4cf; font-variant-numeric: tabular-nums; }
+.quota-range-heading-end { font-size: 10px; color: #c4c4cf; font-variant-numeric: tabular-nums; }
 .quota-range-heading .info-tip-trigger { width: 22px; height: 22px; }
 .quota-range-info .quota-range-dates { margin-top: 4px; }
 .quota-balance-comparison { display: grid; grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr); align-items: center; gap: 10px; padding: 12px 0 10px; }
