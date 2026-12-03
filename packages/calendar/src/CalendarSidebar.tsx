@@ -174,7 +174,12 @@ export function CalendarSidebar({
   const [newColor, setNewColor] = useState<string>(CALENDAR_COLORS[1]);
 
   useEffect(() => {
-    setMonth(dateKeyToLocalDate(anchorDateKey));
+    const next = dateKeyToLocalDate(anchorDateKey);
+    setMonth((prev) =>
+      prev.getFullYear() === next.getFullYear() && prev.getMonth() === next.getMonth()
+        ? prev
+        : next,
+    );
   }, [anchorDateKey]);
 
   const localCalendars = calendars.filter((c) => c.provider === "local");

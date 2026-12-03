@@ -136,7 +136,6 @@ export function TimeGrid({
   const didAutoScrollRef = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [isPanning, setIsPanning] = useState(false);
-  const [panOffsetX, setPanOffsetX] = useState(0);
   const panRef = useRef<{
     pointerId: number;
     startClientY: number;
@@ -262,6 +261,14 @@ export function TimeGrid({
   const nowParts = useMemo(() => getZonedParts(nowMs, viewerTz), [nowMs, viewerTz]);
   const nowMinutes = nowParts.hour * 60 + nowParts.minute;
   const intlLocale = locale.startsWith("zh") ? "zh-CN" : "en-US";
+  const weekdayFormatter = useMemo(
+    () =>
+      new Intl.DateTimeFormat(intlLocale, {
+        timeZone: "UTC",
+        weekday: visibleDays === 1 ? "long" : "short",
+      }),
+    [intlLocale, visibleDays === 1],
+  );
 
   const pointerToSlot = (clientX: number, clientY: number) => {
     const el = gridColsRef.current;
@@ -405,12 +412,14 @@ export function TimeGrid({
     const active = panRef.current;
     if (!active) return;
     if (pointerId !== undefined && active.pointerId !== pointerId) return;
-    if (scrollRef.current && scrollRef.current.hasPointerCapture(active.pointerId)) {
-      scrollRef.current.releasePointerCapture(active.pointerId);
+    if (scrollRef.current) {
+      if (scrollRef.current.hasPointerCapture(active.pointerId)) {
+        scrollRef.current.releasePointerCapture(active.pointerId);
+      }
+      scrollRef.current.style.setProperty("--cal-pan-x", "0px");
     }
     panRef.current = null;
     setIsPanning(false);
-    setPanOffsetX(0);
   };
 
   return (
@@ -418,7 +427,6 @@ export function TimeGrid({
       <div
         ref={scrollRef}
         className={`cal-scroll-area${isPanning ? " is-panning" : ""}`}
-        style={{ ["--cal-pan-x" as string]: `${panOffsetX}px` }}
         onMouseDown={(e) => {
           if (e.button === 1) e.preventDefault();
         }}
@@ -439,6 +447,7 @@ export function TimeGrid({
             colsWidth / Math.max(1, visibleDateKeys.length),
           );
           scrollEl.setPointerCapture(e.pointerId);
+          scrollEl.style.setProperty("--cal-pan-x", "0px");
           panRef.current = {
             pointerId: e.pointerId,
             startClientY: e.clientY,
@@ -448,7 +457,6 @@ export function TimeGrid({
             colWidthViewport,
           };
           setIsPanning(true);
-          setPanOffsetX(0);
         }}
         onPointerMove={(e) => {
           const pan = panRef.current;
@@ -466,7 +474,8 @@ export function TimeGrid({
           }
           const maxShift = pan.colWidthViewport * 0.35;
           const rawShift = (e.clientX - pan.lastStepClientX) / pan.scale;
-          setPanOffsetX(Math.max(-maxShift, Math.min(maxShift, rawShift)));
+          const clampedShift = Math.max(-maxShift, Math.min(maxShift, rawShift));
+          scrollEl.style.setProperty("--cal-pan-x", `${clampedShift.toFixed(1)}px`);
         }}
         onPointerUp={(e) => endPan(e.pointerId)}
         onPointerCancel={(e) => endPan(e.pointerId)}
@@ -483,10 +492,7 @@ export function TimeGrid({
             {visibleDateKeys.map((dateKey) => {
               const p = parseDateKey(dateKey);
               const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12));
-              const weekday = new Intl.DateTimeFormat(intlLocale, {
-                timeZone: "UTC",
-                weekday: visibleDays === 1 ? "long" : "short",
-              }).format(dt);
+              const weekday = weekdayFormatter.format(dt);
               const isToday = dateKey === todayKey;
               return (
                 <button

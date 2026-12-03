@@ -41,6 +41,8 @@ const DAYS_PREF_KEY = "tracel.calendar.days";
 const SIDEBAR_PREF_KEY = "tracel.calendar.sidebar";
 const WEEKNUM_PREF_KEY = "tracel.calendar.showWeekNumber";
 const HOUR_HEIGHT_PREF_KEY = "tracel.calendar.hourHeight";
+const EVENT_CACHE_PAD_MS = 28 * 86_400_000;
+const EVENT_CACHE_MARGIN_MS = 3 * 86_400_000;
 
 const EMPTY_BOOTSTRAP: BootstrapPayload = {
   accounts: [],
@@ -146,14 +148,15 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     return { startMs, endMs };
   }, [visibleDateKeys, anchorDateKey, viewerTz]);
 
-  const refreshAll = useCallback(async () => {
+  const queryRangeRef = useRef(queryRange);
+  queryRangeRef.current = queryRange;
+  const loadedRangeRef = useRef<{ startMs: number; endMs: number } | null>(null);
+  const eventsReqIdRef = useRef(0);
+
+  const fetchBootstrap = useCallback(async () => {
     try {
-      const [boot, evs] = await Promise.all([
-        backend.bootstrap(),
-        backend.listEvents(queryRange.startMs, queryRange.endMs),
-      ]);
+      const boot = await backend.bootstrap();
       setBootstrap(boot);
-      setEvents(evs);
       if (boot.sync.conflictCount > 0) {
         const list = await backend.listConflicts();
         setConflicts(list);
@@ -163,18 +166,62 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     } catch (err) {
       setErrorBanner(String(err));
     }
-  }, [backend, queryRange.startMs, queryRange.endMs]);
+  }, [backend]);
+
+  const fetchEvents = useCallback(
+    async (startMs: number, endMs: number) => {
+      const reqId = ++eventsReqIdRef.current;
+      try {
+        const evs = await backend.listEvents(startMs, endMs);
+        if (reqId !== eventsReqIdRef.current) return;
+        loadedRangeRef.current = { startMs, endMs };
+        setEvents(evs);
+      } catch (err) {
+        if (reqId === eventsReqIdRef.current) {
+          setErrorBanner(String(err));
+        }
+      }
+    },
+    [backend],
+  );
+
+  const refreshAll = useCallback(async () => {
+    const { startMs, endMs } = queryRangeRef.current;
+    await Promise.all([
+      fetchBootstrap(),
+      fetchEvents(startMs - EVENT_CACHE_PAD_MS, endMs + EVENT_CACHE_PAD_MS),
+    ]);
+  }, [fetchBootstrap, fetchEvents]);
+
+  const refreshAllRef = useRef(refreshAll);
+  refreshAllRef.current = refreshAll;
 
   useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
-
-  useEffect(() => {
+    loadedRangeRef.current = null;
+    void refreshAllRef.current();
     const unsub = backend.subscribe?.(() => {
-      void refreshAll();
+      void refreshAllRef.current();
     });
     return () => unsub?.();
-  }, [backend, refreshAll]);
+  }, [backend]);
+
+  useEffect(() => {
+    const loaded = loadedRangeRef.current;
+    if (
+      loaded &&
+      loaded.startMs <= queryRange.startMs - EVENT_CACHE_MARGIN_MS &&
+      loaded.endMs >= queryRange.endMs + EVENT_CACHE_MARGIN_MS
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetchEvents(
+        queryRange.startMs - EVENT_CACHE_PAD_MS,
+        queryRange.endMs + EVENT_CACHE_PAD_MS,
+      );
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [queryRange.startMs, queryRange.endMs, fetchEvents]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
