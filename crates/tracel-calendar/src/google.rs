@@ -1,0 +1,700 @@
+use crate::model::{all_day_approx_bounds_ms, now_ms, CalendarEvent};
+use crate::provider::{
+    CalendarListDelta, CalendarProvider, EventListDelta, ProviderError, RemoteCalendar, RemoteEvent,
+};
+use chrono::{DateTime, NaiveDate, Utc};
+use reqwest::blocking::{Client, Response};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+use url::Url;
+
+const DEFAULT_GOOGLE_API_BASE: &str = "https://www.googleapis.com/calendar/v3";
+
+pub struct GoogleCalendarProvider {
+    client: Client,
+    base_url: String,
+}
+
+impl GoogleCalendarProvider {
+    pub fn new() -> Result<Self, String> {
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(20))
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            client,
+            base_url: DEFAULT_GOOGLE_API_BASE.into(),
+        })
+    }
+
+    pub fn with_base_url(base_url: String) -> Result<Self, String> {
+        let mut p = Self::new()?;
+        p.base_url = base_url.trim_end_matches('/').into();
+        Ok(p)
+    }
+
+    fn endpoint(&self, path: &str) -> Result<Url, ProviderError> {
+        Url::parse(&format!("{}{}", self.base_url, path))
+            .map_err(|e| ProviderError::Permanent(e.to_string()))
+    }
+
+    fn resolve_instance_id(
+        &self,
+        access_token: &str,
+        calendar_external_id: &str,
+        master_external_id: &str,
+        event: &CalendarEvent,
+    ) -> Result<String, ProviderError> {
+        let candidate = if event.is_all_day {
+            event
+                .original_start_date
+                .as_deref()
+                .or(event.start_date.as_deref())
+                .map(|d| format!("{master_external_id}_{}", d.replace('-', "")))
+        } else {
+            let ms = event.original_start_ms.unwrap_or(event.start_ms);
+            DateTime::<Utc>::from_timestamp_millis(ms)
+                .map(|dt| format!("{master_external_id}_{}", dt.format("%Y%m%dT%H%M%SZ")))
+        };
+
+        // Query Google's /instances endpoint if candidate ID is unavailable or for timezone-matched lookup.
+        let mut url = self.endpoint(&format!(
+            "/calendars/{}/events/{}/instances",
+            encode_seg(calendar_external_id),
+            encode_seg(master_external_id)
+        ))?;
+        let target_ms = event.original_start_ms.unwrap_or(event.start_ms);
+        if let (Some(min_dt), Some(max_dt)) = (
+            DateTime::<Utc>::from_timestamp_millis(target_ms - 86_400_000),
+            DateTime::<Utc>::from_timestamp_millis(target_ms + 86_400_000),
+        ) {
+            url.query_pairs_mut()
+                .append_pair("timeMin", &min_dt.to_rfc3339())
+                .append_pair("timeMax", &max_dt.to_rfc3339())
+                .append_pair("maxResults", "25");
+        }
+        let resp = self
+            .client
+            .get(url)
+            .bearer_auth(access_token)
+            .send()
+            .map_err(map_reqwest_err)?;
+        if resp.status().is_success() {
+            let body: GoogleEventListResponse =
+                resp.json().map_err(|e| ProviderError::Transient(e.to_string()))?;
+            for item in body.items {
+                let parsed = parse_google_event(&item, "UTC");
+                if let Ok(re) = parsed {
+                    if event.is_all_day {
+                        if re.original_start_date == event.original_start_date
+                            || re.start_date == event.original_start_date
+                        {
+                            return Ok(re.external_id);
+                        }
+                    } else if re.original_start_ms == event.original_start_ms
+                        || re.start_ms == target_ms
+                    {
+                        return Ok(re.external_id);
+                    }
+                }
+            }
+        }
+        candidate.ok_or_else(|| {
+            ProviderError::Permanent("无法定位 Google 重复日程实例 ID".into())
+        })
+    }
+}
+
+impl CalendarProvider for GoogleCalendarProvider {
+    fn list_calendars(
+        &self,
+        access_token: &str,
+        sync_token: Option<&str>,
+    ) -> Result<CalendarListDelta, ProviderError> {
+        let mut items = Vec::new();
+        let mut page_token: Option<String> = None;
+        let next_sync_token: Option<String>;
+        let is_full_sync = sync_token.is_none();
+
+        loop {
+            let mut url = self.endpoint("/users/me/calendarList")?;
+            {
+                let mut q = url.query_pairs_mut();
+                q.append_pair("maxResults", "250");
+                if let Some(tok) = sync_token {
+                    q.append_pair("syncToken", tok);
+                    q.append_pair("showDeleted", "true");
+                }
+                if let Some(ref pt) = page_token {
+                    q.append_pair("pageToken", pt);
+                }
+            }
+            let resp = self
+                .client
+                .get(url)
+                .bearer_auth(access_token)
+                .send()
+                .map_err(map_reqwest_err)?;
+            let body: GoogleCalendarListResponse = parse_json_response(resp)?;
+            for entry in body.items {
+                let role = entry.access_role.as_deref().unwrap_or("reader");
+                let read_only = role != "owner" && role != "writer";
+                items.push(RemoteCalendar {
+                    external_id: entry.id,
+                    name: entry
+                        .summary_override
+                        .or(entry.summary)
+                        .unwrap_or_else(|| "Calendar".into()),
+                    color: entry
+                        .background_color
+                        .unwrap_or_else(|| "#5b9bd5".into()),
+                    timezone: entry.time_zone.unwrap_or_else(|| "UTC".into()),
+                    is_primary: entry.primary.unwrap_or(false),
+                    read_only,
+                    etag: entry.etag,
+                    deleted: entry.deleted.unwrap_or(false),
+                });
+            }
+            if let Some(pt) = body.next_page_token.filter(|s| !s.is_empty()) {
+                page_token = Some(pt);
+            } else {
+                next_sync_token = body.next_sync_token;
+                break;
+            }
+        }
+
+        Ok(CalendarListDelta {
+            items,
+            next_sync_token,
+            is_full_sync,
+        })
+    }
+
+    fn sync_events(
+        &self,
+        access_token: &str,
+        calendar_external_id: &str,
+        sync_token: Option<&str>,
+    ) -> Result<EventListDelta, ProviderError> {
+        let mut items = Vec::new();
+        let mut page_token: Option<String> = None;
+        let next_sync_token: Option<String>;
+        let is_full_sync = sync_token.is_none();
+
+        loop {
+            let mut url = self.endpoint(&format!(
+                "/calendars/{}/events",
+                encode_seg(calendar_external_id)
+            ))?;
+            {
+                let mut q = url.query_pairs_mut();
+                q.append_pair("maxResults", "250");
+                q.append_pair("showDeleted", "true");
+                if let Some(tok) = sync_token {
+                    // Google forbids singleEvents alongside syncToken.
+                    q.append_pair("syncToken", tok);
+                } else {
+                    q.append_pair("singleEvents", "false");
+                }
+                if let Some(ref pt) = page_token {
+                    q.append_pair("pageToken", pt);
+                }
+            }
+            let resp = self
+                .client
+                .get(url)
+                .bearer_auth(access_token)
+                .send()
+                .map_err(map_reqwest_err)?;
+            let body: GoogleEventListResponse = parse_json_response(resp)?;
+            let cal_tz = body.time_zone.as_deref().unwrap_or("UTC");
+            for raw in body.items {
+                match parse_google_event(&raw, cal_tz) {
+                    Ok(ev) => items.push(ev),
+                    Err(_) => continue,
+                }
+            }
+            if let Some(pt) = body.next_page_token.filter(|s| !s.is_empty()) {
+                page_token = Some(pt);
+            } else {
+                next_sync_token = body.next_sync_token;
+                break;
+            }
+        }
+
+        Ok(EventListDelta {
+            items,
+            next_sync_token,
+            is_full_sync,
+        })
+    }
+
+    fn get_event(
+        &self,
+        access_token: &str,
+        calendar_external_id: &str,
+        event_external_id: &str,
+    ) -> Result<RemoteEvent, ProviderError> {
+        let url = self.endpoint(&format!(
+            "/calendars/{}/events/{}",
+            encode_seg(calendar_external_id),
+            encode_seg(event_external_id)
+        ))?;
+        let resp = self
+            .client
+            .get(url)
+            .bearer_auth(access_token)
+            .send()
+            .map_err(map_reqwest_err)?;
+        let raw: GoogleEventRaw = parse_json_response(resp)?;
+        parse_google_event(&raw, "UTC")
+    }
+
+    fn create_event(
+        &self,
+        access_token: &str,
+        calendar_external_id: &str,
+        event: &CalendarEvent,
+        master_external_id: Option<&str>,
+    ) -> Result<RemoteEvent, ProviderError> {
+        if let Some(master_id) = master_external_id {
+            let instance_id =
+                self.resolve_instance_id(access_token, calendar_external_id, master_id, event)?;
+            return self.update_event(
+                access_token,
+                calendar_external_id,
+                &instance_id,
+                event,
+                None,
+            );
+        }
+
+        let url = self.endpoint(&format!(
+            "/calendars/{}/events",
+            encode_seg(calendar_external_id)
+        ))?;
+        let body = build_google_event_payload(event);
+        let resp = self
+            .client
+            .post(url)
+            .bearer_auth(access_token)
+            .json(&body)
+            .send()
+            .map_err(map_reqwest_err)?;
+        let raw: GoogleEventRaw = parse_json_response(resp)?;
+        parse_google_event(&raw, &event.timezone)
+    }
+
+    fn update_event(
+        &self,
+        access_token: &str,
+        calendar_external_id: &str,
+        event_external_id: &str,
+        event: &CalendarEvent,
+        if_match_etag: Option<&str>,
+    ) -> Result<RemoteEvent, ProviderError> {
+        let url = self.endpoint(&format!(
+            "/calendars/{}/events/{}",
+            encode_seg(calendar_external_id),
+            encode_seg(event_external_id)
+        ))?;
+        let body = build_google_event_payload(event);
+        let mut req = self.client.patch(url).bearer_auth(access_token).json(&body);
+        if let Some(etag) = if_match_etag.filter(|s| !s.is_empty()) {
+            req = req.header("If-Match", etag);
+        }
+        let resp = req.send().map_err(map_reqwest_err)?;
+        let raw: GoogleEventRaw = parse_json_response(resp)?;
+        parse_google_event(&raw, &event.timezone)
+    }
+
+    fn delete_event(
+        &self,
+        access_token: &str,
+        calendar_external_id: &str,
+        event_external_id: &str,
+        if_match_etag: Option<&str>,
+    ) -> Result<(), ProviderError> {
+        let url = self.endpoint(&format!(
+            "/calendars/{}/events/{}",
+            encode_seg(calendar_external_id),
+            encode_seg(event_external_id)
+        ))?;
+        let mut req = self.client.delete(url).bearer_auth(access_token);
+        if let Some(etag) = if_match_etag.filter(|s| !s.is_empty()) {
+            req = req.header("If-Match", etag);
+        }
+        let resp = req.send().map_err(map_reqwest_err)?;
+        if resp.status().is_success() {
+            return Ok(());
+        }
+        Err(map_http_error(resp))
+    }
+}
+
+fn encode_seg(seg: &str) -> String {
+    url::form_urlencoded::byte_serialize(seg.as_bytes()).collect()
+}
+
+fn map_reqwest_err(err: reqwest::Error) -> ProviderError {
+    ProviderError::Transient(err.to_string())
+}
+
+fn parse_json_response<T: for<'de> Deserialize<'de>>(resp: Response) -> Result<T, ProviderError> {
+    if resp.status().is_success() {
+        return resp
+            .json::<T>()
+            .map_err(|e| ProviderError::Transient(format!("Google 响应解析失败: {e}")));
+    }
+    Err(map_http_error(resp))
+}
+
+fn map_http_error(resp: Response) -> ProviderError {
+    let status = resp.status().as_u16();
+    let retry_after_secs = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    let text = resp.text().unwrap_or_default();
+    let message = extract_google_error_message(&text)
+        .unwrap_or_else(|| format!("Google Calendar API HTTP {status}"));
+    match status {
+        401 => ProviderError::Unauthorized(message),
+        404 => ProviderError::NotFound(message),
+        410 => ProviderError::SyncTokenGone,
+        412 => ProviderError::PreconditionFailed(message),
+        429 => ProviderError::RateLimited {
+            retry_after_secs,
+            message,
+        },
+        500..=599 => ProviderError::Transient(message),
+        _ => ProviderError::Permanent(message),
+    }
+}
+
+fn extract_google_error_message(text: &str) -> Option<String> {
+    let val: Value = serde_json::from_str(text).ok()?;
+    val["error"]["message"]
+        .as_str()
+        .map(|s| s.to_string())
+        .or_else(|| val["error_description"].as_str().map(|s| s.to_string()))
+}
+
+fn build_google_event_payload(event: &CalendarEvent) -> Value {
+    let mut obj = serde_json::Map::new();
+    obj.insert("summary".into(), json!(event.title));
+    obj.insert(
+        "description".into(),
+        event
+            .description
+            .as_deref()
+            .map(|s| json!(s))
+            .unwrap_or_else(|| json!("")),
+    );
+    obj.insert(
+        "location".into(),
+        event
+            .location
+            .as_deref()
+            .map(|s| json!(s))
+            .unwrap_or_else(|| json!("")),
+    );
+    obj.insert("status".into(), json!(event.status));
+
+    if event.is_all_day {
+        if let (Some(sd), Some(ed)) = (&event.start_date, &event.end_date) {
+            obj.insert("start".into(), json!({ "date": sd }));
+            obj.insert("end".into(), json!({ "date": ed }));
+        }
+    } else {
+        let start_iso = DateTime::<Utc>::from_timestamp_millis(event.start_ms)
+            .map(|dt| dt.to_rfc3339())
+            .unwrap_or_default();
+        let end_iso = DateTime::<Utc>::from_timestamp_millis(event.end_ms)
+            .map(|dt| dt.to_rfc3339())
+            .unwrap_or_default();
+        let tz = if event.timezone.trim().is_empty() {
+            "UTC"
+        } else {
+            event.timezone.as_str()
+        };
+        obj.insert(
+            "start".into(),
+            json!({ "dateTime": start_iso, "timeZone": tz }),
+        );
+        obj.insert(
+            "end".into(),
+            json!({ "dateTime": end_iso, "timeZone": tz }),
+        );
+    }
+
+    if event.recurring_event_id.is_none() {
+        let mut rec = Vec::new();
+        if let Some(ref rrule) = event.rrule {
+            let trimmed = rrule.trim();
+            if !trimmed.is_empty() {
+                if trimmed.starts_with("RRULE:") {
+                    rec.push(trimmed.to_string());
+                } else {
+                    rec.push(format!("RRULE:{trimmed}"));
+                }
+            }
+        }
+        if !rec.is_empty() {
+            obj.insert("recurrence".into(), json!(rec));
+        } else if event.external_id.is_some() {
+            // Explicitly clear recurrence if removed on an existing master.
+            obj.insert("recurrence".into(), json!([]));
+        }
+    }
+
+    Value::Object(obj)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GoogleCalendarListResponse {
+    #[serde(default)]
+    items: Vec<GoogleCalendarEntry>,
+    #[serde(default)]
+    next_page_token: Option<String>,
+    #[serde(default)]
+    next_sync_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GoogleCalendarEntry {
+    id: String,
+    #[serde(default)]
+    etag: Option<String>,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    summary_override: Option<String>,
+    #[serde(default)]
+    background_color: Option<String>,
+    #[serde(default)]
+    time_zone: Option<String>,
+    #[serde(default)]
+    primary: Option<bool>,
+    #[serde(default)]
+    access_role: Option<String>,
+    #[serde(default)]
+    deleted: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GoogleEventListResponse {
+    #[serde(default)]
+    items: Vec<GoogleEventRaw>,
+    #[serde(default)]
+    time_zone: Option<String>,
+    #[serde(default)]
+    next_page_token: Option<String>,
+    #[serde(default)]
+    next_sync_token: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GoogleEventTime {
+    #[serde(default)]
+    date: Option<String>,
+    #[serde(default)]
+    date_time: Option<String>,
+    #[serde(default)]
+    time_zone: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GoogleEventRaw {
+    id: String,
+    #[serde(default)]
+    i_cal_u_i_d: Option<String>,
+    #[serde(default)]
+    etag: Option<String>,
+    #[serde(default)]
+    summary: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    location: Option<String>,
+    #[serde(default)]
+    start: Option<GoogleEventTime>,
+    #[serde(default)]
+    end: Option<GoogleEventTime>,
+    #[serde(default)]
+    recurrence: Option<Vec<String>>,
+    #[serde(default)]
+    recurring_event_id: Option<String>,
+    #[serde(default)]
+    original_start_time: Option<GoogleEventTime>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    updated: Option<String>,
+}
+
+fn parse_google_event(raw: &GoogleEventRaw, fallback_tz: &str) -> Result<RemoteEvent, ProviderError> {
+    let status = raw
+        .status
+        .clone()
+        .unwrap_or_else(|| "confirmed".into());
+    let (original_start_ms, original_start_date) = match raw.original_start_time.as_ref() {
+        Some(ost) => {
+            if let Some(ref d) = ost.date {
+                (
+                    NaiveDate::parse_from_str(d, "%Y-%m-%d")
+                        .ok()
+                        .and_then(|nd| nd.and_hms_opt(0, 0, 0))
+                        .map(|ndt| ndt.and_utc().timestamp_millis()),
+                    Some(d.clone()),
+                )
+            } else if let Some(ref dt) = ost.date_time {
+                let ms = DateTime::parse_from_rfc3339(dt)
+                    .ok()
+                    .map(|d| d.timestamp_millis());
+                (ms, None)
+            } else {
+                (None, None)
+            }
+        }
+        None => (None, None),
+    };
+
+    let (is_all_day, start_ms, end_ms, start_date, end_date, timezone) =
+        if let (Some(st), Some(en)) = (raw.start.as_ref(), raw.end.as_ref()) {
+            if let (Some(sd), Some(ed)) = (st.date.as_ref(), en.date.as_ref()) {
+                let (approx_start, approx_end) = all_day_approx_bounds_ms(sd, ed)
+                    .map_err(ProviderError::Permanent)?;
+                (
+                    true,
+                    approx_start,
+                    approx_end,
+                    Some(sd.clone()),
+                    Some(ed.clone()),
+                    st.time_zone
+                        .clone()
+                        .unwrap_or_else(|| fallback_tz.to_string()),
+                )
+            } else if let (Some(sdt), Some(edt)) = (st.date_time.as_ref(), en.date_time.as_ref()) {
+                let s_ms = DateTime::parse_from_rfc3339(sdt)
+                    .map_err(|e| ProviderError::Permanent(e.to_string()))?
+                    .timestamp_millis();
+                let e_ms = DateTime::parse_from_rfc3339(edt)
+                    .map_err(|e| ProviderError::Permanent(e.to_string()))?
+                    .timestamp_millis();
+                (
+                    false,
+                    s_ms,
+                    e_ms.max(s_ms + 60_000),
+                    None,
+                    None,
+                    st.time_zone
+                        .clone()
+                        .or_else(|| en.time_zone.clone())
+                        .unwrap_or_else(|| fallback_tz.to_string()),
+                )
+            } else {
+                fallback_cancelled_times(original_start_ms, original_start_date.as_deref(), fallback_tz)
+            }
+        } else {
+            fallback_cancelled_times(original_start_ms, original_start_date.as_deref(), fallback_tz)
+        };
+
+    let mut rrule: Option<String> = None;
+    let mut exdates: Vec<String> = Vec::new();
+    if let Some(lines) = raw.recurrence.as_ref() {
+        for line in lines {
+            let trimmed = line.trim();
+            if let Some(rule) = trimmed.strip_prefix("RRULE:") {
+                rrule = Some(rule.to_string());
+            } else if let Some(rest) = trimmed.strip_prefix("EXDATE") {
+                if let Some((_, values)) = rest.split_once(':') {
+                    for val in values.split(',') {
+                        if let Some(ex) = parse_exdate_value(val.trim(), is_all_day) {
+                            exdates.push(ex);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let updated_at_ms = raw
+        .updated
+        .as_deref()
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.timestamp_millis())
+        .unwrap_or_else(now_ms);
+
+    Ok(RemoteEvent {
+        external_id: raw.id.clone(),
+        ical_uid: raw.i_cal_u_i_d.clone(),
+        etag: raw.etag.clone(),
+        title: raw
+            .summary
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "(Untitled)".into()),
+        description: raw.description.clone().filter(|s| !s.trim().is_empty()),
+        location: raw.location.clone().filter(|s| !s.trim().is_empty()),
+        is_all_day,
+        start_ms,
+        end_ms,
+        start_date,
+        end_date,
+        timezone,
+        rrule,
+        exdates,
+        external_recurring_event_id: raw.recurring_event_id.clone(),
+        original_start_ms,
+        original_start_date,
+        status,
+        updated_at_ms,
+    })
+}
+
+fn fallback_cancelled_times(
+    original_start_ms: Option<i64>,
+    original_start_date: Option<&str>,
+    fallback_tz: &str,
+) -> (bool, i64, i64, Option<String>, Option<String>, String) {
+    if let Some(d) = original_start_date {
+        let next_d = NaiveDate::parse_from_str(d, "%Y-%m-%d")
+            .map(|nd| (nd + chrono::Duration::days(1)).format("%Y-%m-%d").to_string())
+            .unwrap_or_else(|_| d.to_string());
+        let (s, e) = all_day_approx_bounds_ms(d, &next_d).unwrap_or((0, 86_400_000));
+        return (
+            true,
+            s,
+            e,
+            Some(d.to_string()),
+            Some(next_d),
+            fallback_tz.to_string(),
+        );
+    }
+    let ms = original_start_ms.unwrap_or(0);
+    (false, ms, ms + 3_600_000, None, None, fallback_tz.to_string())
+}
+
+fn parse_exdate_value(val: &str, is_all_day: bool) -> Option<String> {
+    if is_all_day && val.len() == 8 {
+        return NaiveDate::parse_from_str(val, "%Y%m%d")
+            .ok()
+            .map(|d| d.format("%Y-%m-%d").to_string());
+    }
+    if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(val, "%Y%m%dT%H%M%SZ") {
+        return Some(dt.and_utc().timestamp_millis().to_string());
+    }
+    if let Ok(d) = NaiveDate::parse_from_str(val, "%Y-%m-%d") {
+        return Some(d.format("%Y-%m-%d").to_string());
+    }
+    None
+}

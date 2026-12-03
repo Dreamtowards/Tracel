@@ -1,0 +1,333 @@
+import { useI18n } from "@tracel/timeline";
+import { Button } from "@tracel/timeline/desktop/components/ui/Button";
+import { Calendar } from "@tracel/timeline/desktop/components/ui/Calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
+import {
+  Check,
+  Cloud,
+  Lock,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  Unplug,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { enUS, zhCN } from "react-day-picker/locale";
+import {
+  CALENDAR_COLORS,
+  type CalendarAccount,
+  type CalendarDraft,
+  type CalendarPatch,
+  type CalendarSource,
+} from "./model";
+import { formatDateKey, parseDateKey } from "./time";
+
+function dateKeyToLocalDate(key: string): Date {
+  const { year, month, day } = parseDateKey(key);
+  return new Date(year, month - 1, day);
+}
+
+function CalendarSourceRow({
+  calendar,
+  canDelete,
+  onUpdate,
+  onDelete,
+}: {
+  calendar: CalendarSource;
+  canDelete: boolean;
+  onUpdate: (id: string, patch: CalendarPatch) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [nameDraft, setNameDraft] = useState(calendar.name);
+  const isLocal = calendar.provider === "local";
+
+  useEffect(() => {
+    setNameDraft(calendar.name);
+  }, [calendar.name]);
+
+  return (
+    <div className="cal-source-row">
+      <label className="cal-source-toggle">
+        <input
+          type="checkbox"
+          checked={calendar.visible}
+          onChange={(e) => void onUpdate(calendar.id, { visible: e.target.checked })}
+        />
+        <span
+          className="cal-source-box"
+          style={{
+            borderColor: calendar.color,
+            backgroundColor: calendar.visible ? calendar.color : "transparent",
+          }}
+        >
+          {calendar.visible && <Check size={10} strokeWidth={3} />}
+        </span>
+        <span className="cal-source-name" title={calendar.name}>
+          {calendar.name}
+        </span>
+      </label>
+
+      {calendar.readOnly && (
+        <span className="cal-source-lock" title={t("Read-only calendar")}>
+          <Lock size={11} />
+        </span>
+      )}
+
+      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="cal-source-more"
+            aria-label={calendar.name}
+          >
+            <MoreHorizontal size={13} />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="cal-source-popover" align="start">
+          {isLocal && (
+            <form
+              className="cal-inline-rename"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = nameDraft.trim();
+                if (trimmed && trimmed !== calendar.name) {
+                  void onUpdate(calendar.id, { name: trimmed });
+                }
+                setMenuOpen(false);
+              }}
+            >
+              <input
+                type="text"
+                value={nameDraft}
+                onChange={(e) => setNameDraft(e.target.value)}
+                aria-label={t("Calendar name")}
+              />
+              <Button type="submit" variant="secondary" className="cal-mini-btn">
+                {t("Save")}
+              </Button>
+            </form>
+          )}
+          <div className="cal-color-grid" role="group" aria-label={t("Color")}>
+            {CALENDAR_COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className={`cal-color-dot${calendar.color.toLowerCase() === color.toLowerCase() ? " active" : ""}`}
+                style={{ backgroundColor: color }}
+                aria-label={color}
+                onClick={() => {
+                  void onUpdate(calendar.id, { color });
+                  if (!isLocal) setMenuOpen(false);
+                }}
+              />
+            ))}
+          </div>
+          {isLocal && canDelete && (
+            <button
+              type="button"
+              className="cal-popover-danger"
+              onClick={() => {
+                setMenuOpen(false);
+                void onDelete(calendar.id);
+              }}
+            >
+              <Trash2 size={13} />
+              <span>{t("Delete calendar")}</span>
+            </button>
+          )}
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+export function CalendarSidebar({
+  anchorDateKey,
+  onSelectDateKey,
+  accounts,
+  calendars,
+  onCreateCalendar,
+  onUpdateCalendar,
+  onDeleteCalendar,
+  onOpenGoogleConnect,
+  onDisconnectGoogle,
+}: {
+  anchorDateKey: string;
+  onSelectDateKey: (dateKey: string) => void;
+  accounts: readonly CalendarAccount[];
+  calendars: readonly CalendarSource[];
+  onCreateCalendar: (draft: CalendarDraft) => Promise<void>;
+  onUpdateCalendar: (id: string, patch: CalendarPatch) => Promise<void>;
+  onDeleteCalendar: (id: string) => Promise<void>;
+  onOpenGoogleConnect: () => void;
+  onDisconnectGoogle: (accountId: string) => Promise<void>;
+}) {
+  const { t, locale } = useI18n();
+  const selectedDate = dateKeyToLocalDate(anchorDateKey);
+  const [month, setMonth] = useState<Date>(selectedDate);
+  const [creatingLocal, setCreatingLocal] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newColor, setNewColor] = useState<string>(CALENDAR_COLORS[1]);
+
+  useEffect(() => {
+    setMonth(dateKeyToLocalDate(anchorDateKey));
+  }, [anchorDateKey]);
+
+  const localCalendars = calendars.filter((c) => c.provider === "local");
+  const remoteAccounts = accounts.filter((a) => a.provider !== "local");
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    await onCreateCalendar({ name: trimmed, color: newColor });
+    setNewName("");
+    setCreatingLocal(false);
+  };
+
+  return (
+    <aside className="cal-sidebar" aria-label={t("Calendar")}>
+      <div className="cal-mini-wrap">
+        <Calendar
+          locale={locale.startsWith("zh") ? zhCN : enUS}
+          mode="single"
+          weekStartsOn={1}
+          selected={selectedDate}
+          month={month}
+          onMonthChange={setMonth}
+          onSelect={(day) => {
+            if (!day) return;
+            onSelectDateKey(
+              formatDateKey(day.getFullYear(), day.getMonth() + 1, day.getDate()),
+            );
+          }}
+        />
+      </div>
+
+      <div className="cal-sidebar-scroll">
+        <section className="cal-sidebar-section">
+          <div className="cal-section-header">
+            <h2>{t("Local calendars")}</h2>
+            <button
+              type="button"
+              className="cal-section-action"
+              title={t("New calendar")}
+              aria-label={t("New calendar")}
+              onClick={() => setCreatingLocal((v) => !v)}
+            >
+              <Plus size={13} />
+            </button>
+          </div>
+
+          {creatingLocal && (
+            <form className="cal-new-cal-form" onSubmit={(e) => void handleCreate(e)}>
+              <input
+                type="text"
+                autoFocus
+                placeholder={t("Calendar name")}
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+              <div className="cal-color-grid">
+                {CALENDAR_COLORS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`cal-color-dot${newColor === c ? " active" : ""}`}
+                    style={{ backgroundColor: c }}
+                    aria-label={c}
+                    onClick={() => setNewColor(c)}
+                  />
+                ))}
+              </div>
+              <div className="cal-new-cal-actions">
+                <Button
+                  variant="ghost"
+                  className="cal-mini-btn"
+                  onClick={() => setCreatingLocal(false)}
+                >
+                  {t("Cancel")}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  className="cal-mini-btn"
+                  disabled={!newName.trim()}
+                >
+                  {t("Create")}
+                </Button>
+              </div>
+            </form>
+          )}
+
+          <div className="cal-source-list">
+            {localCalendars.map((cal) => (
+              <CalendarSourceRow
+                key={cal.id}
+                calendar={cal}
+                canDelete={localCalendars.length > 1}
+                onUpdate={onUpdateCalendar}
+                onDelete={onDeleteCalendar}
+              />
+            ))}
+          </div>
+        </section>
+
+        {remoteAccounts.map((acc) => {
+          const accCalendars = calendars.filter((c) => c.accountId === acc.id);
+          return (
+            <section key={acc.id} className="cal-sidebar-section">
+              <div className="cal-section-header">
+                <h2 title={acc.email ?? acc.displayName}>
+                  {acc.email ?? acc.displayName}
+                </h2>
+                <button
+                  type="button"
+                  className="cal-section-action"
+                  title={t("Disconnect")}
+                  aria-label={t("Disconnect")}
+                  onClick={() => void onDisconnectGoogle(acc.id)}
+                >
+                  <Unplug size={12} />
+                </button>
+              </div>
+              {acc.status === "reauth_required" && (
+                <button
+                  type="button"
+                  className="cal-reauth-banner"
+                  onClick={onOpenGoogleConnect}
+                >
+                  {t("Re-authenticate")}
+                </button>
+              )}
+              <div className="cal-source-list">
+                {accCalendars.map((cal) => (
+                  <CalendarSourceRow
+                    key={cal.id}
+                    calendar={cal}
+                    canDelete={false}
+                    onUpdate={onUpdateCalendar}
+                    onDelete={onDeleteCalendar}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      <div className="cal-sidebar-footer">
+        <Button
+          variant="secondary"
+          className="cal-connect-btn"
+          onClick={onOpenGoogleConnect}
+        >
+          <Cloud size={14} />
+          <span>{t("Connect Google Calendar")}</span>
+        </Button>
+      </div>
+    </aside>
+  );
+}

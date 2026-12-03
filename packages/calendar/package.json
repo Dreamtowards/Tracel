@@ -1,0 +1,39 @@
+{
+  "name": "@tracel/calendar",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/CalendarView.tsx",
+    "./model": "./src/model.ts",
+    "./time": "./src/time.ts",
+    "./recurrence": "./src/recurrence.ts",
+    "./layout": "./src/layout.ts",
+    "./local-backend": "./src/localBackend.ts",
+    "./messages.zh": "./src/messages.zh.ts",
+    "./styles.css": "./src/calendar.css"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@tracel/timeline": "*",
+    "lucide-react": "^0.468.0",
+    "react-day-picker": "^10.0.2"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

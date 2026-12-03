@@ -9,7 +9,8 @@
     "apps/radar-worker",
     "packages/radar-contracts",
     "packages/radar-tracker",
-    "packages/quota"
+    "packages/quota",
+    "packages/calendar"
   ],
   "scripts": {
     "dev:desktop:gpui": "cargo run --manifest-path apps/desktop-gpui/Cargo.toml --",

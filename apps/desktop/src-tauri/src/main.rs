@@ -2,6 +2,7 @@
 mod app_icons;
 mod audio;
 mod autostart;
+mod calendar;
 mod categories;
 mod file_usage;
 mod instance;
@@ -325,6 +326,10 @@ fn main() {
             app.manage(quota::Monitor::new(
                 app.path().app_local_data_dir()?.join("quota.sqlite3"),
             )?);
+            app.manage(calendar::CalendarService::new(
+                local_data.join("calendar.sqlite3"),
+                app.handle().clone(),
+            )?);
             startup::configure_main_window(app.handle());
             startup::set_stage(app.handle(), 45, "loading_ui");
             startup::start_watchdog(app.handle());
@@ -402,6 +407,22 @@ fn main() {
             quota::quota_history,
             quota::quota_detect_tools,
             quota::quota_open_tool_docs,
+            calendar::calendar_bootstrap,
+            calendar::calendar_list_events,
+            calendar::calendar_list_conflicts,
+            calendar::calendar_create_calendar,
+            calendar::calendar_update_calendar,
+            calendar::calendar_delete_calendar,
+            calendar::calendar_create_event,
+            calendar::calendar_update_event,
+            calendar::calendar_delete_event,
+            calendar::calendar_sync_now,
+            calendar::calendar_notify_online,
+            calendar::calendar_resolve_conflict,
+            calendar::calendar_google_oauth_config_save,
+            calendar::calendar_google_connect,
+            calendar::calendar_google_cancel_connect,
+            calendar::calendar_google_disconnect,
             app_info,
             autostart_status,
             set_autostart,
@@ -464,6 +485,9 @@ fn main() {
             }
             if let Some(quota) = app.try_state::<quota::Monitor>() {
                 quota.stop();
+            }
+            if let Some(cal) = app.try_state::<calendar::CalendarService>() {
+                cal.stop();
             }
         }
     });

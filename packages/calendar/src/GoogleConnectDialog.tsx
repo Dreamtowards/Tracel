@@ -1,0 +1,207 @@
+import { useI18n } from "@tracel/timeline";
+import { Button } from "@tracel/timeline/desktop/components/ui/Button";
+import { Check, Loader2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { BootstrapPayload } from "./model";
+
+export function GoogleConnectDialog({
+  open,
+  supportsOAuth,
+  bootstrap,
+  onSaveConfig,
+  onConnect,
+  onCancelConnect,
+  onClose,
+}: {
+  open: boolean;
+  supportsOAuth: boolean;
+  bootstrap: BootstrapPayload;
+  onSaveConfig: (clientId: string, clientSecret: string) => Promise<void>;
+  onConnect: () => Promise<void>;
+  onCancelConnect: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const ref = useRef<HTMLDialogElement>(null);
+  const [editingConfig, setEditingConfig] = useState(false);
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [waitingBrowser, setWaitingBrowser] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      setError("");
+      setEditingConfig(!bootstrap.oauthConfigured);
+      dialog.showModal();
+    }
+    if (!open && dialog.open) dialog.close();
+  }, [open, bootstrap.oauthConfigured]);
+
+  if (!open) return null;
+
+  const handleSaveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await onSaveConfig(clientId, clientSecret);
+      setEditingConfig(false);
+      setClientSecret("");
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConnect = async () => {
+    setError("");
+    setWaitingBrowser(true);
+    try {
+      await onConnect();
+      onClose();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setWaitingBrowser(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={ref}
+      className="cal-dialog cal-connect-dialog"
+      onCancel={(e) => {
+        e.preventDefault();
+        if (waitingBrowser) void onCancelConnect();
+        onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === ref.current && !waitingBrowser) onClose();
+      }}
+    >
+      <div className="cal-dialog-header">
+        <h2>{t("Connect Google Calendar")}</h2>
+        <Button
+          variant="ghost"
+          className="cal-icon-btn"
+          aria-label={t("Close")}
+          onClick={() => {
+            if (waitingBrowser) void onCancelConnect();
+            onClose();
+          }}
+        >
+          <X size={15} />
+        </Button>
+      </div>
+
+      {!supportsOAuth ? (
+        <div className="cal-dialog-body">
+          <p className="cal-dialog-copy">
+            {t("Google Calendar OAuth requires the Windows desktop client")}
+          </p>
+          <div className="cal-dialog-footer">
+            <Button variant="secondary" onClick={onClose}>
+              {t("Close")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="cal-dialog-body">
+          <p className="cal-dialog-copy">
+            {t(
+              "Create a Desktop OAuth 2.0 Client ID in Google Cloud Console (Calendar API enabled), then sign in locally without any relay server.",
+            )}
+          </p>
+
+          {bootstrap.oauthConfigured && !editingConfig ? (
+            <div className="cal-oauth-configured">
+              <div className="cal-oauth-badge">
+                <Check size={13} />
+                <span>{t("OAuth configured")}</span>
+                {bootstrap.oauthClientIdHint && (
+                  <code>{bootstrap.oauthClientIdHint}</code>
+                )}
+              </div>
+              <Button
+                variant="ghost"
+                className="cal-mini-btn"
+                onClick={() => setEditingConfig(true)}
+              >
+                {t("Change OAuth client")}
+              </Button>
+            </div>
+          ) : (
+            <form className="cal-oauth-form" onSubmit={(e) => void handleSaveConfig(e)}>
+              <div className="cal-form-row">
+                <label htmlFor="cal-oauth-id">{t("Client ID")}</label>
+                <input
+                  id="cal-oauth-id"
+                  type="text"
+                  required
+                  placeholder="1234567890-xxx.apps.googleusercontent.com"
+                  value={clientId}
+                  onChange={(e) => setClientId(e.target.value)}
+                />
+              </div>
+              <div className="cal-form-row">
+                <label htmlFor="cal-oauth-secret">{t("Client Secret (optional)")}</label>
+                <input
+                  id="cal-oauth-secret"
+                  type="password"
+                  placeholder={t("Optional")}
+                  value={clientSecret}
+                  onChange={(e) => setClientSecret(e.target.value)}
+                />
+              </div>
+              <div className="cal-oauth-form-actions">
+                <Button type="submit" variant="secondary" disabled={busy || !clientId.trim()}>
+                  {t("Save configuration")}
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {waitingBrowser && (
+            <div className="cal-oauth-waiting">
+              <Loader2 size={14} className="cal-spin" />
+              <span>{t("Waiting for Google authorization in browser…")}</span>
+            </div>
+          )}
+
+          {error && (
+            <p className="cal-dialog-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <div className="cal-dialog-footer">
+            {waitingBrowser ? (
+              <Button variant="secondary" onClick={() => void onCancelConnect()}>
+                {t("Cancel authorization")}
+              </Button>
+            ) : (
+              <>
+                <Button variant="ghost" onClick={onClose}>
+                  {t("Cancel")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="cal-primary-btn"
+                  disabled={!bootstrap.oauthConfigured || editingConfig}
+                  onClick={() => void handleConnect()}
+                >
+                  {t("Sign in with Google")}
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </dialog>
+  );
+}

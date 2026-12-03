@@ -1,0 +1,641 @@
+import { useI18n } from "@tracel/timeline";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CalendarSidebar } from "./CalendarSidebar";
+import { CalendarToolbar, type CalendarViewMode } from "./CalendarToolbar";
+import { ConflictDialog } from "./ConflictDialog";
+import { EventEditorDialog, type EventEditorInitial } from "./EventEditorDialog";
+import { GoogleConnectDialog } from "./GoogleConnectDialog";
+import type {
+  BootstrapPayload,
+  CalendarBackend,
+  CalendarDraft,
+  CalendarEvent,
+  CalendarPatch,
+  ConflictResolution,
+  EditScope,
+  EventDraft,
+  EventPatch,
+  ExpandedEventInstance,
+} from "./model";
+import { adjustPatchForAllScope, expandEventsForRange } from "./recurrence";
+import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
+import {
+  addDaysToDateKey,
+  getLocalTimeZone,
+  getWeekDateKeys,
+  getZonedParts,
+  localDayEndMs,
+  localDayStartMs,
+  parseDateKey,
+  todayDateKey,
+  zonedPartsToUtcMs,
+} from "./time";
+import { TimeGrid } from "./TimeGrid";
+import "./calendar.css";
+
+const VIEW_PREF_KEY = "tracel.calendar.view";
+const SIDEBAR_PREF_KEY = "tracel.calendar.sidebar";
+
+const EMPTY_BOOTSTRAP: BootstrapPayload = {
+  accounts: [],
+  calendars: [],
+  sync: {
+    pendingOutboxCount: 0,
+    conflictCount: 0,
+    syncing: false,
+    lastError: null,
+    lastSyncedAtMs: null,
+  },
+  oauthConfigured: false,
+  oauthClientIdHint: null,
+};
+
+type PendingScopedAction =
+  | {
+      kind: "edit";
+      eventId: string;
+      patch: EventPatch;
+      occStartMs: number | null;
+      occStartDate: string | null;
+    }
+  | {
+      kind: "delete";
+      eventId: string;
+      occStartMs: number | null;
+      occStartDate: string | null;
+    };
+
+function readPref<T>(key: string, fallback: T, parse: (raw: string) => T): T {
+  try {
+    if (typeof localStorage === "undefined") return fallback;
+    const raw = localStorage.getItem(key);
+    return raw ? parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function CalendarView({ backend }: { backend: CalendarBackend }) {
+  const { t } = useI18n();
+  const viewerTz = useMemo(() => getLocalTimeZone(), []);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const todayKey = useMemo(() => todayDateKey(nowMs, viewerTz), [nowMs, viewerTz]);
+
+  const [view, setView] = useState<CalendarViewMode>(() =>
+    readPref(VIEW_PREF_KEY, "week", (r) => (r === "day" ? "day" : "week")),
+  );
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+    readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
+  );
+  const [anchorDateKey, setAnchorDateKey] = useState<string>(() => todayDateKey(Date.now(), viewerTz));
+
+  const [bootstrap, setBootstrap] = useState<BootstrapPayload>(EMPTY_BOOTSTRAP);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [conflicts, setConflicts] = useState<CalendarEvent[]>([]);
+  const [errorBanner, setErrorBanner] = useState<string>("");
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
+
+  const [editorInitial, setEditorInitial] = useState<EventEditorInitial | null>(null);
+  const [pendingScoped, setPendingScoped] = useState<PendingScopedAction | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+
+  const visibleDateKeys = useMemo(
+    () => (view === "day" ? [anchorDateKey] : getWeekDateKeys(anchorDateKey, 1)),
+    [view, anchorDateKey],
+  );
+
+  const queryRange = useMemo(() => {
+    const first = visibleDateKeys[0] ?? anchorDateKey;
+    const last = visibleDateKeys[visibleDateKeys.length - 1] ?? anchorDateKey;
+    const startMs = localDayStartMs(addDaysToDateKey(first, -1), viewerTz);
+    const endMs = localDayEndMs(addDaysToDateKey(last, 1), viewerTz);
+    return { startMs, endMs };
+  }, [visibleDateKeys, anchorDateKey, viewerTz]);
+
+  const refreshAll = useCallback(async () => {
+    try {
+      const [boot, evs] = await Promise.all([
+        backend.bootstrap(),
+        backend.listEvents(queryRange.startMs, queryRange.endMs),
+      ]);
+      setBootstrap(boot);
+      setEvents(evs);
+      if (boot.sync.conflictCount > 0) {
+        const list = await backend.listConflicts();
+        setConflicts(list);
+      } else {
+        setConflicts([]);
+      }
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  }, [backend, queryRange.startMs, queryRange.endMs]);
+
+  useEffect(() => {
+    void refreshAll();
+  }, [refreshAll]);
+
+  useEffect(() => {
+    const unsub = backend.subscribe?.(() => {
+      void refreshAll();
+    });
+    return () => unsub?.();
+  }, [backend, refreshAll]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void backend.notifyOnline();
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [backend]);
+
+  const setViewAndPersist = (next: CalendarViewMode) => {
+    setView(next);
+    try {
+      localStorage.setItem(VIEW_PREF_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const toggleSidebar = () => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_PREF_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const stepDays = view === "week" ? 7 : 1;
+  const goPrev = () => setAnchorDateKey((k) => addDaysToDateKey(k, -stepDays));
+  const goNext = () => setAnchorDateKey((k) => addDaysToDateKey(k, stepDays));
+  const goToday = () => setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
+
+  const defaultWritableCalendarId = useMemo(() => {
+    const visibleWritable = bootstrap.calendars.find((c) => c.visible && !c.readOnly);
+    const anyWritable = bootstrap.calendars.find((c) => !c.readOnly);
+    return visibleWritable?.id ?? anyWritable?.id ?? bootstrap.calendars[0]?.id ?? "local-default";
+  }, [bootstrap.calendars]);
+
+  const openNewEventModal = useCallback(() => {
+    const p = getZonedParts(Date.now(), viewerTz);
+    const startHour = Math.min(22, Math.max(8, p.hour + 1));
+    const parsed = parseDateKey(anchorDateKey);
+    const startMs = zonedPartsToUtcMs(
+      { year: parsed.year, month: parsed.month, day: parsed.day, hour: startHour, minute: 0, second: 0 },
+      viewerTz,
+    );
+    const endMs = startMs + 3_600_000;
+    setEditorInitial({
+      mode: "create",
+      calendarId: defaultWritableCalendarId,
+      isAllDay: false,
+      startMs,
+      endMs,
+      startDate: anchorDateKey,
+      endDate: addDaysToDateKey(anchorDateKey, 1),
+    });
+  }, [anchorDateKey, defaultWritableCalendarId, viewerTz]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (editorInitial || pendingScoped || connectOpen || conflictsOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "w" || e.key === "W") setViewAndPersist("week");
+      else if (e.key === "d" || e.key === "D") setViewAndPersist("day");
+      else if (e.key === "t" || e.key === "T") setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
+      else if (e.key === "ArrowLeft") setAnchorDateKey((k) => addDaysToDateKey(k, -stepDays));
+      else if (e.key === "ArrowRight") setAnchorDateKey((k) => addDaysToDateKey(k, stepDays));
+      else if (e.key === "n" || e.key === "N") {
+        e.preventDefault();
+        openNewEventModal();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [editorInitial, pendingScoped, connectOpen, conflictsOpen, openNewEventModal, stepDays, viewerTz]);
+
+  const calendarsById = useMemo(
+    () => new Map(bootstrap.calendars.map((c) => [c.id, c])),
+    [bootstrap.calendars],
+  );
+
+  const instances = useMemo(
+    () =>
+      expandEventsForRange(
+        events,
+        calendarsById,
+        queryRange.startMs,
+        queryRange.endMs,
+        visibleDateKeys,
+      ),
+    [events, calendarsById, queryRange.startMs, queryRange.endMs, visibleDateKeys],
+  );
+
+  const handleCreateCalendar = async (draft: CalendarDraft) => {
+    setErrorBanner("");
+    try {
+      const created = await backend.createCalendar(draft);
+      setBootstrap((prev) => ({
+        ...prev,
+        calendars: [...prev.calendars, created],
+      }));
+    } catch (err) {
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleUpdateCalendar = async (id: string, patch: CalendarPatch) => {
+    setErrorBanner("");
+    const prevBoot = bootstrap;
+    setBootstrap((prev) => ({
+      ...prev,
+      calendars: prev.calendars.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    }));
+    try {
+      const updated = await backend.updateCalendar(id, patch);
+      setBootstrap((prev) => ({
+        ...prev,
+        calendars: prev.calendars.map((c) => (c.id === id ? updated : c)),
+      }));
+    } catch (err) {
+      setBootstrap(prevBoot);
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleDeleteCalendar = async (id: string) => {
+    setErrorBanner("");
+    const prevBoot = bootstrap;
+    const prevEvents = events;
+    setBootstrap((prev) => ({
+      ...prev,
+      calendars: prev.calendars.filter((c) => c.id !== id),
+    }));
+    setEvents((prev) => prev.filter((e) => e.calendarId !== id));
+    try {
+      await backend.deleteCalendar(id);
+    } catch (err) {
+      setBootstrap(prevBoot);
+      setEvents(prevEvents);
+      setErrorBanner(String(err));
+    }
+  };
+
+  const executeUpdate = async (
+    eventId: string,
+    patch: EventPatch,
+    scope: EditScope,
+    occStartMs: number | null,
+    occStartDate: string | null,
+  ) => {
+    setErrorBanner("");
+    const prevEvents = events;
+    if (scope === "all") {
+      setEvents((prev) =>
+        prev.map((ev) =>
+          ev.id === eventId
+            ? {
+                ...ev,
+                ...patch,
+                title: patch.title ?? ev.title,
+                description: patch.description !== undefined ? patch.description : ev.description,
+                location: patch.location !== undefined ? patch.location : ev.location,
+                startDate: patch.startDate !== undefined ? patch.startDate : ev.startDate,
+                endDate: patch.endDate !== undefined ? patch.endDate : ev.endDate,
+                rrule: patch.rrule !== undefined ? patch.rrule : ev.rrule,
+                colorOverride:
+                  patch.colorOverride !== undefined ? patch.colorOverride : ev.colorOverride,
+              }
+            : ev,
+        ),
+      );
+    }
+    try {
+      await backend.updateEvent(eventId, patch, scope, occStartMs, occStartDate);
+      await refreshAll();
+    } catch (err) {
+      setEvents(prevEvents);
+      setErrorBanner(String(err));
+    }
+  };
+
+  const executeDelete = async (
+    eventId: string,
+    scope: EditScope,
+    occStartMs: number | null,
+    occStartDate: string | null,
+  ) => {
+    setErrorBanner("");
+    const prevEvents = events;
+    if (scope === "all") {
+      setEvents((prev) =>
+        prev.filter((ev) => ev.id !== eventId && ev.recurringEventId !== eventId),
+      );
+    }
+    try {
+      await backend.deleteEvent(eventId, scope, occStartMs, occStartDate);
+      await refreshAll();
+    } catch (err) {
+      setEvents(prevEvents);
+      setErrorBanner(String(err));
+    }
+  };
+
+  const handleSaveEditor = async (
+    draft: EventDraft,
+    existing?: Extract<EventEditorInitial, { mode: "edit" }>,
+  ) => {
+    setEditorInitial(null);
+    if (!existing) {
+      setErrorBanner("");
+      try {
+        const created = await backend.createEvent(draft);
+        setEvents((prev) => [...prev, created]);
+        await refreshAll();
+      } catch (err) {
+        setErrorBanner(String(err));
+      }
+      return;
+    }
+
+    const patch: EventPatch = {
+      calendarId: draft.calendarId,
+      title: draft.title,
+      description: draft.description ?? null,
+      location: draft.location ?? null,
+      isAllDay: draft.isAllDay,
+      startMs: draft.startMs,
+      endMs: draft.endMs,
+      startDate: draft.startDate ?? null,
+      endDate: draft.endDate ?? null,
+      timezone: draft.timezone,
+      rrule: draft.rrule ?? null,
+    };
+
+    if (existing.event.rrule) {
+      setPendingScoped({
+        kind: "edit",
+        eventId: existing.event.id,
+        patch,
+        occStartMs: existing.occurrenceOriginalStartMs,
+        occStartDate: existing.occurrenceOriginalStartDate,
+      });
+      return;
+    }
+
+    await executeUpdate(
+      existing.event.id,
+      patch,
+      "all",
+      existing.occurrenceOriginalStartMs,
+      existing.occurrenceOriginalStartDate,
+    );
+  };
+
+  const handleDeleteEditor = async (
+    existing: Extract<EventEditorInitial, { mode: "edit" }>,
+  ) => {
+    setEditorInitial(null);
+    if (existing.event.rrule) {
+      setPendingScoped({
+        kind: "delete",
+        eventId: existing.event.id,
+        occStartMs: existing.occurrenceOriginalStartMs,
+        occStartDate: existing.occurrenceOriginalStartDate,
+      });
+      return;
+    }
+    await executeDelete(
+      existing.event.id,
+      "all",
+      existing.occurrenceOriginalStartMs,
+      existing.occurrenceOriginalStartDate,
+    );
+  };
+
+  const handleMoveOrResize = (
+    instance: ExpandedEventInstance,
+    nextStartMs: number,
+    nextEndMs: number,
+  ) => {
+    const patch: EventPatch = { startMs: nextStartMs, endMs: nextEndMs };
+    if (instance.event.rrule) {
+      setPendingScoped({
+        kind: "edit",
+        eventId: instance.event.id,
+        patch,
+        occStartMs: instance.occurrenceOriginalStartMs,
+        occStartDate: instance.occurrenceOriginalStartDate,
+      });
+      return;
+    }
+    void executeUpdate(
+      instance.event.id,
+      patch,
+      "all",
+      instance.occurrenceOriginalStartMs,
+      instance.occurrenceOriginalStartDate,
+    );
+  };
+
+  const handleChooseScope = (scope: EditScope) => {
+    const action = pendingScoped;
+    setPendingScoped(null);
+    if (!action) return;
+    if (action.kind === "edit") {
+      let finalPatch = action.patch;
+      if (scope === "all") {
+        const master = events.find((e) => e.id === action.eventId);
+        if (master) {
+          finalPatch = adjustPatchForAllScope(
+            master,
+            action.patch,
+            action.occStartMs,
+            action.occStartDate,
+          );
+        }
+      }
+      void executeUpdate(
+        action.eventId,
+        finalPatch,
+        scope,
+        action.occStartMs,
+        action.occStartDate,
+      );
+    } else {
+      void executeDelete(
+        action.eventId,
+        scope,
+        action.occStartMs,
+        action.occStartDate,
+      );
+    }
+  };
+
+  const handleResolveConflict = async (
+    eventId: string,
+    resolution: ConflictResolution,
+  ) => {
+    await backend.resolveConflict(eventId, resolution);
+    await refreshAll();
+  };
+
+  return (
+    <div className="cal-root">
+      <CalendarToolbar
+        view={view}
+        onViewChange={setViewAndPersist}
+        anchorDateKey={anchorDateKey}
+        visibleDateKeys={visibleDateKeys}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={toggleSidebar}
+        onPrev={goPrev}
+        onNext={goNext}
+        onToday={goToday}
+        onNewEvent={openNewEventModal}
+        onSyncNow={() => void backend.syncNow()}
+        onOpenConflicts={() => {
+          void backend.listConflicts().then(setConflicts);
+          setConflictsOpen(true);
+        }}
+        onOpenGoogleConnect={() => setConnectOpen(true)}
+        accounts={bootstrap.accounts}
+        sync={bootstrap.sync}
+        isOnline={isOnline}
+      />
+
+      {errorBanner && (
+        <div className="cal-error-bar" role="alert">
+          <span>{errorBanner}</span>
+          <button type="button" onClick={() => setErrorBanner("")}>
+            {t("Close")}
+          </button>
+        </div>
+      )}
+
+      <div className="cal-workspace">
+        {sidebarOpen && (
+          <CalendarSidebar
+            anchorDateKey={anchorDateKey}
+            onSelectDateKey={setAnchorDateKey}
+            accounts={bootstrap.accounts}
+            calendars={bootstrap.calendars}
+            onCreateCalendar={handleCreateCalendar}
+            onUpdateCalendar={handleUpdateCalendar}
+            onDeleteCalendar={handleDeleteCalendar}
+            onOpenGoogleConnect={() => setConnectOpen(true)}
+            onDisconnectGoogle={async (accountId) => {
+              const nextBoot = await backend.disconnectGoogle(accountId);
+              setBootstrap(nextBoot);
+              await refreshAll();
+            }}
+          />
+        )}
+
+        <TimeGrid
+          view={view}
+          visibleDateKeys={visibleDateKeys}
+          todayKey={todayKey}
+          viewerTz={viewerTz}
+          instances={instances}
+          nowMs={nowMs}
+          onSelectDateKey={(key) => {
+            setAnchorDateKey(key);
+            if (view === "week") setViewAndPersist("day");
+          }}
+          onOpenEvent={(inst) =>
+            setEditorInitial({
+              mode: "edit",
+              event: inst.event,
+              calendar: inst.calendar,
+              isRecurringInstance: inst.isRecurringInstance,
+              occurrenceOriginalStartMs: inst.occurrenceOriginalStartMs,
+              occurrenceOriginalStartDate: inst.occurrenceOriginalStartDate,
+              displayStartMs: inst.startMs,
+              displayEndMs: inst.endMs,
+              displayStartDate: inst.startDate,
+              displayEndDate: inst.endDate,
+            })
+          }
+          onCreateRange={(range) =>
+            setEditorInitial({
+              mode: "create",
+              calendarId: defaultWritableCalendarId,
+              ...range,
+            })
+          }
+          onMoveOrResize={handleMoveOrResize}
+        />
+      </div>
+
+      <EventEditorDialog
+        initial={editorInitial}
+        calendars={bootstrap.calendars}
+        onSave={(draft, existing) => void handleSaveEditor(draft, existing)}
+        onDelete={(existing) => void handleDeleteEditor(existing)}
+        onClose={() => setEditorInitial(null)}
+      />
+
+      <RecurrenceScopeDialog
+        open={pendingScoped !== null}
+        mode={pendingScoped?.kind === "delete" ? "delete" : "edit"}
+        onChoose={handleChooseScope}
+        onClose={() => setPendingScoped(null)}
+      />
+
+      <GoogleConnectDialog
+        open={connectOpen}
+        supportsOAuth={backend.supportsGoogleOAuth}
+        bootstrap={bootstrap}
+        onSaveConfig={async (clientId, clientSecret) => {
+          const next = await backend.saveGoogleOAuthConfig(clientId, clientSecret);
+          setBootstrap(next);
+        }}
+        onConnect={async () => {
+          const next = await backend.connectGoogle();
+          setBootstrap(next);
+          await refreshAll();
+        }}
+        onCancelConnect={() => backend.cancelGoogleConnect()}
+        onClose={() => setConnectOpen(false)}
+      />
+
+      <ConflictDialog
+        open={conflictsOpen}
+        conflicts={conflicts}
+        onResolve={handleResolveConflict}
+        onClose={() => setConflictsOpen(false)}
+      />
+    </div>
+  );
+}

@@ -4275,6 +4275,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracel-calendar"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.4.3",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "url",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "tracel-core"
 version = "0.1.0"
 dependencies = [
@@ -4297,6 +4314,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-window-state",
  "tracel-agent",
+ "tracel-calendar",
  "tracel-quota",
  "tracel-storage",
  "url",

@@ -3,6 +3,7 @@ import Navigation, {
 } from "@tracel/timeline/desktop/Navigation";
 import {
   Activity,
+  CalendarDays,
   Gauge,
   Database,
   Wrench,
@@ -10,7 +11,7 @@ import {
   Settings,
 } from "lucide-react";
 import type { ComponentProps } from "react";
-export type Page = BasePage | "quota" | "island";
+export type Page = BasePage | "calendar" | "quota" | "island";
 function IslandIcon({ size = 18 }: { size?: number }) {
   return (
     <svg
@@ -32,6 +33,12 @@ const items = [
     label: "Timeline explorer",
     text: "Timeline",
     Icon: Activity,
+  },
+  {
+    page: "calendar" as const,
+    label: "Calendar",
+    text: "Calendar",
+    Icon: CalendarDays,
   },
   { page: "quota" as const, label: "AI quota", text: "AI quota", Icon: Gauge },
   {

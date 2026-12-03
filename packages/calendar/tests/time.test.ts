@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { CalendarEvent, CalendarSource, ExpandedEventInstance } from "../src/model";
+import {
+  addDaysToDateKey,
+  allDayExclusiveToInclusive,
+  allDayInclusiveToExclusive,
+  getWeekDateKeys,
+  layoutAllDayBars,
+  splitInstanceByDays,
+  zonedPartsToUtcMs,
+} from "../src/time";
+
+const cal: CalendarSource = {
+  id: "local-default",
+  accountId: "local",
+  provider: "local",
+  externalId: "local-default",
+  name: "Local",
+  color: "#5b9bd5",
+  timezone: "America/New_York",
+  isPrimary: true,
+  readOnly: false,
+  visible: true,
+  sortOrder: 0,
+};
+
+function makeInstance(overrides: Partial<ExpandedEventInstance>): ExpandedEventInstance {
+  const ev: CalendarEvent = {
+    id: "evt-1",
+    calendarId: "local-default",
+    provider: "local",
+    externalId: null,
+    icalUid: null,
+    etag: null,
+    title: "Test",
+    description: null,
+    location: null,
+    isAllDay: false,
+    startMs: 0,
+    endMs: 3_600_000,
+    startDate: null,
+    endDate: null,
+    timezone: "UTC",
+    rrule: null,
+    exdates: [],
+    recurringEventId: null,
+    originalStartMs: null,
+    originalStartDate: null,
+    status: "confirmed",
+    colorOverride: null,
+    syncStatus: "local",
+    deleted: false,
+    remoteSnapshot: null,
+    updatedAtMs: 0,
+  };
+  return {
+    instanceKey: "evt-1",
+    event: ev,
+    calendar: cal,
+    startMs: ev.startMs,
+    endMs: ev.endMs,
+    isAllDay: false,
+    startDate: null,
+    endDate: null,
+    isRecurringInstance: false,
+    occurrenceOriginalStartMs: null,
+    occurrenceOriginalStartDate: null,
+    ...overrides,
+  };
+}
+
+test("week keys are Monday-first and all-day inclusive/exclusive helpers round-trip", () => {
+  // 2026-12-03 is Thursday
+  const week = getWeekDateKeys("2026-12-03", 1);
+  assert.deepEqual(week, [
+    "2026-11-30",
+    "2026-12-01",
+    "2026-12-02",
+    "2026-12-03",
+    "2026-12-04",
+    "2026-12-05",
+    "2026-12-06",
+  ]);
+  assert.equal(addDaysToDateKey("2026-12-31", 1), "2027-01-01");
+  assert.equal(allDayExclusiveToInclusive("2026-12-04"), "2026-12-03");
+  assert.equal(allDayInclusiveToExclusive("2026-12-03"), "2026-12-04");
+});
+
+test("zonedPartsToUtcMs preserves wall-clock time across DST transition", () => {
+  // 2026-03-08 is US spring-forward DST in America/New_York
+  const beforeDst = zonedPartsToUtcMs(
+    { year: 2026, month: 3, day: 7, hour: 9, minute: 0, second: 0 },
+    "America/New_York",
+  );
+  const afterDst = zonedPartsToUtcMs(
+    { year: 2026, month: 3, day: 9, hour: 9, minute: 0, second: 0 },
+    "America/New_York",
+  );
+  // 47 hours apart instead of 48 because 2026-03-08 had 23 hours
+  assert.equal((afterDst - beforeDst) / 3_600_000, 47);
+});
+
+test("splitInstanceByDays splits cross-midnight timed events accurately", () => {
+  const startMs = zonedPartsToUtcMs(
+    { year: 2026, month: 12, day: 3, hour: 22, minute: 30, second: 0 },
+    "Asia/Shanghai",
+  );
+  const endMs = zonedPartsToUtcMs(
+    { year: 2026, month: 12, day: 4, hour: 2, minute: 0, second: 0 },
+    "Asia/Shanghai",
+  );
+  const inst = makeInstance({ startMs, endMs });
+  const segs = splitInstanceByDays(inst, ["2026-12-03", "2026-12-04"], "Asia/Shanghai");
+  assert.equal(segs.length, 2);
+  assert.equal(segs[0].dateKey, "2026-12-03");
+  assert.equal(segs[0].startMinute, 22 * 60 + 30);
+  assert.equal(segs[0].endMinute, 1440);
+  assert.equal(segs[0].isStartSegment, true);
+  assert.equal(segs[0].isEndSegment, false);
+
+  assert.equal(segs[1].dateKey, "2026-12-04");
+  assert.equal(segs[1].startMinute, 0);
+  assert.equal(segs[1].endMinute, 120);
+  assert.equal(segs[1].isStartSegment, false);
+  assert.equal(segs[1].isEndSegment, true);
+});
+
+test("layoutAllDayBars packs multi-day spans and marks week boundary continuations", () => {
+  const week = getWeekDateKeys("2026-12-03", 1);
+  const b1 = makeInstance({
+    instanceKey: "a",
+    isAllDay: true,
+    startDate: "2026-11-29",
+    endDate: "2026-12-02",
+  });
+  const b2 = makeInstance({
+    instanceKey: "b",
+    isAllDay: true,
+    startDate: "2026-12-01",
+    endDate: "2026-12-04",
+  });
+  const { bars, laneCount } = layoutAllDayBars([b1, b2], week);
+  assert.equal(laneCount, 2);
+  assert.equal(bars[0].instance.instanceKey, "a");
+  assert.equal(bars[0].continuesBefore, true);
+  assert.equal(bars[0].continuesAfter, false);
+  assert.equal(bars[0].startCol, 0);
+  assert.equal(bars[0].spanCols, 2);
+  assert.equal(bars[1].lane, 1);
+});

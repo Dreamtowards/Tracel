@@ -1,0 +1,664 @@
+import { useI18n } from "@tracel/timeline";
+import { Repeat } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { layoutDaySegments } from "./layout";
+import type { ExpandedEventInstance } from "./model";
+import {
+  addDaysToDateKey,
+  formatMinutesAsClock,
+  getTimeZoneShortOffset,
+  getZonedParts,
+  layoutAllDayBars,
+  localDayEndMs,
+  localDayStartMs,
+  parseDateKey,
+  splitInstanceByDays,
+  zonedPartsToUtcMs,
+  type DayTimedSegment,
+} from "./time";
+
+const HOUR_HEIGHT = 52;
+const TOTAL_HEIGHT = HOUR_HEIGHT * 24;
+const ALL_DAY_ROW_HEIGHT = 24;
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+
+type DragState =
+  | {
+      mode: "create";
+      pointerId: number;
+      downX: number;
+      downY: number;
+      col: number;
+      anchorMinute: number;
+      currentMinute: number;
+      moved: boolean;
+    }
+  | {
+      mode: "move";
+      pointerId: number;
+      instance: ExpandedEventInstance;
+      downX: number;
+      downY: number;
+      offsetMinutes: number;
+      durationMinutes: number;
+      previewCol: number;
+      previewStartMinute: number;
+      active: boolean;
+    }
+  | {
+      mode: "resize-end";
+      pointerId: number;
+      instance: ExpandedEventInstance;
+      col: number;
+      dateKey: string;
+      startMinute: number;
+      previewEndMinute: number;
+      origDayEndMs: number;
+      active: boolean;
+      downY: number;
+    }
+  | {
+      mode: "resize-start";
+      pointerId: number;
+      instance: ExpandedEventInstance;
+      col: number;
+      dateKey: string;
+      endMinute: number;
+      previewStartMinute: number;
+      origDayStartMs: number;
+      active: boolean;
+      downY: number;
+    };
+
+function minuteToUtcMs(dateKey: string, minute: number, viewerTz: string): number {
+  if (minute >= 1440) {
+    return localDayEndMs(dateKey, viewerTz);
+  }
+  const { year, month, day } = parseDateKey(dateKey);
+  const h = Math.floor(minute / 60);
+  const m = minute % 60;
+  return zonedPartsToUtcMs({ year, month, day, hour: h, minute: m, second: 0 }, viewerTz);
+}
+
+function formatTimeRange(startMs: number, endMs: number, tz: string): string {
+  const s = getZonedParts(startMs, tz);
+  const e = getZonedParts(endMs, tz);
+  const sStr = `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")}`;
+  const eStr = `${String(e.hour).padStart(2, "0")}:${String(e.minute).padStart(2, "0")}`;
+  return `${sStr} – ${eStr}`;
+}
+
+export function TimeGrid({
+  view,
+  visibleDateKeys,
+  todayKey,
+  viewerTz,
+  instances,
+  nowMs,
+  onSelectDateKey,
+  onOpenEvent,
+  onCreateRange,
+  onMoveOrResize,
+}: {
+  view: "week" | "day";
+  visibleDateKeys: readonly string[];
+  todayKey: string;
+  viewerTz: string;
+  instances: readonly ExpandedEventInstance[];
+  nowMs: number;
+  onSelectDateKey: (dateKey: string) => void;
+  onOpenEvent: (instance: ExpandedEventInstance) => void;
+  onCreateRange: (draft: {
+    isAllDay: boolean;
+    startMs: number;
+    endMs: number;
+    startDate: string;
+    endDate: string;
+  }) => void;
+  onMoveOrResize: (
+    instance: ExpandedEventInstance,
+    nextStartMs: number,
+    nextEndMs: number,
+  ) => void;
+}) {
+  const { t, locale } = useI18n();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const gridColsRef = useRef<HTMLDivElement>(null);
+  const didAutoScrollRef = useRef(false);
+  const [drag, setDrag] = useState<DragState | null>(null);
+
+  useEffect(() => {
+    if (didAutoScrollRef.current || !scrollRef.current) return;
+    didAutoScrollRef.current = true;
+    const nowParts = getZonedParts(Date.now(), viewerTz);
+    const targetHour = nowParts.hour >= 7 && nowParts.hour <= 20 ? nowParts.hour - 1 : 8;
+    scrollRef.current.scrollTop = Math.max(0, targetHour * HOUR_HEIGHT);
+  }, [viewerTz]);
+
+  const { bars: allDayBars, laneCount: allDayLanes } = useMemo(
+    () => layoutAllDayBars(instances, visibleDateKeys),
+    [instances, visibleDateKeys],
+  );
+
+  const segmentsByDate = useMemo(() => {
+    const map = new Map<string, DayTimedSegment[]>();
+    for (const key of visibleDateKeys) map.set(key, []);
+    for (const inst of instances) {
+      if (inst.isAllDay) continue;
+      for (const seg of splitInstanceByDays(inst, visibleDateKeys, viewerTz)) {
+        map.get(seg.dateKey)?.push(seg);
+      }
+    }
+    const positioned = new Map<string, ReturnType<typeof layoutDaySegments>>();
+    for (const [key, segs] of map.entries()) {
+      positioned.set(key, layoutDaySegments(segs));
+    }
+    return positioned;
+  }, [instances, visibleDateKeys, viewerTz]);
+
+  const tzOffsetLabel = useMemo(
+    () => getTimeZoneShortOffset(viewerTz, new Date(nowMs)),
+    [viewerTz, nowMs],
+  );
+
+  const nowParts = useMemo(() => getZonedParts(nowMs, viewerTz), [nowMs, viewerTz]);
+  const nowMinutes = nowParts.hour * 60 + nowParts.minute;
+  const intlLocale = locale.startsWith("zh") ? "zh-CN" : "en-US";
+
+  const pointerToSlot = (clientX: number, clientY: number) => {
+    const el = gridColsRef.current;
+    if (!el) return { col: 0, minute: 540 };
+    const rect = el.getBoundingClientRect();
+    const colFloat = ((clientX - rect.left) / Math.max(1, rect.width)) * visibleDateKeys.length;
+    const col = Math.max(0, Math.min(visibleDateKeys.length - 1, Math.floor(colFloat)));
+    const minuteFloat = ((clientY - rect.top) / Math.max(1, rect.height)) * 1440;
+    const snapped = Math.max(0, Math.min(1440, Math.round(minuteFloat / 15) * 15));
+    return { col, minute: snapped };
+  };
+
+  const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !gridColsRef.current) return;
+    if ((e.target as HTMLElement).closest(".cal-event")) return;
+    const { col, minute } = pointerToSlot(e.clientX, e.clientY);
+    const snappedAnchor = Math.min(1425, Math.floor(minute / 15) * 15);
+    gridColsRef.current.setPointerCapture(e.pointerId);
+    setDrag({
+      mode: "create",
+      pointerId: e.pointerId,
+      downX: e.clientX,
+      downY: e.clientY,
+      col,
+      anchorMinute: snappedAnchor,
+      currentMinute: Math.min(1440, snappedAnchor + 60),
+      moved: false,
+    });
+  };
+
+  const handleGridPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag) return;
+    const { col, minute } = pointerToSlot(e.clientX, e.clientY);
+    if (drag.mode === "create") {
+      const moved = drag.moved || Math.abs(e.clientY - drag.downY) > 4;
+      setDrag({
+        ...drag,
+        moved,
+        currentMinute: moved ? minute : Math.min(1440, drag.anchorMinute + 60),
+      });
+      return;
+    }
+    if (drag.mode === "move") {
+      const dist = Math.hypot(e.clientX - drag.downX, e.clientY - drag.downY);
+      const active = drag.active || dist > 4;
+      const rawStart = minute - drag.offsetMinutes;
+      const snappedStart = Math.max(0, Math.min(1425, Math.round(rawStart / 15) * 15));
+      setDrag({
+        ...drag,
+        active,
+        previewCol: col,
+        previewStartMinute: snappedStart,
+      });
+      return;
+    }
+    if (drag.mode === "resize-end") {
+      const active = drag.active || Math.abs(e.clientY - drag.downY) > 3;
+      const nextEnd = Math.max(drag.startMinute + 15, Math.min(1440, minute));
+      setDrag({ ...drag, active, previewEndMinute: nextEnd });
+      return;
+    }
+    if (drag.mode === "resize-start") {
+      const active = drag.active || Math.abs(e.clientY - drag.downY) > 3;
+      const nextStart = Math.max(0, Math.min(drag.endMinute - 15, minute));
+      setDrag({ ...drag, active, previewStartMinute: nextStart });
+    }
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!drag) return;
+    if (gridColsRef.current?.hasPointerCapture(e.pointerId)) {
+      gridColsRef.current.releasePointerCapture(e.pointerId);
+    }
+    const current = drag;
+    setDrag(null);
+
+    if (current.mode === "create") {
+      const dateKey = visibleDateKeys[current.col];
+      if (!dateKey) return;
+      const startMin = current.moved
+        ? Math.min(current.anchorMinute, current.currentMinute)
+        : Math.min(1380, current.anchorMinute);
+      const endMin = current.moved
+        ? Math.max(startMin + 15, Math.max(current.anchorMinute, current.currentMinute))
+        : Math.min(1440, startMin + 60);
+      const startMs = minuteToUtcMs(dateKey, startMin, viewerTz);
+      const endMs = minuteToUtcMs(dateKey, endMin, viewerTz);
+      onCreateRange({
+        isAllDay: false,
+        startMs,
+        endMs,
+        startDate: dateKey,
+        endDate: addDaysToDateKey(dateKey, 1),
+      });
+      return;
+    }
+
+    if (current.mode === "move") {
+      if (!current.active) {
+        onOpenEvent(current.instance);
+        return;
+      }
+      const targetDateKey = visibleDateKeys[current.previewCol];
+      if (!targetDateKey) return;
+      const nextStartMs = minuteToUtcMs(targetDateKey, current.previewStartMinute, viewerTz);
+      const origDurationMs = Math.max(900_000, current.instance.endMs - current.instance.startMs);
+      const nextEndMs = nextStartMs + origDurationMs;
+      if (nextStartMs !== current.instance.startMs) {
+        onMoveOrResize(current.instance, nextStartMs, nextEndMs);
+      }
+      return;
+    }
+
+    if (current.mode === "resize-end") {
+      if (!current.active) {
+        onOpenEvent(current.instance);
+        return;
+      }
+      const nextEndMs = minuteToUtcMs(current.dateKey, current.previewEndMinute, viewerTz);
+      if (nextEndMs > current.instance.startMs && nextEndMs !== current.instance.endMs) {
+        onMoveOrResize(current.instance, current.instance.startMs, nextEndMs);
+      }
+      return;
+    }
+
+    if (current.mode === "resize-start") {
+      if (!current.active) {
+        onOpenEvent(current.instance);
+        return;
+      }
+      const nextStartMs = minuteToUtcMs(current.dateKey, current.previewStartMinute, viewerTz);
+      if (nextStartMs < current.instance.endMs && nextStartMs !== current.instance.startMs) {
+        onMoveOrResize(current.instance, nextStartMs, current.instance.endMs);
+      }
+    }
+  };
+
+  const allDayHeight = Math.max(ALL_DAY_ROW_HEIGHT, allDayLanes * ALL_DAY_ROW_HEIGHT + 6);
+
+  return (
+    <div className="cal-grid-shell">
+      <div className="cal-sticky-top">
+        <div
+          className="cal-day-headers"
+          style={{ gridTemplateColumns: `54px repeat(${visibleDateKeys.length}, minmax(0, 1fr))` }}
+        >
+          <div className="cal-gutter-head" title={viewerTz}>
+            {tzOffsetLabel}
+          </div>
+          {visibleDateKeys.map((dateKey) => {
+            const p = parseDateKey(dateKey);
+            const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12));
+            const weekday = new Intl.DateTimeFormat(intlLocale, {
+              timeZone: "UTC",
+              weekday: view === "day" ? "long" : "short",
+            }).format(dt);
+            const isToday = dateKey === todayKey;
+            return (
+              <button
+                key={dateKey}
+                type="button"
+                className={`cal-day-head${isToday ? " is-today" : ""}`}
+                onClick={() => onSelectDateKey(dateKey)}
+              >
+                <span className="cal-day-weekday">{weekday}</span>
+                <span className="cal-day-num">{p.day}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          className="cal-allday-row"
+          style={{ gridTemplateColumns: `54px minmax(0, 1fr)` }}
+        >
+          <div className="cal-allday-gutter">{t("All-day")}</div>
+          <div
+            className="cal-allday-track"
+            style={{ height: `${allDayHeight}px` }}
+          >
+            <div
+              className="cal-allday-cells"
+              style={{ gridTemplateColumns: `repeat(${visibleDateKeys.length}, minmax(0, 1fr))` }}
+            >
+              {visibleDateKeys.map((dateKey) => (
+                <div
+                  key={dateKey}
+                  className="cal-allday-cell"
+                  onClick={() => {
+                    const nextDay = addDaysToDateKey(dateKey, 1);
+                    onCreateRange({
+                      isAllDay: true,
+                      startMs: Date.parse(`${dateKey}T00:00:00Z`) - 14 * 3_600_000,
+                      endMs: Date.parse(`${nextDay}T00:00:00Z`) + 14 * 3_600_000,
+                      startDate: dateKey,
+                      endDate: nextDay,
+                    });
+                  }}
+                />
+              ))}
+            </div>
+            {allDayBars.map((bar) => {
+              const color = bar.instance.event.colorOverride ?? bar.instance.calendar.color;
+              const leftPct = (bar.startCol / visibleDateKeys.length) * 100;
+              const widthPct = (bar.spanCols / visibleDateKeys.length) * 100;
+              return (
+                <button
+                  key={`${bar.instance.instanceKey}-${bar.startCol}`}
+                  type="button"
+                  className={`cal-allday-bar${bar.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
+                  style={{
+                    left: `calc(${leftPct}% + 2px)`,
+                    width: `calc(${widthPct}% - 4px)`,
+                    top: `${3 + bar.lane * ALL_DAY_ROW_HEIGHT}px`,
+                    height: `${ALL_DAY_ROW_HEIGHT - 4}px`,
+                    ["--ev-color" as string]: color,
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenEvent(bar.instance);
+                  }}
+                >
+                  {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
+                  <span className="cal-allday-title">{bar.instance.event.title}</span>
+                  {bar.instance.isRecurringInstance && <Repeat size={10} className="cal-ev-rec" />}
+                  {bar.continuesAfter && <span className="cal-bar-cont">›</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div ref={scrollRef} className="cal-scroll-area">
+        <div
+          className="cal-time-body"
+          style={{
+            height: `${TOTAL_HEIGHT}px`,
+            gridTemplateColumns: `54px minmax(0, 1fr)`,
+          }}
+        >
+          <div className="cal-hours-gutter">
+            {HOURS.map((hour) => (
+              <div key={hour} className="cal-hour-label" style={{ height: `${HOUR_HEIGHT}px` }}>
+                {hour > 0 && <span>{`${String(hour).padStart(2, "0")}:00`}</span>}
+              </div>
+            ))}
+          </div>
+
+          <div
+            ref={gridColsRef}
+            className="cal-columns"
+            style={{ gridTemplateColumns: `repeat(${visibleDateKeys.length}, minmax(0, 1fr))` }}
+            onPointerDown={handleGridPointerDown}
+            onPointerMove={handleGridPointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+          >
+            <div className="cal-hour-lines" aria-hidden="true">
+              {HOURS.map((hour) => (
+                <div key={hour} className="cal-hour-band" style={{ height: `${HOUR_HEIGHT}px` }}>
+                  <div className="cal-halfhour-line" />
+                </div>
+              ))}
+            </div>
+
+            {visibleDateKeys.map((dateKey, colIdx) => {
+              const segments = segmentsByDate.get(dateKey) ?? [];
+              const isToday = dateKey === todayKey;
+
+              return (
+                <div key={dateKey} className={`cal-day-col${isToday ? " is-today" : ""}`}>
+                  {segments.map((seg) => {
+                    const color = seg.instance.event.colorOverride ?? seg.instance.calendar.color;
+                    const readOnly = seg.instance.calendar.readOnly;
+                    const topPct = (seg.startMinute / 1440) * 100;
+                    const heightPct = Math.max(1.04, ((seg.endMinute - seg.startMinute) / 1440) * 100);
+                    const leftPct = (seg.col / seg.totalCols) * 100;
+                    const widthPct = (1 / seg.totalCols) * 100;
+                    const durationMins = seg.endMinute - seg.startMinute;
+                    const isDragged =
+                      drag &&
+                      drag.mode !== "create" &&
+                      drag.active &&
+                      drag.instance.instanceKey === seg.instance.instanceKey;
+
+                    return (
+                      <div
+                        key={`${seg.instance.instanceKey}-${seg.dateKey}`}
+                        role="button"
+                        tabIndex={0}
+                        className={`cal-event${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
+                        style={{
+                          top: `${topPct}%`,
+                          height: `${heightPct}%`,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                          ["--ev-color" as string]: color,
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onOpenEvent(seg.instance);
+                          }
+                        }}
+                        onPointerDown={(e) => {
+                          if (e.button !== 0) return;
+                          e.stopPropagation();
+                          if (readOnly) {
+                            onOpenEvent(seg.instance);
+                            return;
+                          }
+                          const { minute } = pointerToSlot(e.clientX, e.clientY);
+                          gridColsRef.current?.setPointerCapture(e.pointerId);
+                          setDrag({
+                            mode: "move",
+                            pointerId: e.pointerId,
+                            instance: seg.instance,
+                            downX: e.clientX,
+                            downY: e.clientY,
+                            offsetMinutes: Math.max(0, minute - seg.startMinute),
+                            durationMinutes: Math.max(15, seg.endMinute - seg.startMinute),
+                            previewCol: colIdx,
+                            previewStartMinute: Math.round(seg.startMinute / 15) * 15,
+                            active: false,
+                          });
+                        }}
+                      >
+                        {!readOnly && seg.isStartSegment && (
+                          <div
+                            className="cal-resize-handle top"
+                            onPointerDown={(e) => {
+                              if (e.button !== 0) return;
+                              e.stopPropagation();
+                              gridColsRef.current?.setPointerCapture(e.pointerId);
+                              setDrag({
+                                mode: "resize-start",
+                                pointerId: e.pointerId,
+                                instance: seg.instance,
+                                col: colIdx,
+                                dateKey,
+                                endMinute: Math.round(seg.endMinute),
+                                previewStartMinute: Math.round(seg.startMinute / 15) * 15,
+                                origDayStartMs: localDayStartMs(dateKey, viewerTz),
+                                active: false,
+                                downY: e.clientY,
+                              });
+                            }}
+                          />
+                        )}
+
+                        <div className="cal-event-content">
+                          <div className="cal-event-title-row">
+                            <span className="cal-event-title">{seg.instance.event.title}</span>
+                            {seg.instance.isRecurringInstance && (
+                              <Repeat size={10} className="cal-ev-rec" />
+                            )}
+                            {seg.instance.event.syncStatus === "pending" && (
+                              <span className="cal-ev-dot" title={t("Pending sync")} />
+                            )}
+                          </div>
+                          {durationMins >= 35 && seg.isStartSegment && (
+                            <div className="cal-event-time">
+                              {formatTimeRange(seg.instance.startMs, seg.instance.endMs, viewerTz)}
+                            </div>
+                          )}
+                          {durationMins >= 60 && seg.instance.event.location && (
+                            <div className="cal-event-loc">{seg.instance.event.location}</div>
+                          )}
+                        </div>
+
+                        {!readOnly && seg.isEndSegment && (
+                          <div
+                            className="cal-resize-handle bottom"
+                            onPointerDown={(e) => {
+                              if (e.button !== 0) return;
+                              e.stopPropagation();
+                              gridColsRef.current?.setPointerCapture(e.pointerId);
+                              setDrag({
+                                mode: "resize-end",
+                                pointerId: e.pointerId,
+                                instance: seg.instance,
+                                col: colIdx,
+                                dateKey,
+                                startMinute: Math.round(seg.startMinute),
+                                previewEndMinute: Math.round(seg.endMinute / 15) * 15,
+                                origDayEndMs: localDayEndMs(dateKey, viewerTz),
+                                active: false,
+                                downY: e.clientY,
+                              });
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {drag?.mode === "create" && drag.col === colIdx && (
+                    <DragGhost
+                      startMinute={
+                        drag.moved
+                          ? Math.min(drag.anchorMinute, drag.currentMinute)
+                          : Math.min(1380, drag.anchorMinute)
+                      }
+                      endMinute={
+                        drag.moved
+                          ? Math.max(
+                              Math.min(drag.anchorMinute, drag.currentMinute) + 15,
+                              Math.max(drag.anchorMinute, drag.currentMinute),
+                            )
+                          : Math.min(1440, Math.min(1380, drag.anchorMinute) + 60)
+                      }
+                      title={t("New event")}
+                      color="#79d8bd"
+                    />
+                  )}
+
+                  {drag?.mode === "move" && drag.active && drag.previewCol === colIdx && (
+                    <DragGhost
+                      startMinute={drag.previewStartMinute}
+                      endMinute={Math.min(1440, drag.previewStartMinute + drag.durationMinutes)}
+                      title={drag.instance.event.title}
+                      color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                    />
+                  )}
+
+                  {drag?.mode === "resize-end" && drag.active && drag.col === colIdx && (
+                    <DragGhost
+                      startMinute={drag.startMinute}
+                      endMinute={drag.previewEndMinute}
+                      title={drag.instance.event.title}
+                      color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                    />
+                  )}
+
+                  {drag?.mode === "resize-start" && drag.active && drag.col === colIdx && (
+                    <DragGhost
+                      startMinute={drag.previewStartMinute}
+                      endMinute={drag.endMinute}
+                      title={drag.instance.event.title}
+                      color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                    />
+                  )}
+
+                  {isToday && (
+                    <div
+                      className="cal-now-line"
+                      style={{ top: `${(nowMinutes / 1440) * 100}%` }}
+                      aria-hidden="true"
+                    >
+                      <span className="cal-now-dot" />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DragGhost({
+  startMinute,
+  endMinute,
+  title,
+  color,
+}: {
+  startMinute: number;
+  endMinute: number;
+  title: string;
+  color: string;
+}) {
+  const topPct = (startMinute / 1440) * 100;
+  const heightPct = Math.max(1.04, ((endMinute - startMinute) / 1440) * 100);
+  return (
+    <div
+      className="cal-event cal-drag-ghost"
+      style={{
+        top: `${topPct}%`,
+        height: `${heightPct}%`,
+        left: "2px",
+        width: "calc(100% - 4px)",
+        ["--ev-color" as string]: color,
+      }}
+    >
+      <div className="cal-event-content">
+        <div className="cal-event-title-row">
+          <span className="cal-event-title">{title}</span>
+        </div>
+        <div className="cal-event-time">
+          {`${formatMinutesAsClock(startMinute)} – ${formatMinutesAsClock(endMinute)}`}
+        </div>
+      </div>
+    </div>
+  );
+}
