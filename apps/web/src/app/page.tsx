@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   openGraph: { title: "Tracel — 看见时间去了哪里", description: "你的一天，电脑的状态，一条时间轴。", locale: "zh_CN", type: "website" },
 };
 function Mark() {
-  return <svg width="27" height="27" viewBox="0 0 27 27" fill="none" aria-hidden="true"><rect x="1" y="1" width="25" height="25" rx="7" stroke="currentColor" strokeOpacity=".4" /><path d="M7 9H17M10 13.5H20M7 18H15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /><path d="M18 6V21" stroke="currentColor" strokeOpacity=".4" /></svg>;
+  return <svg width="27" height="27" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="45" height="45" rx="11.5" stroke="currentColor" strokeOpacity=".22" strokeWidth="2.2" /><rect x="11.5" y="14.2" width="16.5" height="3.8" rx="1.9" fill="currentColor" /><rect x="16" y="22.1" width="20.5" height="3.8" rx="1.9" fill="currentColor" fillOpacity=".68" /><rect x="11.5" y="30" width="12.5" height="3.8" rx="1.9" fill="currentColor" fillOpacity=".42" /><rect x="32.25" y="11" width="1.5" height="26" rx=".75" fill="currentColor" fillOpacity=".35" /><circle cx="33" cy="16.1" r="2.1" fill="currentColor" /></svg>;
 }
 function Download() {
   return <a className={s.downloadButton} href={release.url}><ArrowDownToLine size={17} />下载 Windows 版</a>;

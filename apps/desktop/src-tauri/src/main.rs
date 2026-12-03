@@ -270,6 +270,7 @@ fn main() {
         Err(error) => panic!("{error}"),
     };
     let app = tauri::Builder::default()
+        .manage(startup::StartupState::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(
@@ -306,6 +307,20 @@ fn main() {
             startup::start_watchdog(app.handle());
             Ok(())
         })
+        .on_page_load(|window, payload| {
+            if window.label() == "splash"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+            {
+                let app = window.app_handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                    let handle = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let _ = startup::show_splash(&handle);
+                    });
+                });
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             island::island_open,
             island_environment::island_environment,
@@ -337,6 +352,7 @@ fn main() {
             media::media_now_playing,
             media::media_control,
             media_lyrics::media_lyrics,
+            startup::splash_ready,
             startup::frontend_ready,
             quota::quota_status,
             quota::quota_check,

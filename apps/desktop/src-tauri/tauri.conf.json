@@ -22,7 +22,8 @@
         "resizable": false,
         "maximizable": false,
         "skipTaskbar": true,
-        "backgroundColor": "#171719"
+        "visible": false,
+        "backgroundColor": "#131316"
       },
       {
         "label": "main",
