@@ -1,15 +1,14 @@
 "use client";
-import { Radio } from "lucide-react";
 import { useI18n, useCaptureTime } from "./i18n";
 import { OverviewViewport } from "./OverviewViewport";
 import { historyOverviewGeometry } from "./overview";
 import type { Capture, Range } from "./model";
 import type { HistoryControls } from "./history";
 
-export function RecordedOverview({ data, history, label, color, onView }: {
-  data: Capture; history: HistoryControls; label: string; color: string; onView: (view: Range, context?: Range) => void;
+export function RecordedOverview({ data, history, color, onView }: {
+  data: Capture; history: HistoryControls; label?: string; color: string; onView: (view: Range, context?: Range) => void;
 }) {
-  const { t } = useI18n();
+  const { t, duration } = useI18n();
   const { clock, dateLabel } = useCaptureTime(data);
   const bounds = history.overviewRange;
   const geometry = historyOverviewGeometry(history.preview?.cpu ?? [], bounds);
@@ -19,9 +18,8 @@ export function RecordedOverview({ data, history, label, color, onView }: {
     : data.detailLevel ? t("Aggregated display · Zoom in for precise intervals. Statistics use original records.") : "";
   return <div className="tx-overview">
     <div className="tx-overview-heading">
-      <span><Radio size={12} /> {label}</span>
       <span role="status" className="tx-history-progress" title={status}>{status}</span>
-      <span>{dateLabel(bounds.start)} — {dateLabel(bounds.end - 1)} <b>{t("CPU")}</b></span>
+      <span>{dateLabel(bounds.start)} — {dateLabel(bounds.end - 1)} <b>{duration(bounds.end - bounds.start)}</b></span>
     </div>
     <OverviewViewport data={data} bounds={bounds} view={history.view} onView={view => onView(view, bounds)}>
       <svg viewBox="0 0 1400 44" preserveAspectRatio="none" aria-label={t("CPU")} role="img">

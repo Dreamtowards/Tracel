@@ -558,11 +558,11 @@ export default function Explorer({
           {history ? <RecordedOverview data={data} history={history} label={captureLabel} color={metricInfo.cpu.color} onView={changeView} /> : <div className="tx-overview">
             <div className="tx-overview-heading">
               <span>
-                <Radio size={12} /> {compact ? captureLabel : "CAPTURE OVERVIEW"}
+                
               </span>
 
               <span>
-                {recorded ? dateLabel(data.bounds.start) : t("OCT 08 – OCT 14, 2026")}{" "}<b>{recorded ? t("Recorded") : t("7 days")}</b>
+                {recorded ? dateLabel(data.bounds.start) : t("OCT 08 – OCT 14, 2026")}{" "}<b>{duration(data.bounds.end - data.bounds.start)}</b>
               </span>
             </div>
             <OverviewViewport data={data} bounds={data.bounds} view={view} onView={changeView}>
@@ -607,23 +607,17 @@ export default function Explorer({
             <section className="tx-timeline-panel">
               <div className="tx-timeline-heading" onClick={() => setSelection(null)}>
                 <span>
-                  <span className="tx-live-dot" /> {" "}{t("Timeline")}{" "}
                   <small>
                     {dateLabel(view.start)} · {clock(view.start)} —{" "}
                     {view.end - view.start > DAY
                       ? dateLabel(view.end - 1)
                       : clock(view.end)}
                   </small>
+                  <span className="tx-range-duration">
+                    {duration(view.end - view.start)}
+                  </span>
                 </span>
                 <span className="tx-timeline-heading-end">
-                  <span className="tx-timeline-hint">
-                    {t(recorded ? "Measured system metrics" : view.end - view.start > DAY * 2
-                      ? "Aggregated activity"
-                      : view.end - view.start < 7200
-                        ? "Context detail"
-                        : "Application intervals")}{" "}
-                    <span>·</span> {" "}{t(recorded ? "2s nominal samples" : "30s samples")}
-                  </span>
                   {!inspector && (
                     <button
                       className="tx-icon-button"
@@ -665,7 +659,7 @@ export default function Explorer({
                     {t(statsSelected ? "Selection inspector" : "Range overview")}
                   </span>
                   <div className="tx-inspector-actions">
-                    {selection ? (
+                    {selection && (
                       <button
                         aria-label={t("Clear selection")}
                         title={t("Clear selection")}
@@ -674,8 +668,6 @@ export default function Explorer({
                       >
                         <Eraser size={14} />
                       </button>
-                    ) : (
-                      <span className="tx-small-badge">{t("VISIBLE RANGE")}</span>
                     )}
                     <button
                       aria-label={t("Close inspector")}
@@ -1064,7 +1056,6 @@ export default function Explorer({
               <span className="tx-live-dot" /> {localDataLabel}{" "}
               <span>·</span> {" "}{t(recorded ? "SQLite · saved locally" : "Deterministic demo")}</span>
             <span className="tx-status-hints">
-              <MousePointer2 size={12} /> {" "}{t("Drag to select")}{" "}<kbd>Alt</kbd> {" "}{t("drag to pan")}{" "}<span>·</span> {" "}{t("Scroll to zoom")}
               <button
                 className="tx-text-button"
                 onClick={() => setHelp(true)}
@@ -1105,7 +1096,8 @@ export default function Explorer({
             {[
               ["Scroll", "Zoom around the pointer"],
               ["Shift + scroll", "Pan horizontally"],
-              ["Drag", "Select a time range"],
+              ["Drag", "Select time range (or pan in Pan mode)"],
+              ["Middle drag", "Pan timeline"],
               ["Alt + drag", "Pan without changing tools"],
               ["Click app", "Focus its activity and context"],
               ["+ / −", "Zoom the focused timeline"],

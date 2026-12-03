@@ -157,7 +157,7 @@ export const desktopZh: Readonly<Record<string, string>> = {
   "Recorded metrics": "已记录的指标", "Recorded": "已记录", "Local SQLite history": "本地 SQLite 历史",
   "Live": "实时跟随",
   "metric intervals": "指标区间",
-  "Storage": "存储", "Storage unavailable:": "无法保存历史数据：", "Saved observations": "已保存的采样数",
+  "Storage": "存储", "Storage unavailable:": "无法保存历史数据：", "Saved observations": "已保存的采样数", "Database path": "存储位置",
   "Measurements are saved locally in SQLite and shown on the Timeline.": "测量数据保存在本地 SQLite 数据库，并显示在时间轴中。",
   "History survives restart. Close Tracel before copying the database for backup.": "重启后历史仍会保留。备份数据库前请先关闭 Tracel。",
   "· Recent history · saved in SQLite": "· 最近的历史 · 已保存至 SQLite",

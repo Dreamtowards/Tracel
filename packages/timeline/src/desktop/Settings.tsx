@@ -120,17 +120,17 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
       <Button onClick={onTimeline}>{t("Open Timeline")}</Button></div>
     </SettingsGroup>
     <SettingsGroup title={t("Storage")}>
-      <div className="settings-action"><div><strong>{t("Total database size")}</strong></div>
+      <div className="settings-action"><div><strong>{t("Total database size")}</strong><small>{t("Saved observations")}: {status?.persistedCount?.toLocaleString(locale) ?? "—"}</small></div>
         <div className="storage-size"><span>{sizeLabel(totalBytes)}</span><InfoTip label={t("About storage size")}>{t("Includes the database, WAL and shared-memory files.")}</InfoTip></div>
         <Button disabled={unavailable || !status?.databasePath || openingFolder} onClick={() => { void openFolder(); }}><FolderOpen size={14}/>{t("Open folder")}</Button>
       </div>
       <dl className="settings-database-sizes">
         <div><dt>{t("Activity history")}<small>activity.sqlite3</small></dt><dd>{sizeLabel(activityBytes)}</dd></div>
-        <div><dt>{t("AI quota history")}<small>quota.sqlite3</small></dt><dd>{sizeLabel(quotaBytes)}</dd></div>
+        <div><dt>{t("AI quota history")}<small>quota.sqlite3</small></dt><dd>{sizeLabel(quotaBytes)}</dd></div>{status?.databasePath && <div className="settings-storage-location"><dt>{t("Database path")}</dt><dd className="settings-storage-path">{status.databasePath}</dd></div>}
       </dl>
-      <p className="settings-footnote">{t("Saved observations")}: {status?.persistedCount?.toLocaleString(locale) ?? "—"}</p>
+
       {folderError && <p role="alert" className="settings-error">{t("Could not open database folder.")} {folderError}</p>}
-      {status?.databasePath && <p className="settings-storage-path">{status.databasePath}</p>}
+
       <p className="settings-footnote">{t("History survives restart. Close Tracel before copying the database for backup.")}</p>
     </SettingsGroup>
     <SettingsGroup title={t("Diagnostics")}><p>{t("Capture a window title and executable. Switch windows within 3 seconds.")}</p>

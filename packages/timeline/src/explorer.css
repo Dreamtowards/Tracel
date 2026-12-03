@@ -400,6 +400,9 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   align-items: center;
   gap: 8px;
 }
+.tx-overview-heading > span:last-child {
+  margin-left: auto;
+}
 .tx-overview-heading b {
   color: var(--tx-label-muted, #a7b4b9);
   font-weight: 400;
@@ -517,7 +520,17 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
     10px Consolas,
     monospace;
   color: var(--tx-label-muted, #839198);
-  margin-left: 8px;
+  margin-left: 0;
+}
+.tx-range-duration {
+  margin-left: 4px;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-subtle, #364047);
+  font:
+    400 10px var(--font-ui, "Segoe UI", "Microsoft YaHei UI", sans-serif);
+  color: var(--tx-label-muted, #839198);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .tx-timeline-heading-end {
   display: flex;
@@ -1076,7 +1089,6 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
 .tx-status-hints .tx-text-button {
   font-size: inherit !important;
   padding: 0;
-  margin-left: 4px;
 }
 .tx-performance-stat {
   padding: 8px 0 16px;
