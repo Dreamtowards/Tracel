@@ -6,7 +6,11 @@ import {
 import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
-import { ShaderCanvas, shaderPresetOptions } from "./IslandBackdrop";
+import {
+  glassTextureOptions,
+  ShaderCanvas,
+  shaderPresetOptions,
+} from "./IslandBackdrop";
 import Spectrum from "./Spectrum";
 import { Slider } from "../components/ui/Slider";
 import { Select } from "../components/ui/Select";
@@ -288,7 +292,7 @@ export default function IslandSettings({
           </div>
         </div>
         <div
-          className="island-preview-scene"
+          className={`island-preview-scene${preferences.glass ? " has-glass-preview" : ""}`}
           style={{ height: Math.max(240, previewHeight + 64) }}
         >
           <div
@@ -549,6 +553,74 @@ export default function IslandSettings({
                 onCheckedChange={(glass) => change({ ...preferences, glass })}
               />
             </div>
+            {preferences.glass && (
+              <div className="island-glass-controls">
+                <div className="island-option-row">
+                  <div className="island-option-label">
+                    <label id="island-glass-transparency-label">玻璃透明度</label>
+                    <small>数值越高越通透，越低越厚重</small>
+                  </div>
+                  <div className="island-padding-control">
+                    <Slider
+                      aria-labelledby="island-glass-transparency-label"
+                      min={15}
+                      max={90}
+                      step={5}
+                      value={[preferences.glassTransparency]}
+                      onValueChange={([glassTransparency]) =>
+                        change({ ...preferences, glassTransparency })
+                      }
+                    />
+                    <span>{preferences.glassTransparency}%</span>
+                  </div>
+                </div>
+                <div className="island-glass-texture-row">
+                  <div className="island-option-label">
+                    <span>玻璃质感</span>
+                    <small>切换边缘高光、雾面噪点与通透折射风格</small>
+                  </div>
+                  <div
+                    className="island-glass-picker"
+                    role="radiogroup"
+                    aria-label="玻璃质感"
+                  >
+                    {glassTextureOptions.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={preferences.glassTexture === option.id}
+                        onClick={() =>
+                          change({ ...preferences, glassTexture: option.id })
+                        }
+                      >
+                        <strong>{option.name}</strong>
+                        <small>{option.description}</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="island-option-row">
+                  <div className="island-option-label">
+                    <label id="island-glass-sheen-label">镜面高光</label>
+                    <small>调节胶囊表面的玻璃反光与边缘折射</small>
+                  </div>
+                  <div className="island-padding-control">
+                    <Slider
+                      aria-labelledby="island-glass-sheen-label"
+                      min={0}
+                      max={100}
+                      step={10}
+                      value={[preferences.glassSheen]}
+                      onValueChange={([glassSheen]) =>
+                        change({ ...preferences, glassSheen })
+                      }
+                    />
+                    <span>{preferences.glassSheen}%</span>
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="island-option-row">
               <div className="island-option-label">
                 <label htmlFor="island-shader-switch">动态背景</label>

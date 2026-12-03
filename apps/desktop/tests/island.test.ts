@@ -8,6 +8,8 @@ import {
   currentSample,
   focusCompactMinutes,
   focusRemaining,
+  glassTextures,
+  glassTintAlpha,
   parsePreferences,
   percent,
   quotaCards,
@@ -693,4 +695,24 @@ test("combinedIoRate sums network and disk throughput safely and scale/shaderSty
     parsePreferences(JSON.stringify({ shaderStyle: "unknown" })).shaderStyle,
     "aurora",
   );
+  assert.equal(defaultPreferences.glassTransparency, 65);
+  assert.equal(defaultPreferences.glassTexture, "frosted");
+  assert.equal(defaultPreferences.glassSheen, 50);
+  assert.equal(parsePreferences(JSON.stringify({ glassTransparency: 5 })).glassTransparency, 15);
+  assert.equal(parsePreferences(JSON.stringify({ glassTransparency: 99 })).glassTransparency, 90);
+  assert.equal(parsePreferences(JSON.stringify({ glassSheen: -10 })).glassSheen, 0);
+  assert.equal(parsePreferences(JSON.stringify({ glassSheen: 150 })).glassSheen, 100);
+  for (const texture of glassTextures) {
+    assert.equal(
+      parsePreferences(JSON.stringify({ glassTexture: texture })).glassTexture,
+      texture,
+    );
+  }
+  assert.equal(
+    parsePreferences(JSON.stringify({ glassTexture: "invalid" })).glassTexture,
+    "frosted",
+  );
+  assert.ok(glassTintAlpha("midnight", 90) < glassTintAlpha("midnight", 65));
+  assert.ok(glassTintAlpha("midnight", 65) < glassTintAlpha("midnight", 15));
+  assert.ok(glassTintAlpha("cream", 90) < glassTintAlpha("cream", 15));
 });

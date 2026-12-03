@@ -24,6 +24,7 @@ import {
   compactIslandWidth,
   focusDurations,
   focusRemaining,
+  glassTintAlpha,
   timerLabel,
   type FocusDurationMinutes,
   type IslandPage,
@@ -819,6 +820,7 @@ export default function Island({
       className={`tracel-island ${preferences.theme}${expanded ? " is-expanded" : ""}${resizing ? " is-resizing" : ""}${locating ? " is-locating" : ""}`}
       data-attachment={attachment ?? undefined}
       data-glass={preferences.glass || undefined}
+      data-glass-texture={preferences.glass ? preferences.glassTexture : undefined}
       data-no-border={!preferences.showBorder || undefined}
       data-live-media={compactMusic || undefined}
       data-shader={preferences.shader || undefined}
@@ -836,6 +838,10 @@ export default function Island({
           "--island-height": `${size.height}px`,
           "--island-compact-height": `${compactHeight}px`,
           "--island-compact-width": `${compactWidth}px`,
+          "--glass-alpha": String(
+            glassTintAlpha(preferences.theme, preferences.glassTransparency),
+          ),
+          "--glass-sheen": String(preferences.glassSheen / 100),
           ...(artwork.accent ? { "--art-accent": artwork.accent } : {}),
           ...(attachment ? { borderRadius: 0 } : {}),
         } as CSSProperties

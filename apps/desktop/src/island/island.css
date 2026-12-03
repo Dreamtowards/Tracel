@@ -800,7 +800,16 @@
     radial-gradient(ellipse at 18% 15%, #3d556542, transparent 58%),
     radial-gradient(ellipse at 85% 90%, #58435938, transparent 62%),
     var(--surface-subtle, #131316);
-  transition: height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    height 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 220ms ease;
+}
+.island-preview-scene.has-glass-preview {
+  background:
+    radial-gradient(circle at 28% 26%, rgba(84, 189, 214, 0.34), transparent 44%),
+    radial-gradient(circle at 52% 18%, rgba(167, 139, 250, 0.28), transparent 42%),
+    radial-gradient(circle at 74% 72%, rgba(84, 133, 223, 0.3), transparent 48%),
+    linear-gradient(135deg, #161822 0%, #141418 55%, #1c1824 100%);
 }
 .island-preview-stage {
   position: absolute;
@@ -883,8 +892,75 @@
 }
 .island-option-row + .island-option-row,
 .island-option-row + .island-shader-picker-row,
-.island-shader-picker-row + .island-option-row {
+.island-shader-picker-row + .island-option-row,
+.island-option-row + .island-glass-controls,
+.island-glass-controls + .island-option-row {
   border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
+}
+.island-glass-controls {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 4px 12px;
+  border-left: 2px solid color-mix(in srgb, var(--primary, #93c5fd) 36%, transparent);
+  margin: 2px 0 6px;
+}
+.island-glass-controls .island-option-row {
+  min-height: 48px;
+  padding: 9px 0;
+}
+.island-glass-texture-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
+}
+.island-glass-texture-row + .island-option-row {
+  border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
+}
+.island-glass-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.island-glass-picker button {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--fill-subtle, rgba(255, 255, 255, 0.04));
+  color: var(--text, #ededf0);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.island-glass-picker button:hover {
+  background: var(--fill-hover, rgba(255, 255, 255, 0.08));
+}
+.island-glass-picker button[aria-checked="true"] {
+  border-color: var(--primary, #93c5fd);
+  background: color-mix(in srgb, var(--primary, #93c5fd) 14%, transparent);
+}
+.island-glass-picker button strong {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.island-glass-picker button small {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--muted, #8b8b96);
+}
+@media (max-width: 520px) {
+  .island-glass-picker {
+    grid-template-columns: 1fr;
+  }
 }
 .island-shader-picker-row {
   display: flex;
@@ -1686,14 +1762,20 @@
   z-index: -1;
 }
 .tracel-island[data-glass] {
-  background: #10101455;
-  --island-card: #ffffff12;
-  --island-line: #ffffff20;
+  background: rgba(16, 16, 20, var(--glass-alpha, 0.33));
+  --island-card: rgba(255, 255, 255, 0.08);
+  --island-line: rgba(255, 255, 255, 0.14);
 }
 .tracel-island.cream[data-glass] {
-  background: #f5f5f780;
-  --island-card: #ffffff50;
-  --island-line: #00000015;
+  background: rgba(245, 245, 247, var(--glass-alpha, 0.45));
+  --island-card: rgba(255, 255, 255, 0.38);
+  --island-line: rgba(0, 0, 0, 0.1);
+}
+.tracel-island[data-glass][data-glass-texture="matte"] {
+  background: rgba(20, 21, 26, calc(var(--glass-alpha, 0.33) + 0.08));
+}
+.tracel-island.cream[data-glass][data-glass-texture="matte"] {
+  background: rgba(242, 242, 246, calc(var(--glass-alpha, 0.45) + 0.08));
 }
 .island-shader-layer {
   position: absolute;
@@ -1709,10 +1791,28 @@
 .island-glass-overlay {
   position: absolute;
   inset: 0;
-  background: #00000014;
+  background: rgba(0, 0, 0, 0.06);
 }
 .cream .island-glass-overlay {
-  background: #ffffff24;
+  background: rgba(255, 255, 255, 0.12);
+}
+.tracel-island[data-glass][data-glass-texture="crystal"] .island-glass-overlay {
+  background: rgba(255, 255, 255, 0.02);
+}
+.island-glass-grain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+}
+.tracel-island[data-glass-texture="acrylic"] .island-glass-grain {
+  opacity: 0.085;
+}
+.tracel-island[data-glass-texture="matte"] .island-glass-grain {
+  opacity: 0.045;
 }
 .island-header {
   position: relative;
@@ -2142,22 +2242,61 @@
 }
 
 /* Lens highlights stay inside the native clipped backdrop. */
-.tracel-island[data-glass] {
-  box-shadow: inset 0 1px 0 #ffffff20;
+.tracel-island[data-glass]:not([data-no-border]) {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.06 + 0.1 * var(--glass-sheen, 0.5))),
+    inset 0 1px 0 rgba(255, 255, 255, calc(0.1 + 0.22 * var(--glass-sheen, 0.5))),
+    0 10px 30px rgba(0, 0, 0, 0.38);
+}
+.tracel-island.cream[data-glass]:not([data-no-border]) {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.35 + 0.35 * var(--glass-sheen, 0.5))),
+    inset 0 1px 0 rgba(255, 255, 255, calc(0.55 + 0.35 * var(--glass-sheen, 0.5))),
+    0 10px 30px rgba(0, 0, 0, 0.14);
+}
+.tracel-island[data-glass][data-glass-texture="crystal"]:not([data-no-border]) {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.14 + 0.2 * var(--glass-sheen, 0.5))),
+    inset 0 1.5px 0 rgba(255, 255, 255, calc(0.24 + 0.36 * var(--glass-sheen, 0.5))),
+    inset 0 -1px 0 rgba(255, 255, 255, calc(0.05 + 0.1 * var(--glass-sheen, 0.5))),
+    0 10px 30px rgba(0, 0, 0, 0.34);
+}
+.tracel-island[data-glass][data-glass-texture="matte"]:not([data-no-border]) {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, calc(0.05 + 0.05 * var(--glass-sheen, 0.5))),
+    0 10px 28px rgba(0, 0, 0, 0.36);
 }
 .tracel-island[data-glass] .island-effects::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  opacity: var(--glass-sheen, 0.5);
   background: linear-gradient(
     125deg,
-    #ffffff25,
-    transparent 32%,
-    #ffffff03 66%,
-    #ffffff18
+    rgba(255, 255, 255, 0.28),
+    transparent 34%,
+    rgba(255, 255, 255, 0.02) 66%,
+    rgba(255, 255, 255, 0.18)
   );
   pointer-events: none;
+}
+.tracel-island[data-glass][data-glass-texture="crystal"] .island-effects::after {
+  background: linear-gradient(
+    120deg,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.12) 18%,
+    transparent 38%,
+    rgba(255, 255, 255, 0.04) 68%,
+    rgba(255, 255, 255, 0.28) 100%
+  );
+}
+.tracel-island[data-glass][data-glass-texture="matte"] .island-effects::after {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.1),
+    transparent 45%
+  );
 }
 .island-live-track {
   display: flex;

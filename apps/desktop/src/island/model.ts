@@ -18,6 +18,13 @@ export const shaderStyles = [
   "starfield",
 ] as const;
 export type ShaderStyle = (typeof shaderStyles)[number];
+export const glassTextures = [
+  "frosted",
+  "crystal",
+  "matte",
+  "acrylic",
+] as const;
+export type GlassTexture = (typeof glassTextures)[number];
 export const focusDurations = [15, 25, 45, 60] as const;
 export type FocusDurationMinutes = (typeof focusDurations)[number];
 export type QuotaProviderId =
@@ -40,6 +47,9 @@ export type IslandPreferences = {
   scale: number;
   padding: number;
   glass: boolean;
+  glassTransparency: number;
+  glassTexture: GlassTexture;
+  glassSheen: number;
   shader: boolean;
   shaderStyle: ShaderStyle;
   showBorder: boolean;
@@ -71,6 +81,9 @@ export const defaultPreferences: IslandPreferences = {
   scale: 100,
   padding: 18,
   glass: false,
+  glassTransparency: 65,
+  glassTexture: "frosted",
+  glassSheen: 50,
   shader: false,
   shaderStyle: "aurora",
   showBorder: true,
@@ -119,6 +132,13 @@ function parseShaderStyle(value: unknown): ShaderStyle {
     (shaderStyles as readonly string[]).includes(value)
     ? (value as ShaderStyle)
     : defaultPreferences.shaderStyle;
+}
+
+function parseGlassTexture(value: unknown): GlassTexture {
+  return typeof value === "string" &&
+    (glassTextures as readonly string[]).includes(value)
+    ? (value as GlassTexture)
+    : defaultPreferences.glassTexture;
 }
 
 function parseFocusMinutes(value: unknown): FocusDurationMinutes {
@@ -185,6 +205,19 @@ export function parsePreferences(raw: string | null): IslandPreferences {
       ),
       padding: defaultPreferences.padding,
       glass: value?.glass === true,
+      glassTransparency: boundedRange(
+        value?.glassTransparency,
+        15,
+        90,
+        defaultPreferences.glassTransparency,
+      ),
+      glassTexture: parseGlassTexture(value?.glassTexture),
+      glassSheen: boundedRange(
+        value?.glassSheen,
+        0,
+        100,
+        defaultPreferences.glassSheen,
+      ),
       shader: value?.shader === true,
       shaderStyle: parseShaderStyle(value?.shaderStyle),
       showBorder: value?.showBorder !== false,
@@ -371,6 +404,17 @@ function boundedRange(
   return typeof value === "number" && Number.isFinite(value)
     ? Math.round(Math.max(min, Math.min(max, value)) * scale) / scale
     : fallback;
+}
+
+export function glassTintAlpha(
+  theme: "midnight" | "cream",
+  transparency: number,
+): number {
+  const ratio = Math.max(0.15, Math.min(0.9, transparency / 100));
+  if (theme === "cream") {
+    return Number(Math.min(0.92, Math.max(0.16, (1 - ratio) * 0.95 + 0.12)).toFixed(3));
+  }
+  return Number(Math.min(0.88, Math.max(0.08, (1 - ratio) * 0.92)).toFixed(3));
 }
 
 export function widgetValue(

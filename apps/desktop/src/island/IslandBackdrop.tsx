@@ -1,5 +1,16 @@
-import { useEffect, useRef } from "react";
-import type { IslandPreferences, ShaderStyle } from "./model";
+import { useEffect, useId, useRef } from "react";
+import type { GlassTexture, IslandPreferences, ShaderStyle } from "./model";
+
+export const glassTextureOptions: readonly {
+  id: GlassTexture;
+  name: string;
+  description: string;
+}[] = [
+  { id: "frosted", name: "经典磨砂", description: "均衡通透与柔和漫反射" },
+  { id: "crystal", name: "通透琉璃", description: "清澈高透与锐利边缘折射" },
+  { id: "matte", name: "哑光雾面", description: "细腻雾感与柔顺漫射" },
+  { id: "acrylic", name: "亚克力", description: "微粒噪点肌理与立体高光" },
+];
 
 export const shaderPresetOptions: readonly {
   id: ShaderStyle;
@@ -338,9 +349,14 @@ export default function IslandBackdrop({
 }: {
   preferences: IslandPreferences;
 }) {
+  const grainId = `island-grain-${useId().replace(/:/g, "")}`;
   const preset =
     shaderPresetOptions.find((item) => item.id === preferences.shaderStyle) ??
     shaderPresetOptions[0];
+  const showGrain =
+    preferences.glass &&
+    (preferences.glassTexture === "matte" ||
+      preferences.glassTexture === "acrylic");
   return (
     <div className="island-effects" aria-hidden="true">
       {preferences.shader && (
@@ -364,6 +380,19 @@ export default function IslandBackdrop({
           className="island-glass-overlay"
           style={{ backdropFilter: `blur(${preferences.overlayBlur}px)` }}
         />
+      )}
+      {showGrain && (
+        <svg className="island-glass-grain" aria-hidden="true">
+          <filter id={grainId}>
+            <feTurbulence
+              type="fractalNoise"
+              baseFrequency={preferences.glassTexture === "acrylic" ? "0.85" : "0.65"}
+              numOctaves="3"
+              stitchTiles="stitch"
+            />
+          </filter>
+          <rect width="100%" height="100%" filter={`url(#${grainId})`} />
+        </svg>
       )}
     </div>
   );
