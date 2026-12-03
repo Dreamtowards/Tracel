@@ -874,10 +874,22 @@ export default function Island({
         const base = [
           ...new Set([...preferences.widgets, ...groupMembers(widget)]),
         ];
-        const target = parseWidgetId(
+        let target = parseWidgetId(
           (event.target as HTMLElement).closest<HTMLElement>("[data-widget]")
             ?.dataset.widget,
         );
+        if (!target) {
+          const items = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              ".island-widgets [data-widget]",
+            ),
+          );
+          const hit = items.find((el) => {
+            const rect = el.getBoundingClientRect();
+            return event.clientX < rect.left + rect.width / 2;
+          });
+          target = parseWidgetId(hit?.dataset.widget);
+        }
         onWidgetsChange(reorderWidgetGroup(base, widget, target ?? undefined));
       }}
       onDragStart={(event) => {

@@ -16,8 +16,8 @@ export const shaderPresetOptions: readonly {
   {
     id: "iridescent",
     name: "流光溢彩",
-    description: "全息虹彩珠光渐变",
-    fallback: "linear-gradient(135deg, #5a3a8e, #d46ba8, #38b2ac)",
+    description: "低饱和液态珠光丝绸",
+    fallback: "linear-gradient(135deg, #221d38, #4d3556, #254454)",
   },
   {
     id: "nebula",
@@ -58,53 +58,60 @@ void main(){
 uniform vec2 resolution; uniform float time; uniform float light;
 void main(){
  vec2 uv=(gl_FragCoord.xy-.5*resolution)/min(resolution.x,resolution.y);
- float t=time*.28;
+ float t=time*.18;
  vec2 p=uv;
  for(int i=1;i<5;i++){
   float k=float(i);
-  p+=.22/k*vec2(sin(p.y*k*1.9+t+k),cos(p.x*k*1.7-t*.85));
+  p+=.18/k*vec2(sin(p.y*k*1.8+t+k*.7),cos(p.x*k*1.6-t*.8));
  }
- float phase=p.x*2.1+p.y*1.6+sin(length(p)*2.4-t*.9)*.8+t*.45;
- vec3 spectrum=.5+.46*cos(phase+vec3(0.,2.094,4.188));
- float sheen=pow(.5+.5*sin(p.x*3.4-p.y*2.7+t*1.2),3.);
- vec3 darkCol=spectrum*.58+vec3(.12,.09,.22)+sheen*vec3(.32,.36,.44);
- vec3 lightCol=mix(vec3(.92,.94,.98),spectrum*.62+vec3(.38),0.72)+sheen*.14;
+ float w1=.5+.5*sin(p.x*1.7+p.y*1.4+t*.5);
+ float w2=.5+.5*cos(p.y*2.1-p.x*1.5-t*.4);
+ float sheen=pow(.5+.5*sin(p.x*2.6-p.y*2.2+t*.85),3.5);
+ vec3 base=vec3(.07,.08,.14);
+ vec3 indigo=vec3(.18,.22,.40);
+ vec3 rose=vec3(.38,.20,.34);
+ vec3 pearl=vec3(.15,.34,.38);
+ vec3 darkCol=mix(base,indigo,w1*.75+.15);
+ darkCol=mix(darkCol,rose,w2*.48);
+ darkCol=mix(darkCol,pearl,smoothstep(.25,.9,w1*(1.-w2)*1.6)*.55);
+ darkCol+=vec3(.16,.15,.22)*sheen*.55;
+ vec3 lightCol=mix(vec3(.92,.93,.96),darkCol*.55+vec3(.44),0.68)+sheen*.06;
  gl_FragColor=vec4(mix(darkCol,lightCol,light),1.);
 }`,
   nebula: `precision mediump float;
 uniform vec2 resolution; uniform float time; uniform float light;
 void main(){
  vec2 p=(gl_FragCoord.xy-.5*resolution)/min(resolution.x,resolution.y);
- float t=time*.22;
+ float t=time*.19;
  vec2 q=vec2(sin(p.y*2.2+t),cos(p.x*2.0-t*.7));
  vec2 r=vec2(cos(p.x*3.1+q.y*2.1-t*.8),sin(p.y*2.9-q.x*1.8+t*.9));
  float f=.5+.5*sin(p.x*1.8+r.x*2.1+t*.4);
  float g=.5+.5*cos(p.y*2.3-r.y*1.9-t*.5);
- float glow=smoothstep(.15,.95,f*g*1.35);
- vec3 c1=vec3(.10,.08,.26);
- vec3 c2=vec3(.55,.16,.58);
- vec3 c3=vec3(.11,.66,.74);
- vec3 c4=vec3(.94,.58,.24);
- vec3 darkCol=mix(c1,c2,f);
- darkCol=mix(darkCol,c3,g*.72);
- darkCol+=c4*pow(glow,2.2)*.55;
- vec3 lightCol=mix(vec3(.93,.93,.97),darkCol*.58+vec3(.42),0.75);
+ float glow=smoothstep(.2,.95,f*g*1.3);
+ vec3 c1=vec3(.07,.06,.17);
+ vec3 c2=vec3(.38,.14,.42);
+ vec3 c3=vec3(.10,.44,.52);
+ vec3 c4=vec3(.68,.42,.20);
+ vec3 darkCol=mix(c1,c2,f*.85);
+ darkCol=mix(darkCol,c3,g*.62);
+ darkCol+=c4*pow(glow,2.4)*.42;
+ vec3 lightCol=mix(vec3(.93,.93,.97),darkCol*.55+vec3(.44),0.72);
  gl_FragColor=vec4(mix(darkCol,lightCol,light),1.);
 }`,
   prism: `precision mediump float;
 uniform vec2 resolution; uniform float time; uniform float light;
 void main(){
  vec2 uv=gl_FragCoord.xy/max(resolution,vec2(1.));
- float t=time*.32;
- float diag=uv.x*1.5-uv.y*.9;
- float wave=sin(diag*5.2-t+sin(uv.y*4.5+t*.7)*.8);
- float wave2=cos((uv.x*.9+uv.y*1.4)*4.4+t*.85);
- float idx=diag*2.4+wave*.45+wave2*.35+t*.35;
- vec3 rainbow=.52+.45*cos(idx+vec3(0.,1.7,3.6));
- float ribbon=smoothstep(-.2,.85,wave*wave2+.35);
- vec3 darkCol=mix(vec3(.08,.09,.15),rainbow*.72,ribbon*.85+.2);
- darkCol+=vec3(.16,.20,.28)*pow(max(0.,wave),4.);
- vec3 lightCol=mix(vec3(.94,.95,.98),rainbow*.55+vec3(.44),0.74);
+ float t=time*.24;
+ float diag=uv.x*1.4-uv.y*.85;
+ float wave=sin(diag*4.6-t+sin(uv.y*4.0+t*.6)*.7);
+ float wave2=cos((uv.x*.9+uv.y*1.3)*3.9+t*.75);
+ float idx=diag*2.1+wave*.4+wave2*.3+t*.3;
+ vec3 band=.42+.24*cos(idx+vec3(.2,1.9,3.7));
+ float ribbon=smoothstep(-.2,.88,wave*wave2+.35);
+ vec3 darkCol=mix(vec3(.07,.08,.13),band*.78,ribbon*.72+.18);
+ darkCol+=vec3(.10,.13,.19)*pow(max(0.,wave),4.);
+ vec3 lightCol=mix(vec3(.94,.95,.98),band*.55+vec3(.45),0.72);
  gl_FragColor=vec4(mix(darkCol,lightCol,light),1.);
 }`,
   ocean: `precision mediump float;

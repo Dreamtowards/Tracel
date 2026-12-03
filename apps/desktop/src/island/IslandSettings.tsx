@@ -3,7 +3,7 @@ import {
   providerLabels,
   providerWindows,
 } from "./quotaWidgets";
-import { useEffect, useState, type DragEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type DragEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Island from "./Island";
 import { ShaderCanvas, shaderPresetOptions } from "./IslandBackdrop";
@@ -81,7 +81,9 @@ export default function IslandSettings({
   const [previewAttached, setPreviewAttached] = useState(false);
   const [previewDock, setPreviewDock] = useState<"top" | "bottom">("top");
   const [previewHeight, setPreviewHeight] = useState(220);
-  const [dragOverWidget, setDragOverWidget] = useState<WidgetId | null>(null);
+  const [draggingWidget, setDraggingWidget] = useState<WidgetId | null>(null);
+  const [dropSlot, setDropSlot] = useState<number | null>(null);
+  const orderListRef = useRef<HTMLOListElement>(null);
   const groups = groupedWidgets(preferences.widgets);
   const availablePalette = palette.filter(
     (item) =>
@@ -109,6 +111,20 @@ export default function IslandSettings({
       clearInterval(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!draggingWidget) return;
+    const reset = () => {
+      setDraggingWidget(null);
+      setDropSlot(null);
+    };
+    window.addEventListener("dragend", reset);
+    window.addEventListener("drop", reset);
+    return () => {
+      window.removeEventListener("dragend", reset);
+      window.removeEventListener("drop", reset);
+    };
+  }, [draggingWidget]);
 
   useEffect(() => {
     if (!locateNote) return;
@@ -159,7 +175,38 @@ export default function IslandSettings({
   const dragWidget = (event: DragEvent, id: WidgetId) => {
     event.dataTransfer.setData(widgetMime, id);
     event.dataTransfer.effectAllowed = "copyMove";
+    setDraggingWidget(id);
   };
+
+  const clearDragState = () => {
+    setDraggingWidget(null);
+    setDropSlot(null);
+  };
+
+  const resolveDropSlot = (clientX: number, clientY: number): number => {
+    const items = Array.from(
+      orderListRef.current?.querySelectorAll<HTMLLIElement>(
+        "li[data-widget-item]",
+      ) ?? [],
+    );
+    for (let i = 0; i < items.length; i++) {
+      const rect = items[i].getBoundingClientRect();
+      if (clientY < rect.top - 4) return i;
+      if (clientY <= rect.bottom + 4 && clientX < rect.left + rect.width / 2) {
+        return i;
+      }
+    }
+    return items.length;
+  };
+
+  const dragIndex = draggingWidget
+    ? groups.findIndex((g) => groupMembers(g.dragId).includes(draggingWidget))
+    : -1;
+  const showGhost =
+    dropSlot !== null &&
+    draggingWidget !== null &&
+    (dragIndex < 0 ||
+      (dropSlot !== dragIndex && dropSlot !== dragIndex + 1));
 
   return (
     <main className="island-settings">
@@ -267,6 +314,11 @@ export default function IslandSettings({
       <section
         className="island-card island-widgets-card"
         aria-labelledby="island-widget-title"
+        onDragOver={(event) => {
+          if (event.dataTransfer.types.includes(widgetMime)) {
+            event.preventDefault();
+          }
+        }}
       >
         <div className="island-card-head">
           <div>
@@ -277,60 +329,96 @@ export default function IslandSettings({
           </div>
         </div>
 
-        {groups.length > 0 && (
-          <ol className="island-widget-order" aria-label="组件顺序">
-            {groups.map(({ dragId: id }) => (
-              <li
-                key={id}
-                draggable
-                className={dragOverWidget === id ? "is-drag-over" : undefined}
-                onDragStart={(event) => dragWidget(event, id)}
-                onDragEnd={() => setDragOverWidget(null)}
-                onDragOver={(event) => {
-                  if (event.dataTransfer.types.includes(widgetMime)) {
-                    event.preventDefault();
-                    if (dragOverWidget !== id) setDragOverWidget(id);
-                  }
-                }}
-                onDragLeave={() => {
-                  if (dragOverWidget === id) setDragOverWidget(null);
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setDragOverWidget(null);
-                  const dragged = parseWidgetId(
-                    event.dataTransfer.getData(widgetMime),
-                  );
-                  if (dragged) {
-                    const base = [
-                      ...new Set([
-                        ...preferences.widgets,
-                        ...groupMembers(dragged),
-                      ]),
-                    ];
-                    const next = reorderWidgetGroup(base, dragged, id);
-                    change({ ...preferences, widgets: next });
-                  }
-                }}
-              >
-                <GripVertical size={13} aria-hidden="true" />
-                <span>{groupLabel(id)}</span>
-                <button
-                  type="button"
-                  aria-label={`移除${groupLabel(id)}`}
-                  onClick={() =>
-                    change({
-                      ...preferences,
-                      widgets: preferences.widgets.filter(
-                        (widget) => !groupMembers(id).includes(widget),
-                      ),
-                    })
-                  }
-                >
-                  <X size={12} />
-                </button>
+        {(groups.length > 0 || draggingWidget !== null) && (
+          <ol
+            ref={orderListRef}
+            className={`island-widget-order${groups.length === 0 ? " is-empty-target" : ""}${draggingWidget ? " is-dragging-active" : ""}`}
+            aria-label="组件顺序"
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes(widgetMime)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              event.dataTransfer.dropEffect = dragIndex >= 0 ? "move" : "copy";
+              const nextSlot = resolveDropSlot(event.clientX, event.clientY);
+              if (dropSlot !== nextSlot) setDropSlot(nextSlot);
+            }}
+            onDragLeave={(event) => {
+              if (
+                !event.currentTarget.contains(event.relatedTarget as Node)
+              ) {
+                setDropSlot(null);
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              const dragged = parseWidgetId(
+                event.dataTransfer.getData(widgetMime) || draggingWidget,
+              );
+              const slot =
+                dropSlot ?? resolveDropSlot(event.clientX, event.clientY);
+              clearDragState();
+              if (!dragged) return;
+              const base = [
+                ...new Set([...preferences.widgets, ...groupMembers(dragged)]),
+              ];
+              const before = groups[slot]?.dragId;
+              change({
+                ...preferences,
+                widgets: reorderWidgetGroup(base, dragged, before),
+              });
+            }}
+          >
+            {groups.map(({ dragId: id }, index) => {
+              const isDragged =
+                draggingWidget !== null &&
+                groupMembers(id).includes(draggingWidget);
+              return (
+                <Fragment key={id}>
+                  {showGhost && dropSlot === index && (
+                    <li className="island-widget-ghost" aria-hidden="true">
+                      <GripVertical size={13} />
+                      <span>{groupLabel(draggingWidget!)}</span>
+                    </li>
+                  )}
+                  <li
+                    data-widget-item={id}
+                    draggable
+                    className={isDragged ? "is-dragging" : undefined}
+                    onDragStart={(event) => dragWidget(event, id)}
+                    onDragEnd={clearDragState}
+                  >
+                    <GripVertical size={13} aria-hidden="true" />
+                    <span>{groupLabel(id)}</span>
+                    <button
+                      type="button"
+                      aria-label={`移除${groupLabel(id)}`}
+                      onClick={() =>
+                        change({
+                          ...preferences,
+                          widgets: preferences.widgets.filter(
+                            (widget) => !groupMembers(id).includes(widget),
+                          ),
+                        })
+                      }
+                    >
+                      <X size={12} />
+                    </button>
+                  </li>
+                </Fragment>
+              );
+            })}
+            {showGhost && dropSlot === groups.length && (
+              <li className="island-widget-ghost" aria-hidden="true">
+                <GripVertical size={13} />
+                <span>{groupLabel(draggingWidget!)}</span>
               </li>
-            ))}
+            )}
+            {groups.length === 0 && !showGhost && (
+              <li className="island-widget-empty-hint" aria-hidden="true">
+                拖放到此处添加并排序
+              </li>
+            )}
           </ol>
         )}
 
@@ -342,6 +430,7 @@ export default function IslandSettings({
                 type="button"
                 draggable
                 onDragStart={(event) => dragWidget(event, id)}
+                onDragEnd={clearDragState}
                 title="点击添加，或拖入预览"
                 onClick={() =>
                   change({
