@@ -772,8 +772,11 @@
 .cal-event.has-custom-color {
   border-left: 3.5px solid var(--ev-orig-color);
 }
+.cal-event.is-overlapping {
+  box-shadow: 0 0 0 1px var(--surface, #161619);
+}
 .cal-event:hover {
-  z-index: 8;
+  z-index: 18 !important;
   filter: brightness(1.06);
 }
 [data-event-style="tinted"] .cal-event {
@@ -843,11 +846,14 @@
 }
 .cal-event-title-row {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  align-items: baseline;
+  gap: 0;
   min-width: 0;
+  overflow: hidden;
 }
 .cal-event-title {
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.3;
@@ -855,10 +861,30 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cal-event.is-tall .cal-event-title {
+  white-space: normal;
+  word-break: break-word;
+}
+.cal-event-inline-time {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.1;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+.cal-event.is-compact .cal-event-inline-time {
+  font-size: 10px;
+}
+.cal-event.is-tiny .cal-event-inline-time {
+  font-size: 9px;
+}
 .cal-ev-rec {
+  margin-left: 4px;
   flex-shrink: 0;
   color: inherit;
   opacity: 0.78;
+  align-self: center;
 }
 .cal-ev-dot {
   width: 5px;

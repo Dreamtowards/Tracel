@@ -30,4 +30,9 @@ test("layoutDaySegments places overlapping events side-by-side and non-overlappi
   assert.equal(byId.get("c")!.col, 2);
   assert.equal(byId.get("d")!.totalCols, 1);
   assert.equal(byId.get("d")!.col, 0);
+  assert.equal(byId.get("d")!.leftPct, 0);
+  assert.equal(byId.get("d")!.widthPct, 100);
+  // Earlier columns overlap slightly beneath later columns, while the last column reaches 100%
+  assert.ok(byId.get("a")!.widthPct >= 80);
+  assert.equal(byId.get("c")!.leftPct + byId.get("c")!.widthPct, 100);
 });

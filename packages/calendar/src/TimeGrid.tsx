@@ -98,6 +98,16 @@ function formatTimeRange(startMs: number, endMs: number, tz: string, use24Hour: 
   return `${formatClock(s.hour, s.minute, use24Hour)} – ${formatClock(e.hour, e.minute, use24Hour)}`;
 }
 
+function formatCompactStartTime(startMs: number, tz: string, use24Hour: boolean): string {
+  const s = getZonedParts(startMs, tz);
+  if (use24Hour) {
+    return `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")}`;
+  }
+  const period = s.hour >= 12 ? "pm" : "am";
+  const h12 = s.hour % 12 === 0 ? 12 : s.hour % 12;
+  return s.minute === 0 ? `${h12}${period}` : `${h12}:${String(s.minute).padStart(2, "0")}${period}`;
+}
+
 export function TimeGrid({
   visibleDays,
   hourHeight,
@@ -365,7 +375,7 @@ export function TimeGrid({
       downY: e.clientY,
       col,
       anchorMinute: snappedAnchor,
-      currentMinute: Math.min(1440, snappedAnchor + 60),
+      currentMinute: Math.min(1440, snappedAnchor + 15),
       moved: false,
     });
   };
@@ -378,7 +388,7 @@ export function TimeGrid({
       setDrag({
         ...drag,
         moved,
-        currentMinute: moved ? minute : Math.min(1440, drag.anchorMinute + 60),
+        currentMinute: moved ? minute : Math.min(1440, drag.anchorMinute + 15),
       });
       return;
     }
@@ -826,12 +836,13 @@ export function TimeGrid({
                     const readOnly = seg.instance.calendar.readOnly;
                     const topPct = (seg.startMinute / 1440) * 100;
                     const heightPct = Math.max(1.04, ((seg.endMinute - seg.startMinute) / 1440) * 100);
-                    const leftPct = (seg.col / seg.totalCols) * 100;
-                    const widthPct = (1 / seg.totalCols) * 100;
                     const durationMins = seg.endMinute - seg.startMinute;
                     const segHeightPx = (durationMins / 60) * hourHeight;
                     const isCompact = segHeightPx < 24;
                     const isTiny = segHeightPx < 15;
+                    const isTall = segHeightPx >= 36;
+                    const showInlineStart = segHeightPx < 32 && seg.isStartSegment;
+                    const isOverlapping = seg.totalCols > 1;
                     const isDragged =
                       drag &&
                       drag.mode !== "create" &&
@@ -845,15 +856,16 @@ export function TimeGrid({
                           <div
                             role="button"
                             tabIndex={0}
-                            className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${isTiny ? " is-tiny" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
+                            className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}${isOverlapping ? " is-overlapping" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
                             style={{
                               top: `${topPct}%`,
                               height:
                                 eventStyle === "solid" && seg.isEndSegment
                                   ? `calc(${heightPct}% - 2px)`
                                   : `${heightPct}%`,
-                              left: `calc(${leftPct}% + 2px)`,
-                              width: `calc(${widthPct}% - 4px)`,
+                              left: `calc(${seg.leftPct}% + 2px)`,
+                              width: `calc(${seg.widthPct}% - 4px)`,
+                              zIndex: 5 + seg.col,
                               ["--ev-color" as string]: color,
                               ["--ev-orig-color" as string]: origDisplayColor,
                               ["--ev-fg" as string]:
@@ -914,6 +926,11 @@ export function TimeGrid({
                         <div className="cal-event-content">
                           <div className="cal-event-title-row">
                             <span className="cal-event-title">{seg.instance.event.title}</span>
+                            {showInlineStart && (
+                              <span className="cal-event-inline-time">
+                                {`, ${formatCompactStartTime(seg.instance.startMs, viewerTz, use24Hour)}`}
+                              </span>
+                            )}
                             {seg.instance.isRecurringInstance && (
                               <Repeat size={10} className="cal-ev-rec" />
                             )}
@@ -961,19 +978,11 @@ export function TimeGrid({
 
                   {drag?.mode === "create" && drag.col === colIdx && (
                     <DragGhost
-                      startMinute={
-                        drag.moved
-                          ? Math.min(drag.anchorMinute, drag.currentMinute)
-                          : Math.min(1380, drag.anchorMinute)
-                      }
-                      endMinute={
-                        drag.moved
-                          ? Math.max(
-                              Math.min(drag.anchorMinute, drag.currentMinute) + 15,
-                              Math.max(drag.anchorMinute, drag.currentMinute),
-                            )
-                          : Math.min(1440, Math.min(1380, drag.anchorMinute) + 60)
-                      }
+                      startMinute={Math.min(drag.anchorMinute, drag.currentMinute)}
+                      endMinute={Math.max(
+                        Math.min(drag.anchorMinute, drag.currentMinute) + 15,
+                        Math.max(drag.anchorMinute, drag.currentMinute),
+                      )}
                       title={t("New event")}
                       color="#79d8bd"
                       use24Hour={use24Hour}
