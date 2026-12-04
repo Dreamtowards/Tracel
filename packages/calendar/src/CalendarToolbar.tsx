@@ -163,8 +163,8 @@ export function CalendarToolbar({
 
         <h1 className="cal-period-title">{title}</h1>
         {showWeekNumber && (
-          <span className="cal-week-pill" title={t("Week {count}", { count: weekNum })}>
-            {weekNum}
+          <span className="cal-week-label" title={t("Week {count}", { count: weekNum })}>
+            {`· ${weekNum}`}
           </span>
         )}
       </div>

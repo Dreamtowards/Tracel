@@ -98,14 +98,32 @@ function formatTimeRange(startMs: number, endMs: number, tz: string, use24Hour: 
   return `${formatClock(s.hour, s.minute, use24Hour)} – ${formatClock(e.hour, e.minute, use24Hour)}`;
 }
 
+function formatCompactMinute(minute: number, use24Hour: boolean): string {
+  const clamped = Math.max(0, Math.min(1440, Math.round(minute)));
+  const h24 = Math.floor(clamped / 60) % 24;
+  const m = clamped % 60;
+  if (use24Hour) {
+    return `${String(h24).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  const period = h24 >= 12 ? "pm" : "am";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return m === 0 ? `${h12}${period}` : `${h12}:${String(m).padStart(2, "0")}${period}`;
+}
+
 function formatCompactStartTime(startMs: number, tz: string, use24Hour: boolean): string {
   const s = getZonedParts(startMs, tz);
-  if (use24Hour) {
-    return `${String(s.hour).padStart(2, "0")}:${String(s.minute).padStart(2, "0")}`;
-  }
-  const period = s.hour >= 12 ? "pm" : "am";
-  const h12 = s.hour % 12 === 0 ? 12 : s.hour % 12;
-  return s.minute === 0 ? `${h12}${period}` : `${h12}:${String(s.minute).padStart(2, "0")}${period}`;
+  return formatCompactMinute(s.hour * 60 + s.minute, use24Hour);
+}
+
+function getEventCardLayoutFlags(durationMinutes: number, hourHeight: number) {
+  const segHeightPx = (durationMinutes / 60) * hourHeight;
+  return {
+    segHeightPx,
+    isCompact: segHeightPx < 24,
+    isTiny: segHeightPx < 15,
+    isTall: segHeightPx >= 36,
+    showTwoLineTime: segHeightPx >= 32,
+  };
 }
 
 export function TimeGrid({
@@ -837,11 +855,9 @@ export function TimeGrid({
                     const topPct = (seg.startMinute / 1440) * 100;
                     const heightPct = Math.max(1.04, ((seg.endMinute - seg.startMinute) / 1440) * 100);
                     const durationMins = seg.endMinute - seg.startMinute;
-                    const segHeightPx = (durationMins / 60) * hourHeight;
-                    const isCompact = segHeightPx < 24;
-                    const isTiny = segHeightPx < 15;
-                    const isTall = segHeightPx >= 36;
-                    const showInlineStart = segHeightPx < 32 && seg.isStartSegment;
+                    const { segHeightPx, isCompact, isTiny, isTall, showTwoLineTime } =
+                      getEventCardLayoutFlags(durationMins, hourHeight);
+                    const showInlineStart = !showTwoLineTime && seg.isStartSegment;
                     const isOverlapping = seg.totalCols > 1;
                     const isDragged =
                       drag &&
@@ -984,7 +1000,13 @@ export function TimeGrid({
                         Math.max(drag.anchorMinute, drag.currentMinute),
                       )}
                       title={t("New event")}
-                      color="#79d8bd"
+                      color={
+                        eventStyle === "solid"
+                          ? adjustHexColor("#55B080", eventSaturation, eventLightness)
+                          : "#79d8bd"
+                      }
+                      hourHeight={hourHeight}
+                      eventStyle={eventStyle}
                       use24Hour={use24Hour}
                     />
                   )}
@@ -994,7 +1016,17 @@ export function TimeGrid({
                       startMinute={drag.previewStartMinute}
                       endMinute={Math.min(1440, drag.previewStartMinute + drag.durationMinutes)}
                       title={drag.instance.event.title}
-                      color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                      color={
+                        eventStyle === "solid"
+                          ? adjustHexColor(
+                              drag.instance.event.colorOverride ?? drag.instance.calendar.color,
+                              eventSaturation,
+                              eventLightness,
+                            )
+                          : drag.instance.event.colorOverride ?? drag.instance.calendar.color
+                      }
+                      hourHeight={hourHeight}
+                      eventStyle={eventStyle}
                       use24Hour={use24Hour}
                     />
                   )}
@@ -1004,7 +1036,17 @@ export function TimeGrid({
                       startMinute={drag.startMinute}
                       endMinute={drag.previewEndMinute}
                       title={drag.instance.event.title}
-                      color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                      color={
+                        eventStyle === "solid"
+                          ? adjustHexColor(
+                              drag.instance.event.colorOverride ?? drag.instance.calendar.color,
+                              eventSaturation,
+                              eventLightness,
+                            )
+                          : drag.instance.event.colorOverride ?? drag.instance.calendar.color
+                      }
+                      hourHeight={hourHeight}
+                      eventStyle={eventStyle}
                       use24Hour={use24Hour}
                     />
                   )}
@@ -1014,7 +1056,17 @@ export function TimeGrid({
                       startMinute={drag.previewStartMinute}
                       endMinute={drag.endMinute}
                       title={drag.instance.event.title}
-                      color={drag.instance.event.colorOverride ?? drag.instance.calendar.color}
+                      color={
+                        eventStyle === "solid"
+                          ? adjustHexColor(
+                              drag.instance.event.colorOverride ?? drag.instance.calendar.color,
+                              eventSaturation,
+                              eventLightness,
+                            )
+                          : drag.instance.event.colorOverride ?? drag.instance.calendar.color
+                      }
+                      hourHeight={hourHeight}
+                      eventStyle={eventStyle}
                       use24Hour={use24Hour}
                     />
                   )}
@@ -1024,15 +1076,23 @@ export function TimeGrid({
                       className="cal-now-line"
                       style={{ top: `${(nowMinutes / 1440) * 100}%` }}
                       aria-hidden="true"
-                    >
-                      <span className="cal-now-dot" />
-                    </div>
+                    />
                   )}
                 </div>
               );
             })}
             </div>
           </div>
+          {visibleDateKeys.includes(todayKey) && (
+            <div
+              className="cal-now-dot"
+              style={{
+                top: `${(nowMinutes / 1440) * 100}%`,
+                left: `calc(54px + (100% - 54px) * ${visibleDateKeys.indexOf(todayKey) / visibleDays} + var(--cal-pan-x, 0px))`,
+              }}
+              aria-hidden="true"
+            />
+          )}
         </div>
       </div>
     </div>
@@ -1044,34 +1104,50 @@ function DragGhost({
   endMinute,
   title,
   color,
+  hourHeight,
+  eventStyle,
   use24Hour,
 }: {
   startMinute: number;
   endMinute: number;
   title: string;
   color: string;
+  hourHeight: number;
+  eventStyle: EventCardStyle;
   use24Hour: boolean;
 }) {
   const topPct = (startMinute / 1440) * 100;
   const heightPct = Math.max(1.04, ((endMinute - startMinute) / 1440) * 100);
+  const { isCompact, isTiny, isTall, showTwoLineTime } = getEventCardLayoutFlags(
+    endMinute - startMinute,
+    hourHeight,
+  );
   return (
     <div
-      className="cal-event cal-drag-ghost"
+      className={`cal-event cal-drag-ghost${isCompact ? " is-compact" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}`}
       style={{
         top: `${topPct}%`,
-        height: `${heightPct}%`,
+        height: eventStyle === "solid" ? `calc(${heightPct}% - 2px)` : `${heightPct}%`,
         left: "2px",
         width: "calc(100% - 4px)",
         ["--ev-color" as string]: color,
+        ["--ev-fg" as string]: eventStyle === "solid" ? getContrastTextColor(color) : undefined,
       }}
     >
       <div className="cal-event-content">
         <div className="cal-event-title-row">
           <span className="cal-event-title">{title}</span>
+          {!showTwoLineTime && (
+            <span className="cal-event-inline-time">
+              {`, ${formatCompactMinute(startMinute, use24Hour)}`}
+            </span>
+          )}
         </div>
-        <div className="cal-event-time">
-          {`${formatMinutesAsClock(startMinute, use24Hour)} – ${formatMinutesAsClock(endMinute, use24Hour)}`}
-        </div>
+        {showTwoLineTime && (
+          <div className="cal-event-time">
+            {`${formatMinutesAsClock(startMinute, use24Hour)} – ${formatMinutesAsClock(endMinute, use24Hour)}`}
+          </div>
+        )}
       </div>
     </div>
   );
