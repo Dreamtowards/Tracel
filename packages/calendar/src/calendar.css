@@ -927,6 +927,14 @@
 }
 
 /* Dialogs */
+.cal-dialog.cal-editor-dialog {
+  background: var(--surface-elevated, #1c1c20);
+  backdrop-filter: none;
+  -webkit-font-smoothing: antialiased;
+}
+.cal-editor-dialog :is(button, input, select, textarea) {
+  font-family: inherit;
+}
 .cal-dialog {
   width: min(460px, calc(100vw - 32px));
   padding: 18px 20px;
