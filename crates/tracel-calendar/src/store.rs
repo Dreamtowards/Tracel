@@ -825,6 +825,16 @@ impl Store {
             return Err("该日历为只读，无法修改日程".into());
         }
 
+        if let Some(target_id) = patch.calendar_id.as_ref().filter(|id| *id != &existing.calendar_id) {
+            let target = self.get_calendar(target_id)?
+                .ok_or_else(|| "目标日历不存在".to_string())?;
+            if cal.provider != PROVIDER_LOCAL || target.provider != PROVIDER_LOCAL
+                || existing.rrule.is_some() || existing.recurring_event_id.is_some()
+            {
+                return Err("暂不支持将 Google 日程或重复日程移到其他日历".into());
+            }
+        }
+
         if existing.rrule.is_none() || scope == EditScope::All {
             return self.update_single_event_record(&existing, &cal, patch);
         }

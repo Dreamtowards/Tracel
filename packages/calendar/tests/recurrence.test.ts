@@ -166,6 +166,33 @@ test("monthly recurrence skips non-existent days like Feb 30", () => {
   assert.equal(marExpanded.length, 1);
 });
 
+test("Google daily series stops at occurrence 730 while local never-ending series continues", () => {
+  const startMs = Date.UTC(2024, 6, 31, 4);
+  const old = baseEvent({ id: "old-eat", provider: "google", timezone: "Asia/Shanghai", startMs, endMs: startMs + 1_800_000, rrule: "FREQ=DAILY" });
+  const current = baseEvent({ ...old, id: "new-eat", startMs: Date.UTC(2026, 7, 17, 4), endMs: Date.UTC(2026, 7, 17, 4, 15) });
+  const expand = (events: CalendarEvent[], day: string) => expandEventsForRange(
+    events, calendarsById, localDayStartMs(day, "Asia/Shanghai"), localDayEndMs(day, "Asia/Shanghai"), [day],
+  );
+  assert.equal(expand([old], "2026-07-30").length, 1);
+  assert.equal(expand([old], "2026-07-31").length, 0);
+  assert.deepEqual(expand([old, current], "2026-08-17").map((i) => i.event.id), ["new-eat"]);
+  assert.equal(expand([{ ...old, provider: "local" }], "2026-08-17").length, 1);
+  assert.equal(old.rrule, "FREQ=DAILY");
+});
+
+test("Google limit counts excluded/cancelled slots and retains earlier COUNT and UNTIL", () => {
+  const startMs = Date.UTC(2024, 6, 31, 4);
+  const master = baseEvent({ provider: "google", timezone: "UTC", startMs, endMs: startMs + 1_800_000, rrule: "FREQ=DAILY;COUNT=1000", exdates: [String(startMs)] });
+  const cancelled = baseEvent({ id: "cancelled", recurringEventId: master.id, originalStartMs: startMs + 86_400_000, status: "cancelled" });
+  const expand = (rule: string, day: string) => expandEventsForRange(
+    [{ ...master, rrule: rule }, cancelled], calendarsById, localDayStartMs(day, "UTC"), localDayEndMs(day, "UTC"), [day],
+  );
+  assert.equal(expand(master.rrule!, "2026-07-31").length, 0);
+  assert.equal(expand("FREQ=DAILY;COUNT=3", "2024-08-02").length, 1);
+  assert.equal(expand("FREQ=DAILY;COUNT=3", "2024-08-03").length, 0);
+  assert.equal(expand("FREQ=DAILY;UNTIL=20240802T040000Z", "2024-08-03").length, 0);
+});
+
 function febExpandedDates(keys: string[]) {
   return keys;
 }

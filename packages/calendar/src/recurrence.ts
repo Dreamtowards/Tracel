@@ -425,6 +425,10 @@ export function expandEventsForRange(
       continue;
     }
 
+    // Google limits a recurring series to 730 occurrences even when RRULE has no COUNT.
+    // Keep this provider display policy out of the persisted rule and local calendars.
+    if (ev.provider === "google") parsed.count = Math.min(parsed.count ?? 730, 730);
+
     const seriesTz = ev.timezone || cal.timezone || "UTC";
     const seriesStartParts = getZonedParts(ev.startMs, seriesTz);
     const seriesStartDateKey = ev.isAllDay && ev.startDate

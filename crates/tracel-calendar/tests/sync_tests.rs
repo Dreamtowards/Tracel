@@ -211,6 +211,29 @@ fn setup_google_account(store: &mut Store) -> (String, String) {
 }
 
 #[test]
+fn unsupported_calendar_moves_leave_event_and_outbox_unchanged() {
+    let (dir, db) = temp_db("unsupported-move");
+    let mut store = Store::open(&db).unwrap();
+    let (account_id, calendar_id) = setup_google_account(&mut store);
+    store.apply_event_list_delta(&calendar_id, &account_id, PROVIDER_GOOGLE, EventListDelta {
+        items: vec![sample_remote_event("remote-event", "etag-1", "Eat")],
+        next_sync_token: None,
+        is_full_sync: false,
+    }).unwrap();
+    let event = store.query_events_for_range(1_790_000_000_000, 1_810_000_000_000).unwrap().pop().unwrap();
+    let error = store.update_event_scoped(&event.id, EventPatch {
+        calendar_id: Some(DEFAULT_LOCAL_CALENDAR_ID.into()),
+        title: Some("Also renamed".into()),
+        ..Default::default()
+    }, EditScope::All, None, None).unwrap_err();
+    assert!(error.contains("暂不支持"));
+    assert_eq!(store.get_event(&event.id).unwrap().unwrap(), event);
+    assert_eq!(store.sync_summary(false).unwrap().pending_outbox_count, 0);
+    drop(store);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn store_initializes_default_local_calendar_and_handles_local_crud() {
     let (dir, db) = temp_db("local-crud");
     let mut store = Store::open(&db).unwrap();

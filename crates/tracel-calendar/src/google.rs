@@ -275,7 +275,7 @@ impl CalendarProvider for GoogleCalendarProvider {
             "/calendars/{}/events",
             encode_seg(calendar_external_id)
         ))?;
-        let body = build_google_event_payload(event);
+        let body = build_google_event_payload(event)?;
         let resp = self
             .client
             .post(url)
@@ -300,7 +300,7 @@ impl CalendarProvider for GoogleCalendarProvider {
             encode_seg(calendar_external_id),
             encode_seg(event_external_id)
         ))?;
-        let body = build_google_event_payload(event);
+        let body = build_google_event_payload(event)?;
         let mut req = self.client.patch(url).bearer_auth(access_token).json(&body);
         if let Some(etag) = if_match_etag.filter(|s| !s.is_empty()) {
             req = req.header("If-Match", etag);
@@ -383,7 +383,7 @@ fn extract_google_error_message(text: &str) -> Option<String> {
         .or_else(|| val["error_description"].as_str().map(|s| s.to_string()))
 }
 
-fn build_google_event_payload(event: &CalendarEvent) -> Value {
+fn build_google_event_payload(event: &CalendarEvent) -> Result<Value, ProviderError> {
     let mut obj = serde_json::Map::new();
     obj.insert("summary".into(), json!(event.title));
     obj.insert(
@@ -444,6 +444,21 @@ fn build_google_event_payload(event: &CalendarEvent) -> Value {
             }
         }
         if !rec.is_empty() {
+            for exdate in &event.exdates {
+                if event.is_all_day {
+                    let date = NaiveDate::parse_from_str(exdate, "%Y-%m-%d")
+                        .map_err(|e| ProviderError::Permanent(format!("Invalid EXDATE: {e}")))?;
+                    rec.push(format!("EXDATE;VALUE=DATE:{}", date.format("%Y%m%d")));
+                } else {
+                    let ms = exdate.parse::<i64>()
+                        .map_err(|e| ProviderError::Permanent(format!("Invalid EXDATE: {e}")))?;
+                    let date = DateTime::<Utc>::from_timestamp_millis(ms)
+                        .ok_or_else(|| ProviderError::Permanent("EXDATE is outside the supported date range".into()))?;
+                    rec.push(format!("EXDATE:{}", date.format("%Y%m%dT%H%M%SZ")));
+                }
+            }
+        }
+        if !rec.is_empty() {
             obj.insert("recurrence".into(), json!(rec));
         } else if event.external_id.is_some() {
             // Explicitly clear recurrence if removed on an existing master.
@@ -459,7 +474,7 @@ fn build_google_event_payload(event: &CalendarEvent) -> Value {
         obj.insert("colorId".into(), Value::Null);
     }
 
-    Value::Object(obj)
+    Ok(Value::Object(obj))
 }
 
 #[derive(Deserialize)]
@@ -797,9 +812,47 @@ fn hex_to_google_event_color_id(hex: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::{
+        build_google_event_payload, parse_google_event, GoogleEventRaw,
         google_event_color_id_to_hex, hex_to_google_event_color_id,
         map_google_calendar_color_to_dark,
     };
+    use crate::model::CalendarEvent;
+    use serde_json::json;
+
+    #[test]
+    fn editing_a_series_round_trips_excluded_dates() {
+        for (start, end, exclusions) in [
+            (json!({"dateTime":"2026-08-01T12:00:00+08:00","timeZone":"Asia/Shanghai"}),
+             json!({"dateTime":"2026-08-01T12:30:00+08:00"}),
+             vec!["EXDATE:20260802T040000Z,20260803T040000Z"]),
+            (json!({"date":"2026-08-01"}), json!({"date":"2026-08-02"}),
+             vec!["EXDATE;VALUE=DATE:20260802,20260803"]),
+        ] {
+            let mut recurrence = vec!["RRULE:FREQ=DAILY;COUNT=10"];
+            recurrence.extend(exclusions);
+            let raw: GoogleEventRaw = serde_json::from_value(json!({
+                "id":"series", "summary":"Eat", "start":start, "end":end, "recurrence":recurrence,
+            })).unwrap();
+            let remote = parse_google_event(&raw, "Asia/Shanghai").unwrap();
+            let event = CalendarEvent {
+                id: "local-series".into(), calendar_id: "calendar".into(), provider: "google".into(),
+                external_id: Some(remote.external_id.clone()), ical_uid: None, etag: None,
+                title: "Renamed".into(), description: None, location: None,
+                is_all_day: remote.is_all_day, start_ms: remote.start_ms, end_ms: remote.end_ms,
+                start_date: remote.start_date.clone(), end_date: remote.end_date.clone(), timezone: remote.timezone.clone(),
+                rrule: remote.rrule.clone(), exdates: remote.exdates.clone(), recurring_event_id: None,
+                original_start_ms: None, original_start_date: None, status: "confirmed".into(), color_override: None,
+                sync_status: "synced".into(), deleted: false, remote_snapshot: None, updated_at_ms: 0,
+            };
+            let mut payload = build_google_event_payload(&event).unwrap();
+            payload["id"] = json!("series");
+            let returned: GoogleEventRaw = serde_json::from_value(payload).unwrap();
+            let round_trip = parse_google_event(&returned, "Asia/Shanghai").unwrap();
+            assert_eq!(round_trip.rrule, remote.rrule);
+            assert_eq!(round_trip.exdates, remote.exdates);
+            assert_eq!(round_trip.title, "Renamed");
+        }
+    }
 
     #[test]
     fn maps_google_light_calendar_colors_to_dark_palette() {

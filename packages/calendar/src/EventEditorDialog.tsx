@@ -3,9 +3,9 @@ import { Button } from "@tracel/timeline/desktop/components/ui/Button";
 import { Select } from "@tracel/timeline/desktop/components/ui/Select";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
 import { Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { CalendarEvent, CalendarSource, EventDraft } from "./model";
-import { parseRRule } from "./recurrence";
+import { buildRRuleFromPreset, detectRepeatPreset, repeatUntilDate, type RepeatPreset } from "./editorRecurrence";
 import {
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
@@ -38,54 +38,6 @@ export type EventEditorInitial =
       displayStartDate: string | null;
       displayEndDate: string | null;
     };
-
-type RepeatPreset = "none" | "daily" | "weekly" | "weekdays" | "monthly" | "yearly" | "custom";
-
-function detectRepeatPreset(rrule: string | null): RepeatPreset {
-  if (!rrule) return "none";
-  const parsed = parseRRule(rrule);
-  if (!parsed) return "custom";
-  if (parsed.freq === "DAILY" && parsed.interval === 1 && !parsed.byDay) return "daily";
-  if (
-    parsed.freq === "WEEKLY" &&
-    parsed.interval === 1 &&
-    parsed.byDay?.length === 5 &&
-    parsed.byDay.every((d) => d.day >= 1 && d.day <= 5)
-  ) {
-    return "weekdays";
-  }
-  if (parsed.freq === "WEEKLY" && parsed.interval === 1 && (!parsed.byDay || parsed.byDay.length <= 1)) {
-    return "weekly";
-  }
-  if (parsed.freq === "MONTHLY" && parsed.interval === 1 && !parsed.byDay && !parsed.byMonthDay) {
-    return "monthly";
-  }
-  if (parsed.freq === "YEARLY" && parsed.interval === 1 && !parsed.byDay && !parsed.byMonthDay) {
-    return "yearly";
-  }
-  return "custom";
-}
-
-function buildRRuleFromPreset(
-  preset: RepeatPreset,
-  untilDate: string,
-  originalRRule: string | null,
-): string | null {
-  if (preset === "none") return null;
-  if (preset === "custom") return originalRRule;
-  const base =
-    preset === "daily"
-      ? "FREQ=DAILY"
-      : preset === "weekly"
-        ? "FREQ=WEEKLY"
-        : preset === "weekdays"
-          ? "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
-          : preset === "monthly"
-            ? "FREQ=MONTHLY"
-            : "FREQ=YEARLY";
-  if (!untilDate) return base;
-  return `${base};UNTIL=${untilDate.replaceAll("-", "")}T235959Z`;
-}
 
 function msToLocalInputs(ms: number, tz: string): { date: string; time: string } {
   const p = getZonedParts(ms, tz);
@@ -125,7 +77,7 @@ export function EventEditorDialog({
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const ref = useRef<HTMLDialogElement>(null);
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null);
   const viewerTz = getLocalTimeZone();
 
   const [title, setTitle] = useState("");
@@ -141,11 +93,10 @@ export function EventEditorDialog({
   const [description, setDescription] = useState("");
 
   useEffect(() => {
-    const dialog = ref.current;
     if (!dialog) return;
     if (initial && !dialog.open) dialog.showModal();
     if (!initial && dialog.open) dialog.close();
-  }, [initial]);
+  }, [initial, dialog]);
 
   useEffect(() => {
     if (!initial) return;
@@ -190,8 +141,7 @@ export function EventEditorDialog({
         setEndTime(e.time);
       }
       setRepeatPreset(detectRepeatPreset(ev.rrule));
-      const parsed = ev.rrule ? parseRRule(ev.rrule) : null;
-      setUntilDate(parsed?.untilDate ?? "");
+      setUntilDate(repeatUntilDate(ev.rrule, ev.timezone || viewerTz));
       setLocation(ev.location ?? "");
       setDescription(ev.description ?? "");
     }
@@ -202,7 +152,10 @@ export function EventEditorDialog({
   const isEdit = initial.mode === "edit";
   const readOnly = isEdit && initial.calendar.readOnly;
   const writableCalendars = calendars.filter((c) => !c.readOnly);
-  const selectableCalendars = readOnly ? calendars : writableCalendars;
+  const canMoveCalendar = !isEdit || (!initial.event.rrule && !initial.isRecurringInstance && initial.event.provider === "local");
+  const selectableCalendars = isEdit
+    ? canMoveCalendar ? writableCalendars.filter((c) => c.provider === "local") : calendars.filter((c) => c.id === calendarId)
+    : writableCalendars;
   const effectiveTz = isEdit ? initial.event.timezone || viewerTz : viewerTz;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -213,6 +166,8 @@ export function EventEditorDialog({
       repeatPreset,
       untilDate,
       isEdit ? initial.event.rrule : null,
+      effectiveTz,
+      isAllDay,
     );
 
     if (isAllDay) {
@@ -264,14 +219,14 @@ export function EventEditorDialog({
 
   return (
     <dialog
-      ref={ref}
+      ref={setDialog}
       className="cal-dialog cal-editor-dialog"
       onCancel={(e) => {
         e.preventDefault();
         onClose();
       }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        if (e.target === dialog) onClose();
       }}
     >
       <form onSubmit={handleSubmit}>
@@ -298,9 +253,10 @@ export function EventEditorDialog({
           <div className="cal-form-row">
             <label htmlFor="cal-ev-source">{t("Calendar source")}</label>
             <Select
+              portalContainer={dialog}
               id="cal-ev-source"
               label={t("Calendar source")}
-              disabled={readOnly || selectableCalendars.length <= 1}
+              disabled={readOnly || !canMoveCalendar || selectableCalendars.length <= 1}
               value={calendarId}
               onValueChange={setCalendarId}
               options={selectableCalendars.map((c) => ({
@@ -309,6 +265,10 @@ export function EventEditorDialog({
               }))}
             />
           </div>
+
+          {isEdit && !readOnly && !canMoveCalendar && (
+            <p className="cal-dialog-note">{t("Moving Google or recurring events to another calendar is not supported yet.")}</p>
+          )}
 
           <div className="cal-form-row">
             <label htmlFor="cal-ev-allday">{t("All-day")}</label>
@@ -372,6 +332,7 @@ export function EventEditorDialog({
           <div className="cal-form-row">
             <label htmlFor="cal-ev-repeat">{t("Repeat")}</label>
             <Select
+              portalContainer={dialog}
               id="cal-ev-repeat"
               label={t("Repeat")}
               disabled={readOnly || (isEdit && initial.isRecurringInstance && !initial.event.rrule)}
