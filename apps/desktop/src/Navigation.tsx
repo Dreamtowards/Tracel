@@ -34,13 +34,13 @@ const items = [
     text: "Timeline",
     Icon: Activity,
   },
+  { page: "quota" as const, label: "AI quota", text: "AI quota", Icon: Gauge },
   {
     page: "calendar" as const,
     label: "Calendar",
     text: "Calendar",
     Icon: CalendarDays,
   },
-  { page: "quota" as const, label: "AI quota", text: "AI quota", Icon: Gauge },
   {
     page: "island" as const,
     label: "灵动岛",
