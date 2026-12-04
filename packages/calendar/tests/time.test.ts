@@ -7,12 +7,14 @@ import {
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
   formatClock,
+  formatDurationShort,
   formatHourLabel,
   formatMinutesAsClock,
   getContrastTextColor,
   getVisibleDateKeys,
   getWeekDateKeys,
   layoutAllDayBars,
+  parseFlexibleTime,
   splitInstanceByDays,
   zonedPartsToUtcMs,
 } from "../src/time";
@@ -198,4 +200,17 @@ test("adjustHexColor scales saturation and lightness and preserves original at 1
   assert.equal(adjustHexColor("#5b9bd5", 100, 100), "#5b9bd5");
   assert.equal(adjustHexColor("#5b9bd5", 0, 100), "#989898");
   assert.notEqual(adjustHexColor("#79d8bd", 80, 90), "#79d8bd");
+});
+
+test("parseFlexibleTime and formatDurationShort handle 24h, am/pm, and durations", () => {
+  assert.equal(parseFlexibleTime("9:30"), "09:30");
+  assert.equal(parseFlexibleTime("2:15 pm"), "14:15");
+  assert.equal(parseFlexibleTime("12am"), "00:00");
+  assert.equal(parseFlexibleTime("12pm"), "12:00");
+  assert.equal(parseFlexibleTime("1645"), "16:45");
+  assert.equal(parseFlexibleTime("25:00"), null);
+
+  assert.equal(formatDurationShort(45), "45m");
+  assert.equal(formatDurationShort(60), "1h");
+  assert.equal(formatDurationShort(90), "1.5h");
 });

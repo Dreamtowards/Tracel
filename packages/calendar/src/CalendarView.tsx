@@ -588,6 +588,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       endDate: draft.endDate ?? null,
       timezone: draft.timezone,
       rrule: draft.rrule ?? null,
+      colorOverride: draft.colorOverride ?? null,
     };
 
     if (existing.event.rrule) {
@@ -857,6 +858,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       <EventEditorDialog
         initial={editorInitial}
         calendars={bootstrap.calendars}
+        use24Hour={use24Hour}
+        eventStyle={eventStyle}
+        eventSaturation={eventSaturation}
+        eventLightness={eventLightness}
         onSave={(draft, existing) => void handleSaveEditor(draft, existing)}
         onDelete={(existing) => void handleDeleteEditor(existing)}
         onClose={() => setEditorInitial(null)}

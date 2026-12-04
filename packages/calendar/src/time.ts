@@ -436,3 +436,42 @@ export function adjustHexColor(
       .padStart(2, "0");
   return `#${toHex(outR)}${toHex(outG)}${toHex(outB)}`;
 }
+
+/** Parses "09:30", "9:30am", "2:15 pm", "1430", etc. into "HH:MM". */
+export function parseFlexibleTime(raw: string): string | null {
+  const s = raw.trim().toLowerCase();
+  if (!s) return null;
+  const ampmMatch = s.match(/^(\d{1,2})(?::(\d{1,2}))?\s*(am|pm)$/);
+  if (ampmMatch) {
+    let h = Number(ampmMatch[1]);
+    const m = ampmMatch[2] ? Number(ampmMatch[2]) : 0;
+    const period = ampmMatch[3];
+    if (h < 1 || h > 12 || m < 0 || m > 59) return null;
+    if (period === "am") h = h === 12 ? 0 : h;
+    else h = h === 12 ? 12 : h + 12;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  const colonMatch = s.match(/^(\d{1,2}):(\d{1,2})$/);
+  if (colonMatch) {
+    const h = Number(colonMatch[1]);
+    const m = Number(colonMatch[2]);
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  const digitsMatch = s.match(/^(\d{3,4})$/);
+  if (digitsMatch) {
+    const padded = digitsMatch[1].padStart(4, "0");
+    const h = Number(padded.slice(0, 2));
+    const m = Number(padded.slice(2, 4));
+    if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+  return null;
+}
+
+export function formatDurationShort(minutes: number): string {
+  const mins = Math.max(0, Math.round(minutes));
+  if (mins < 60) return `${mins}m`;
+  const h = mins / 60;
+  return Number.isInteger(h) ? `${h}h` : `${Number(h.toFixed(1))}h`;
+}
