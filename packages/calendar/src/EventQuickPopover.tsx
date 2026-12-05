@@ -1,5 +1,6 @@
 import { useI18n } from "@tracel/timeline";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
+import { Select } from "@tracel/timeline/desktop/components/ui/Select";
 import {
   AlignLeft,
   Calendar as CalendarIcon,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { selectableEventCalendars } from "./editorCalendars";
 import {
   EditorColorPicker,
   EditorDatePicker,
@@ -33,6 +35,7 @@ import {
 } from "./time";
 
 export interface QuickDraftOverride {
+  calendarId: string;
   title: string;
   colorOverride: string | null;
   startDate: string;
@@ -45,6 +48,7 @@ export interface QuickDraftOverride {
 
 export function EventQuickPopover({
   initial,
+  calendars,
   anchorRect,
   use24Hour,
   eventStyle,
@@ -61,6 +65,7 @@ export function EventQuickPopover({
   initial:
     | { mode: "edit"; instance: ExpandedEventInstance }
     | { mode: "create"; draft: EventDraft; calendar: CalendarSource };
+  calendars: readonly CalendarSource[];
   anchorRect: EventAnchorRect;
   use24Hour: boolean;
   eventStyle: EventCardStyle;
@@ -80,8 +85,13 @@ export function EventQuickPopover({
   const isCreate = initial.mode === "create";
   const ev = initial.mode === "edit" ? initial.instance.event : initial.draft;
   const display = initial.mode === "edit" ? initial.instance : initial.draft;
-  const cal = initial.mode === "edit" ? initial.instance.calendar : initial.calendar;
-  const readOnly = cal.readOnly;
+  const originalCalendar = initial.mode === "edit" ? initial.instance.calendar : initial.calendar;
+  const [calendarId, setCalendarId] = useState(ev.calendarId);
+  const cal = calendars.find((calendar) => calendar.id === calendarId) ?? originalCalendar;
+  const readOnly = originalCalendar.readOnly;
+  const selectableCalendars = selectableEventCalendars(calendars, initial.mode === "edit"
+    ? { calendar: originalCalendar, isRecurring: Boolean(ev.rrule) || initial.instance.isRecurringInstance }
+    : undefined);
   const effectiveTz = ev.timezone || viewerTz;
 
   const initialInputs = (() => {
@@ -115,6 +125,7 @@ export function EventQuickPopover({
 
   useEffect(() => {
     setTitle(ev.title === "(Untitled)" ? "" : ev.title);
+    setCalendarId(ev.calendarId);
     setColorOverride(ev.colorOverride ?? null);
     setStartDate(initialInputs.startDate);
     setStartTime(initialInputs.startTime);
@@ -125,6 +136,7 @@ export function EventQuickPopover({
   }, [
     initial.mode === "edit" ? initial.instance.instanceKey : initial.draft,
     ev.title,
+    ev.calendarId,
     ev.colorOverride,
     ev.location,
     ev.description,
@@ -136,6 +148,7 @@ export function EventQuickPopover({
 
   const origTitle = ev.title === "(Untitled)" ? "" : ev.title;
   const isDirty =
+    calendarId !== ev.calendarId ||
     title !== origTitle ||
     (colorOverride ?? null) !== (ev.colorOverride ?? null) ||
     startDate !== initialInputs.startDate ||
@@ -220,7 +233,7 @@ export function EventQuickPopover({
       const startMs = Date.parse(`${startDate}T00:00:00Z`) - 14 * 3_600_000;
       const endMs = Date.parse(`${exclusiveEnd}T00:00:00Z`) + 14 * 3_600_000;
       return {
-        calendarId: ev.calendarId,
+        calendarId,
         title: title.trim() || "(Untitled)",
         description: description.trim() || null,
         location: location.trim() || null,
@@ -241,7 +254,7 @@ export function EventQuickPopover({
       endMs = startMs + 3_600_000;
     }
     return {
-      calendarId: ev.calendarId,
+      calendarId,
       title: title.trim() || "(Untitled)",
       description: description.trim() || null,
       location: location.trim() || null,
@@ -254,7 +267,7 @@ export function EventQuickPopover({
       rrule: ev.rrule,
       colorOverride: normalizedColor,
     };
-  }, [title, colorOverride, startDate, startTime, endDate, endTime, location, description, ev.calendarId, ev.isAllDay, ev.rrule, cal.color, effectiveTz]);
+  }, [title, colorOverride, startDate, startTime, endDate, endTime, location, description, calendarId, ev.isAllDay, ev.rrule, cal.color, effectiveTz]);
 
   useEffect(() => {
     onDraftChange?.(draft);
@@ -294,22 +307,6 @@ export function EventQuickPopover({
       <form onSubmit={handleSave}>
         <fieldset className="cal-event-fieldset" disabled={saving}>
         <div className="cal-quick-head">
-          <EditorColorPicker
-            compact
-            disabled={readOnly}
-            colorOverride={colorOverride}
-            calendarBaseColor={cal.color}
-            eventStyle={eventStyle}
-            eventSaturation={eventSaturation}
-            eventLightness={eventLightness}
-            onChange={(nextColor) => {
-              setColorOverride(nextColor);
-              if (!isCreate && !isDirty) {
-                onQuickColorChange?.(nextColor);
-              }
-            }}
-          />
-
           <div className="cal-quick-head-actions">
             <Button
               variant="ghost"
@@ -320,6 +317,7 @@ export function EventQuickPopover({
                 onExpandMore(
                   isDirty
                     ? {
+                        calendarId,
                         title,
                         colorOverride,
                         startDate,
@@ -359,18 +357,35 @@ export function EventQuickPopover({
         </div>
 
         <div className="cal-quick-body">
-          {readOnly ? (
-            <h3 className="cal-quick-readonly-title">{ev.title}</h3>
-          ) : (
-            <input
-              type="text"
-              className="cal-quick-title-input"
-              autoFocus={isCreate}
-              placeholder={t("Add title")}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
+          <div className="cal-quick-row cal-quick-title-row">
+            <EditorColorPicker
+              compact
+              disabled={readOnly}
+              colorOverride={colorOverride}
+              calendarBaseColor={cal.color}
+              eventStyle={eventStyle}
+              eventSaturation={eventSaturation}
+              eventLightness={eventLightness}
+              onChange={(nextColor) => {
+                setColorOverride(nextColor);
+                if (!isCreate && !isDirty) {
+                  onQuickColorChange?.(nextColor);
+                }
+              }}
             />
-          )}
+            {readOnly ? (
+              <h3 className="cal-quick-readonly-title">{ev.title}</h3>
+            ) : (
+              <input
+                type="text"
+                className="cal-quick-title-input"
+                autoFocus={isCreate}
+                placeholder={t("Add title")}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            )}
+          </div>
 
           <div className="cal-quick-row">
             <Clock size={13} className="cal-quick-icon" />
@@ -477,10 +492,14 @@ export function EventQuickPopover({
 
           <div className="cal-quick-row">
             <CalendarIcon size={13} className="cal-quick-icon" />
-            <span className="cal-quick-muted">
-              {cal.name}
-              {readOnly ? ` · ${t("Read-only calendar")}` : ""}
-            </span>
+            <Select
+              id="cal-quick-calendar"
+              label={t("Calendar source")}
+              value={calendarId}
+              onValueChange={setCalendarId}
+              disabled={readOnly || selectableCalendars.length <= 1}
+              options={selectableCalendars.map((calendar) => ({ value: calendar.id, label: calendar.name }))}
+            />
           </div>
         </div>
 
@@ -492,6 +511,7 @@ export function EventQuickPopover({
               onExpandMore(
                 isDirty
                   ? {
+                      calendarId,
                       title,
                       colorOverride,
                       startDate,

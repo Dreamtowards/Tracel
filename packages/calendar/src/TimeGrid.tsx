@@ -28,6 +28,7 @@ import {
   localDayEndMs,
   localDayStartMs,
   parseDateKey,
+  snapCalendarMinute,
   splitInstanceByDays,
   zonedPartsToUtcMs,
   type DayTimedSegment,
@@ -40,11 +41,9 @@ type DragState =
   | {
       mode: "create";
       pointerId: number;
-      downY: number;
       col: number;
       anchorMinute: number;
       currentMinute: number;
-      moved: boolean;
     }
   | {
       mode: "move";
@@ -417,8 +416,7 @@ export function TimeGrid({
     const colFloat = ((clientX - rect.left) / Math.max(1, rect.width)) * renderDateKeys.length;
     const col = Math.max(0, Math.min(renderDateKeys.length - 1, Math.floor(colFloat)));
     const minuteFloat = ((clientY - rect.top) / Math.max(1, rect.height)) * 1440;
-    const snapped = Math.max(0, Math.min(1440, Math.round(minuteFloat / 15) * 15));
-    return { col, minute: snapped };
+    return { col, minute: minuteFloat };
   };
 
   const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -427,55 +425,49 @@ export function TimeGrid({
     if (!gridColsRef.current.contains(e.target as Node)) return;
     if ((e.target as HTMLElement).closest(".cal-event")) return;
     const { col, minute } = pointerToSlot(e.clientX, e.clientY);
-    const snappedAnchor = Math.min(1425, Math.floor(minute / 15) * 15);
+    const snappedAnchor = Math.min(1425, snapCalendarMinute(minute, "floor"));
     gridColsRef.current.setPointerCapture(e.pointerId);
     setDrag({
       mode: "create",
       pointerId: e.pointerId,
-      downY: e.clientY,
       col,
       anchorMinute: snappedAnchor,
       currentMinute: Math.min(1440, snappedAnchor + 15),
-      moved: false,
     });
   };
 
-  const handleGridPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag) return;
+  const updateDrag = (drag: DragState, e: React.PointerEvent<HTMLDivElement>): DragState => {
     const { col, minute } = pointerToSlot(e.clientX, e.clientY);
     if (drag.mode === "create") {
-      const moved = drag.moved || Math.abs(e.clientY - drag.downY) > 4;
-      setDrag({
+      return {
         ...drag,
-        moved,
-        currentMinute: moved ? minute : Math.min(1440, drag.anchorMinute + 15),
-      });
-      return;
+        currentMinute: snapCalendarMinute(minute, minute >= drag.anchorMinute ? "ceil" : "floor"),
+      };
     }
     if (drag.mode === "move") {
       const dist = Math.hypot(e.clientX - drag.downX, e.clientY - drag.downY);
       const active = drag.active || dist > 4;
       const rawStart = minute - drag.offsetMinutes;
-      const snappedStart = Math.max(0, Math.min(1425, Math.round(rawStart / 15) * 15));
-      setDrag({
+      const snappedStart = Math.min(1425, snapCalendarMinute(rawStart, "round"));
+      return {
         ...drag,
         active,
         previewCol: col,
         previewStartMinute: snappedStart,
-      });
-      return;
+      };
     }
     if (drag.mode === "resize-end") {
-      const active = drag.active || Math.abs(e.clientY - drag.downY) > 3;
-      const nextEnd = Math.max(drag.startMinute + 15, Math.min(1440, minute));
-      setDrag({ ...drag, active, previewEndMinute: nextEnd });
-      return;
+      const active = drag.active || Math.abs(e.clientY - drag.downY) > 1;
+      const nextEnd = Math.max(drag.startMinute + 15, snapCalendarMinute(minute, "ceil"));
+      return { ...drag, active, previewEndMinute: nextEnd };
     }
-    if (drag.mode === "resize-start") {
-      const active = drag.active || Math.abs(e.clientY - drag.downY) > 3;
-      const nextStart = Math.max(0, Math.min(drag.endMinute - 15, minute));
-      setDrag({ ...drag, active, previewStartMinute: nextStart });
-    }
+    const active = drag.active || Math.abs(e.clientY - drag.downY) > 1;
+    const nextStart = Math.min(drag.endMinute - 15, snapCalendarMinute(minute, "floor"));
+    return { ...drag, active, previewStartMinute: nextStart };
+  };
+
+  const handleGridPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (drag) setDrag(updateDrag(drag, e));
   };
 
   const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -483,9 +475,9 @@ export function TimeGrid({
     if (gridColsRef.current?.hasPointerCapture(e.pointerId)) {
       gridColsRef.current.releasePointerCapture(e.pointerId);
     }
-    const current = drag;
     setDrag(null);
     if (e.type === "pointercancel") return;
+    const current = updateDrag(drag, e);
 
     if (current.mode === "create") {
       const dateKey = renderDateKeys[current.col];
@@ -646,7 +638,7 @@ export function TimeGrid({
     <div className="cal-grid-shell" data-event-style={eventStyle}>
       <div
         ref={scrollRef}
-        className={`cal-scroll-area${isPanning ? " is-panning" : ""}${isPanSettling ? " is-pan-settling" : ""}`}
+        className={`cal-scroll-area${isPanning ? " is-panning" : ""}${isPanSettling ? " is-pan-settling" : ""}${drag?.mode === "create" ? " is-creating" : drag ? " is-adjusting-event" : ""}`}
         style={
           {
             ["--cal-total-cols" as string]: renderDateKeys.length,

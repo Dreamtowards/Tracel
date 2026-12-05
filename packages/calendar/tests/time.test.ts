@@ -16,9 +16,22 @@ import {
   getWeekDateKeys,
   layoutAllDayBars,
   parseFlexibleTime,
+  snapCalendarMinute,
   splitInstanceByDays,
   zonedPartsToUtcMs,
 } from "../src/time";
+
+test("creation and resize boundaries include the hovered quarter-hour without a half-slot dead zone", () => {
+  assert.equal(snapCalendarMinute(614.9, "floor"), 600);
+  assert.equal(snapCalendarMinute(615, "ceil"), 615);
+  assert.equal(snapCalendarMinute(615.1, "ceil"), 630);
+  assert.equal(snapCalendarMinute(614.9, "ceil"), 615);
+  assert.equal(snapCalendarMinute(599.9, "floor"), 585);
+  assert.equal(snapCalendarMinute(-1, "floor"), 0);
+  assert.equal(snapCalendarMinute(1441, "ceil"), 1440);
+  assert.equal(snapCalendarMinute(607.4, "round"), 600);
+  assert.equal(snapCalendarMinute(607.6, "round"), 615);
+});
 
 test("creation ranges keep the initial 15 minutes, match a drag back to its anchor, and retain longer or reverse selections", () => {
   assert.deepEqual(getCreationMinuteRange(540, 555), { startMinute: 540, endMinute: 555 });

@@ -1,5 +1,9 @@
 import type { ExpandedEventInstance } from "./model";
 
+export function snapCalendarMinute(minute: number, direction: "floor" | "ceil" | "round") {
+  return Math.max(0, Math.min(1440, Math[direction](minute / 15) * 15));
+}
+
 export function getCreationMinuteRange(anchorMinute: number, currentMinute: number) {
   const startMinute = Math.min(anchorMinute, currentMinute);
   const endMinute = Math.max(startMinute + 15, anchorMinute, currentMinute);

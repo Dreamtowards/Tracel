@@ -937,6 +937,17 @@
 .cal-resize-handle.bottom {
   bottom: 0;
 }
+.cal-columns {
+  cursor: crosshair;
+}
+.cal-scroll-area.is-creating,
+.cal-scroll-area.is-creating * {
+  cursor: crosshair !important;
+}
+.cal-scroll-area.is-adjusting-event,
+.cal-scroll-area.is-adjusting-event * {
+  cursor: ns-resize !important;
+}
 
 /* Dialogs */
 .cal-dialog.cal-editor-dialog {
@@ -1290,7 +1301,7 @@
 .cal-quick-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   margin-bottom: 4px;
 }
@@ -1360,6 +1371,20 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.cal-quick-title-row .cal-quick-color-btn {
+  flex: 0 0 13px;
+  width: 13px;
+}
+.cal-quick-title-row .cal-quick-title-input,
+.cal-quick-row > .ui-select-trigger {
+  flex: 1;
+  min-width: 0;
+}
+.cal-quick-row > .ui-select-trigger {
+  min-height: 26px;
+  padding: 4px 6px;
+  font-size: 12px;
 }
 .cal-quick-row-top {
   align-items: flex-start;

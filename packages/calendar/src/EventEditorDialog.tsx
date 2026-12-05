@@ -14,6 +14,7 @@ import {
   timeStrToMinutes,
 } from "./EventFields";
 import type { QuickDraftOverride } from "./EventQuickPopover";
+import { selectableEventCalendars } from "./editorCalendars";
 import type {
   CalendarEvent,
   CalendarSource,
@@ -103,7 +104,7 @@ export function EventEditorDialog({
     if (initial.mode === "create") {
       const ov = initial.draftOverride;
       setTitle(ov?.title ?? "");
-      setCalendarId(initial.calendarId);
+      setCalendarId(ov?.calendarId ?? initial.calendarId);
       setColorOverride(ov?.colorOverride ?? null);
       setIsAllDay(initial.isAllDay);
       if (ov) {
@@ -132,7 +133,7 @@ export function EventEditorDialog({
       const ev = initial.event;
       const ov = initial.draftOverride;
       setTitle(ov ? ov.title : ev.title === "(Untitled)" ? "" : ev.title);
-      setCalendarId(ev.calendarId);
+      setCalendarId(ov?.calendarId ?? ev.calendarId);
       setColorOverride(ov ? ov.colorOverride : (ev.colorOverride ?? null));
       setIsAllDay(ev.isAllDay);
       if (ov) {
@@ -184,14 +185,11 @@ export function EventEditorDialog({
 
   const isEdit = initial.mode === "edit";
   const readOnly = isEdit && initial.calendar.readOnly;
-  const writableCalendars = calendars.filter((c) => !c.readOnly);
   const canMoveCalendar =
     !isEdit || (!initial.event.rrule && !initial.isRecurringInstance);
-  const selectableCalendars = isEdit
-    ? canMoveCalendar
-      ? writableCalendars.filter((c) => c.provider === initial.calendar.provider && c.accountId === initial.calendar.accountId)
-      : calendars.filter((c) => c.id === calendarId)
-    : writableCalendars;
+  const selectableCalendars = selectableEventCalendars(calendars, isEdit
+    ? { calendar: initial.calendar, isRecurring: !canMoveCalendar }
+    : undefined);
   const effectiveTz = isEdit ? initial.event.timezone || viewerTz : viewerTz;
   const calendarBaseColor = selectedCalendar?.color ?? "#5b9bd5";
 

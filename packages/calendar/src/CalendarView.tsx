@@ -940,6 +940,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       {activeQuickPopover && (
         <EventQuickPopover
           initial={{ mode: "edit", instance: activeQuickPopover.instance }}
+          calendars={bootstrap.calendars}
           anchorRect={activeQuickPopover.anchorRect}
           use24Hour={use24Hour}
           eventStyle={eventStyle}
@@ -965,6 +966,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       {creation && !creation.expanded && (
         <EventQuickPopover
           initial={{ mode: "create", draft: creation.initial, calendar: creation.calendar }}
+          calendars={bootstrap.calendars}
           anchorRect={creation.anchorRect}
           use24Hour={use24Hour}
           eventStyle={eventStyle}
