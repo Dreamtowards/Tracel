@@ -233,26 +233,38 @@ export function TimeGrid({
 
   const triggerPanSettleToZero = () => {
     clearPanSettle();
-    setIsPanSettling(true);
+    setIsPanSettling(false);
     settleRafRef.current = window.requestAnimationFrame(() => {
-      settleRafRef.current = window.requestAnimationFrame(() => {
-        settleRafRef.current = null;
-        scrollRef.current?.style.setProperty("--cal-pan-x", "0px");
-        settleTimerRef.current = window.setTimeout(() => {
-          setIsPanSettling(false);
-          settleTimerRef.current = null;
-        }, 180);
-      });
+      settleRafRef.current = null;
+      setIsPanSettling(true);
     });
   };
 
   useEffect(() => () => clearPanSettle(), []);
 
   useLayoutEffect(() => {
-    if (pendingPanXRef.current !== null && scrollRef.current) {
+    if (!isPanSettling) return;
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+    // Commit the transition rule at the current --cal-pan-x before animating to 0px.
+    void scrollEl.offsetWidth;
+    settleRafRef.current = window.requestAnimationFrame(() => {
+      settleRafRef.current = null;
+      scrollRef.current?.style.setProperty("--cal-pan-x", "0px");
+      settleTimerRef.current = window.setTimeout(() => {
+        setIsPanSettling(false);
+        settleTimerRef.current = null;
+      }, 180);
+    });
+  }, [isPanSettling]);
+
+  useLayoutEffect(() => {
+    const scrollEl = scrollRef.current;
+    if (pendingPanXRef.current !== null && scrollEl) {
       const nextPanX = pendingPanXRef.current;
       pendingPanXRef.current = null;
-      scrollRef.current.style.setProperty("--cal-pan-x", `${nextPanX.toFixed(1)}px`);
+      scrollEl.style.setProperty("--cal-pan-x", `${nextPanX.toFixed(1)}px`);
+      void scrollEl.offsetWidth;
     }
     if (pendingSettleRef.current) {
       pendingSettleRef.current = false;
@@ -587,10 +599,11 @@ export function TimeGrid({
     );
   };
 
-  const endPan = (pointerId?: number) => {
+  const endPan = (pointerId?: number, clientX?: number) => {
     const active = panRef.current;
     if (!active) return;
     if (pointerId !== undefined && active.pointerId !== pointerId) return;
+    if (clientX !== undefined) active.lastClientX = clientX;
     if (scrollRef.current?.hasPointerCapture(active.pointerId)) {
       scrollRef.current.releasePointerCapture(active.pointerId);
     }
@@ -686,8 +699,8 @@ export function TimeGrid({
             scrollEl.style.setProperty("--cal-pan-x", `${panX.toFixed(1)}px`);
           }
         }}
-        onPointerUp={(e) => endPan(e.pointerId)}
-        onPointerCancel={(e) => endPan(e.pointerId)}
+        onPointerUp={(e) => endPan(e.pointerId, e.clientX)}
+        onPointerCancel={(e) => endPan(e.pointerId, e.clientX)}
         onLostPointerCapture={() => endPan()}
       >
         <div className="cal-sticky-top">

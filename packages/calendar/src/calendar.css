@@ -530,9 +530,13 @@
 .cal-scroll-area.is-pan-settling .cal-pan-track {
   transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+.cal-scroll-area.is-pan-settling .cal-now-dot {
+  transition: left 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  .cal-scroll-area.is-pan-settling .cal-pan-track {
+  .cal-scroll-area.is-pan-settling .cal-pan-track,
+  .cal-scroll-area.is-pan-settling .cal-now-dot {
     transition: none;
   }
 }
