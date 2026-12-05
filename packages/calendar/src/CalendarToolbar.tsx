@@ -1,10 +1,14 @@
 import { useI18n } from "@tracel/timeline";
+import { useState } from "react";
+import { enUS, zhCN } from "react-day-picker/locale";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
+import { Calendar } from "@tracel/timeline/desktop/components/ui/Calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
 import { Slider } from "@tracel/timeline/desktop/components/ui/Slider";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
 import {
   AlertTriangle,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CloudOff,
@@ -26,6 +30,7 @@ import {
   MIN_HOUR_HEIGHT,
   MIN_VISIBLE_DAYS,
   getIsoWeekNumber,
+  formatDateKey,
   parseDateKey,
 } from "./time";
 
@@ -82,6 +87,7 @@ export function CalendarToolbar({
   onPrev,
   onNext,
   onToday,
+  onSelectDateKey,
   onNewEvent,
   onSyncNow,
   onOpenConflicts,
@@ -113,6 +119,7 @@ export function CalendarToolbar({
   onPrev: () => void;
   onNext: () => void;
   onToday: () => void;
+  onSelectDateKey: (dateKey: string) => void;
   onNewEvent: () => void;
   onSyncNow: () => void;
   onOpenConflicts: () => void;
@@ -122,6 +129,7 @@ export function CalendarToolbar({
   isOnline: boolean;
 }) {
   const { t, locale } = useI18n();
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const { text } = useCalendarPrivacy();
   const remoteAccounts = accounts.filter((a) => a.provider !== "local");
   const hasRemote = remoteAccounts.length > 0;
@@ -129,6 +137,8 @@ export function CalendarToolbar({
   const title = formatPeriodTitle(visibleDays, visibleDateKeys, anchorDateKey, locale);
   const weekNum = getIsoWeekNumber(visibleDateKeys[0] ?? anchorDateKey);
   const isCustomDays = visibleDays !== 1 && visibleDays !== 7;
+  const { year, month, day } = parseDateKey(anchorDateKey);
+  const selectedDate = new Date(year, month - 1, day);
 
   return (
     <header className="cal-toolbar" data-tauri-drag-region>
@@ -154,9 +164,22 @@ export function CalendarToolbar({
           >
             <ChevronLeft size={15} />
           </Button>
-          <Button variant="secondary" className="cal-today-btn" onClick={onToday}>
-            {t("Today")}
-          </Button>
+          <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
+            <PopoverTrigger asChild>
+              <Button className="ui-date-trigger cal-period-trigger" aria-label={t("Select date")} title={t("Select date")}>
+                <span>{title}</span><ChevronDown size={13} />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="ui-date-popover" aria-label={t("Select date")}>
+              <Calendar locale={locale.startsWith("zh") ? zhCN : enUS} mode="single" required
+                selected={selectedDate} defaultMonth={selectedDate} weekStartsOn={1}
+                captionLayout="dropdown" navLayout="after" startMonth={new Date(year - 100, 0)} endMonth={new Date(year + 100, 11)} autoFocus
+                onSelect={(date) => {
+                  onSelectDateKey(formatDateKey(date.getFullYear(), date.getMonth() + 1, date.getDate()));
+                  setDatePickerOpen(false);
+                }} />
+            </PopoverContent>
+          </Popover>
           <Button
             variant="ghost"
             className="cal-icon-btn"
@@ -168,12 +191,14 @@ export function CalendarToolbar({
           </Button>
         </div>
 
-        <h1 className="cal-period-title">{title}</h1>
         {showWeekNumber && (
           <span className="cal-week-label" title={t("Week {count}", { count: weekNum })}>
             {`· ${weekNum}`}
           </span>
         )}
+        <Button variant="ghost" className="cal-today-btn" onClick={onToday}>
+          {t("Today")}
+        </Button>
       </div>
 
       <div className="cal-toolbar-right">

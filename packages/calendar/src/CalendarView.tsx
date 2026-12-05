@@ -889,6 +889,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         onPrev={goPrev}
         onNext={goNext}
         onToday={goToday}
+        onSelectDateKey={(key) => {
+          setAlignWeek(true);
+          setAnchorDateKey(key);
+        }}
         onNewEvent={openNewEventModal}
         onSyncNow={() => void backend.syncNow()}
         onOpenConflicts={() => {

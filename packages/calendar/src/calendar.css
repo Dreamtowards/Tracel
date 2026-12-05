@@ -56,15 +56,8 @@
   font-size: 12px;
 }
 
-.cal-period-title {
-  margin: 0 0 0 6px;
-  font-size: 14px;
-  font-weight: 600;
+.cal-period-trigger {
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .cal-week-label {
