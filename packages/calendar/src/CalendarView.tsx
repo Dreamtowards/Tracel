@@ -4,6 +4,8 @@ import { CalendarSidebar } from "./CalendarSidebar";
 import { CalendarToolbar } from "./CalendarToolbar";
 import { ConflictDialog } from "./ConflictDialog";
 import { EventEditorDialog, type EventEditorInitial } from "./EventEditorDialog";
+import type { EventAnchorRect } from "./EventFields";
+import { EventQuickPopover, type QuickDraftOverride } from "./EventQuickPopover";
 import { GoogleConnectDialog } from "./GoogleConnectDialog";
 import type {
   BootstrapPayload,
@@ -156,6 +158,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   );
 
   const [editorInitial, setEditorInitial] = useState<EventEditorInitial | null>(null);
+  const [quickPopover, setQuickPopover] = useState<{
+    instance: ExpandedEventInstance;
+    anchorRect: EventAnchorRect;
+  } | null>(null);
   const [pendingScoped, setPendingScoped] = useState<PendingScopedAction | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
@@ -632,6 +638,36 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     );
   };
 
+  const toEditInitial = useCallback(
+    (
+      inst: ExpandedEventInstance,
+      draftOverride?: QuickDraftOverride,
+    ): Extract<EventEditorInitial, { mode: "edit" }> => ({
+      mode: "edit",
+      event: inst.event,
+      calendar: inst.calendar,
+      isRecurringInstance: inst.isRecurringInstance,
+      occurrenceOriginalStartMs: inst.occurrenceOriginalStartMs,
+      occurrenceOriginalStartDate: inst.occurrenceOriginalStartDate,
+      displayStartMs: inst.startMs,
+      displayEndMs: inst.endMs,
+      displayStartDate: inst.startDate,
+      displayEndDate: inst.endDate,
+      draftOverride,
+    }),
+    [],
+  );
+
+  const activeQuickPopover = useMemo(() => {
+    if (!quickPopover) return null;
+    const latest = instances.find((i) => i.instanceKey === quickPopover.instance.instanceKey);
+    return latest ? { ...quickPopover, instance: latest } : null;
+  }, [quickPopover, instances]);
+
+  useEffect(() => {
+    setQuickPopover(null);
+  }, [anchorDateKey, visibleDays]);
+
   const handleMoveOrResize = (
     instance: ExpandedEventInstance,
     nextStartMs: number,
@@ -824,36 +860,63 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           viewerTz={viewerTz}
           instances={instances}
           nowMs={nowMs}
+          isQuickPopoverOpen={activeQuickPopover !== null}
           onSelectDateKey={(key) => {
             setAnchorDateKey(key);
             if (visibleDays > 1) setVisibleDaysAndPersist(1);
           }}
-          onOpenEvent={(inst) =>
-            setEditorInitial({
-              mode: "edit",
-              event: inst.event,
-              calendar: inst.calendar,
-              isRecurringInstance: inst.isRecurringInstance,
-              occurrenceOriginalStartMs: inst.occurrenceOriginalStartMs,
-              occurrenceOriginalStartDate: inst.occurrenceOriginalStartDate,
-              displayStartMs: inst.startMs,
-              displayEndMs: inst.endMs,
-              displayStartDate: inst.startDate,
-              displayEndDate: inst.endDate,
-            })
-          }
-          onCreateRange={(range) =>
+          onOpenEvent={(inst, anchorRect) => {
+            if (anchorRect) {
+              setQuickPopover({ instance: inst, anchorRect });
+            } else {
+              setQuickPopover(null);
+              setEditorInitial(toEditInitial(inst));
+            }
+          }}
+          onCreateRange={(range) => {
+            setQuickPopover(null);
             setEditorInitial({
               mode: "create",
               calendarId: defaultWritableCalendarId,
               ...range,
-            })
-          }
-          onMoveOrResize={handleMoveOrResize}
+            });
+          }}
+          onMoveOrResize={(inst, nextStartMs, nextEndMs) => {
+            setQuickPopover(null);
+            handleMoveOrResize(inst, nextStartMs, nextEndMs);
+          }}
           onChangeEventColor={handleChangeEventColor}
-          onDeleteEvent={handleDeleteInstance}
+          onDeleteEvent={(inst) => {
+            setQuickPopover(null);
+            handleDeleteInstance(inst);
+          }}
         />
       </div>
+
+      {activeQuickPopover && (
+        <EventQuickPopover
+          instance={activeQuickPopover.instance}
+          anchorRect={activeQuickPopover.anchorRect}
+          use24Hour={use24Hour}
+          eventStyle={eventStyle}
+          eventSaturation={eventSaturation}
+          eventLightness={eventLightness}
+          onSave={(draft, inst) => {
+            setQuickPopover(null);
+            void handleSaveEditor(draft, toEditInitial(inst));
+          }}
+          onQuickColorChange={handleChangeEventColor}
+          onDelete={(inst) => {
+            setQuickPopover(null);
+            handleDeleteInstance(inst);
+          }}
+          onExpandMore={(inst, override) => {
+            setQuickPopover(null);
+            setEditorInitial(toEditInitial(inst, override));
+          }}
+          onClose={() => setQuickPopover(null)}
+        />
+      )}
 
       <EventEditorDialog
         initial={editorInitial}

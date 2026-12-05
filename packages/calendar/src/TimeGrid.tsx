@@ -9,6 +9,7 @@ import {
 } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { Check, Pencil, Repeat, RotateCcw, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { EventAnchorRect } from "./EventFields";
 import { layoutDaySegments } from "./layout";
 import { EVENT_COLORS, type EventCardStyle, type ExpandedEventInstance } from "./model";
 import {
@@ -49,6 +50,7 @@ type DragState =
       mode: "move";
       pointerId: number;
       instance: ExpandedEventInstance;
+      anchorRect: EventAnchorRect;
       downX: number;
       downY: number;
       offsetMinutes: number;
@@ -81,6 +83,18 @@ type DragState =
       active: boolean;
       downY: number;
     };
+
+function toAnchorRect(el: HTMLElement): EventAnchorRect {
+  const r = el.getBoundingClientRect();
+  return {
+    left: r.left,
+    top: r.top,
+    right: r.right,
+    bottom: r.bottom,
+    width: r.width,
+    height: r.height,
+  };
+}
 
 function minuteToUtcMs(dateKey: string, minute: number, viewerTz: string): number {
   if (minute >= 1440) {
@@ -142,6 +156,7 @@ export function TimeGrid({
   viewerTz,
   instances,
   nowMs,
+  isQuickPopoverOpen = false,
   onSelectDateKey,
   onOpenEvent,
   onCreateRange,
@@ -164,8 +179,9 @@ export function TimeGrid({
   viewerTz: string;
   instances: readonly ExpandedEventInstance[];
   nowMs: number;
+  isQuickPopoverOpen?: boolean;
   onSelectDateKey: (dateKey: string) => void;
-  onOpenEvent: (instance: ExpandedEventInstance) => void;
+  onOpenEvent: (instance: ExpandedEventInstance, anchorRect?: EventAnchorRect) => void;
   onCreateRange: (draft: {
     isAllDay: boolean;
     startMs: number;
@@ -381,6 +397,7 @@ export function TimeGrid({
 
   const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !gridColsRef.current) return;
+    if (isQuickPopoverOpen) return;
     if (!gridColsRef.current.contains(e.target as Node)) return;
     if ((e.target as HTMLElement).closest(".cal-event")) return;
     const { col, minute } = pointerToSlot(e.clientX, e.clientY);
@@ -467,7 +484,7 @@ export function TimeGrid({
 
     if (current.mode === "move") {
       if (!current.active) {
-        onOpenEvent(current.instance);
+        onOpenEvent(current.instance, current.anchorRect);
         return;
       }
       const targetDateKey = renderDateKeys[current.previewCol];
@@ -780,7 +797,7 @@ export function TimeGrid({
                           }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onOpenEvent(bar.instance);
+                            onOpenEvent(bar.instance, toAnchorRect(e.currentTarget));
                           }}
                         >
                           {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
@@ -890,14 +907,15 @@ export function TimeGrid({
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
-                            onOpenEvent(seg.instance);
+                            onOpenEvent(seg.instance, toAnchorRect(e.currentTarget));
                           }
                         }}
                         onPointerDown={(e) => {
                           if (e.button !== 0) return;
                           e.stopPropagation();
+                          const anchorRect = toAnchorRect(e.currentTarget);
                           if (readOnly) {
-                            onOpenEvent(seg.instance);
+                            onOpenEvent(seg.instance, anchorRect);
                             return;
                           }
                           const { minute } = pointerToSlot(e.clientX, e.clientY);
@@ -906,6 +924,7 @@ export function TimeGrid({
                             mode: "move",
                             pointerId: e.pointerId,
                             instance: seg.instance,
+                            anchorRect,
                             downX: e.clientX,
                             downY: e.clientY,
                             offsetMinutes: Math.max(0, minute - seg.startMinute),

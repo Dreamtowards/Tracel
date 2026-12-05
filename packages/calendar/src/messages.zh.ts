@@ -108,4 +108,5 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Calendar default": "日历默认",
   "Select date": "选择日期",
   "Select time": "选择时间",
+  "More options": "更多选项",
 };
