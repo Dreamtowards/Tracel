@@ -169,6 +169,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     calendar: CalendarSource;
     anchorRect: EventAnchorRect;
     expanded: boolean;
+    movedTimeRange?: { startMs: number; endMs: number };
   } | null>(null);
   const [savingCreation, setSavingCreation] = useState(false);
   const [pendingScoped, setPendingScoped] = useState<PendingScopedAction | null>(null);
@@ -692,6 +693,16 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     setCreation((prev) => prev && { ...prev, preview: draft });
   }, []);
 
+  const handleMoveCreation = useCallback((startMs: number, endMs: number, anchorRect: EventAnchorRect) => {
+    const movedTimeRange = { startMs, endMs };
+    setCreation((prev) => prev && {
+      ...prev,
+      preview: { ...prev.preview, ...movedTimeRange },
+      movedTimeRange,
+      anchorRect,
+    });
+  }, []);
+
   const closeCreation = () => {
     if (savingCreation) return;
     setCreation(null);
@@ -892,6 +903,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           nowMs={nowMs}
           isQuickPopoverOpen={activeQuickPopover !== null || creation !== null}
           creationPreview={creation?.preview}
+          onMoveCreation={savingCreation ? undefined : handleMoveCreation}
           creationColor={calendarsById.get(creation?.preview.calendarId ?? defaultWritableCalendarId)?.color}
           onSelectDateKey={(key) => {
             setAnchorDateKey(key);
@@ -966,6 +978,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       {creation && !creation.expanded && (
         <EventQuickPopover
           initial={{ mode: "create", draft: creation.initial, calendar: creation.calendar }}
+          movedTimeRange={creation.movedTimeRange}
           calendars={bootstrap.calendars}
           anchorRect={creation.anchorRect}
           use24Hour={use24Hour}

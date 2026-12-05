@@ -60,6 +60,7 @@ export function EventQuickPopover({
   onExpandMore,
   onClose,
   onDraftChange,
+  movedTimeRange,
   saving = false,
 }: {
   initial:
@@ -77,6 +78,7 @@ export function EventQuickPopover({
   onExpandMore: (override?: QuickDraftOverride) => void;
   onClose: () => void;
   onDraftChange?: (draft: EventDraft) => void;
+  movedTimeRange?: { startMs: number; endMs: number };
   saving?: boolean;
 }) {
   const { t, locale } = useI18n();
@@ -145,6 +147,16 @@ export function EventQuickPopover({
     initialInputs.endDate,
     initialInputs.endTime,
   ]);
+
+  useEffect(() => {
+    if (!movedTimeRange) return;
+    const start = msToLocalInputs(movedTimeRange.startMs, effectiveTz);
+    const end = msToLocalInputs(movedTimeRange.endMs, effectiveTz);
+    setStartDate(start.date);
+    setStartTime(start.time);
+    setEndDate(end.date);
+    setEndTime(end.time);
+  }, [movedTimeRange, effectiveTz]);
 
   const origTitle = ev.title === "(Untitled)" ? "" : ev.title;
   const isDirty =
