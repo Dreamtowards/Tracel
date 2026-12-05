@@ -15,8 +15,8 @@ export interface ZonedDateTimeParts {
   second: number; // 0-59
 }
 
-export interface DayTimedSegment {
-  instance: ExpandedEventInstance;
+export interface DayTimedSegment<T = ExpandedEventInstance> {
+  instance: T;
   dateKey: string;
   startMinute: number; // 0..1440
   endMinute: number; // 0..1440
@@ -257,13 +257,13 @@ export function formatMinutesAsClock(minutes: number, use24Hour = true): string 
   return formatClock(h, m, use24Hour);
 }
 
-export function splitInstanceByDays(
-  instance: ExpandedEventInstance,
+export function splitInstanceByDays<T extends Pick<ExpandedEventInstance, "isAllDay" | "startMs" | "endMs">>(
+  instance: T,
   visibleDateKeys: readonly string[],
   viewerTz: string,
-): DayTimedSegment[] {
+): DayTimedSegment<T>[] {
   if (instance.isAllDay || visibleDateKeys.length === 0) return [];
-  const segments: DayTimedSegment[] = [];
+  const segments: DayTimedSegment<T>[] = [];
   for (const dateKey of visibleDateKeys) {
     const dayStart = localDayStartMs(dateKey, viewerTz);
     const dayEnd = localDayEndMs(dateKey, viewerTz);

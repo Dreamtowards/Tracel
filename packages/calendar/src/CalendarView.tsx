@@ -13,6 +13,7 @@ import type {
   CalendarDraft,
   CalendarEvent,
   CalendarPatch,
+  CalendarSource,
   ConflictResolution,
   EditScope,
   EventCardStyle,
@@ -162,6 +163,14 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     instance: ExpandedEventInstance;
     anchorRect: EventAnchorRect;
   } | null>(null);
+  const [creation, setCreation] = useState<{
+    initial: EventDraft & { startDate: string; endDate: string };
+    preview: EventDraft;
+    calendar: CalendarSource;
+    anchorRect: EventAnchorRect;
+    expanded: boolean;
+  } | null>(null);
+  const [savingCreation, setSavingCreation] = useState(false);
   const [pendingScoped, setPendingScoped] = useState<PendingScopedAction | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
@@ -384,6 +393,9 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   }, [bootstrap.calendars]);
 
   const openNewEventModal = useCallback(() => {
+    if (savingCreation) return;
+    setCreation(null);
+    setQuickPopover(null);
     const p = getZonedParts(Date.now(), viewerTz);
     const startHour = Math.min(22, Math.max(8, p.hour + 1));
     const parsed = parseDateKey(anchorDateKey);
@@ -401,11 +413,11 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       startDate: anchorDateKey,
       endDate: addDaysToDateKey(anchorDateKey, 1),
     });
-  }, [anchorDateKey, defaultWritableCalendarId, viewerTz]);
+  }, [anchorDateKey, defaultWritableCalendarId, viewerTz, savingCreation]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (editorInitial || pendingScoped || connectOpen || conflictsOpen) return;
+      if (editorInitial || quickPopover || creation || pendingScoped || connectOpen || conflictsOpen) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -436,7 +448,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editorInitial, pendingScoped, connectOpen, conflictsOpen, openNewEventModal, setVisibleDaysAndPersist, stepDays, viewerTz]);
+  }, [editorInitial, quickPopover, creation, pendingScoped, connectOpen, conflictsOpen, openNewEventModal, setVisibleDaysAndPersist, stepDays, viewerTz]);
 
   const calendarsById = useMemo(
     () => new Map(bootstrap.calendars.map((c) => [c.id, c])),
@@ -569,18 +581,25 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     draft: EventDraft,
     existing?: Extract<EventEditorInitial, { mode: "edit" }>,
   ) => {
-    setEditorInitial(null);
     if (!existing) {
+      if (savingCreation) return;
+      setSavingCreation(true);
+      setCreation((prev) => prev && { ...prev, preview: draft });
       setErrorBanner("");
       try {
         const created = await backend.createEvent(draft);
-        setEvents((prev) => [...prev, created]);
+        setEvents((prev) => [...prev.filter((ev) => ev.id !== created.id), created]);
+        setCreation(null);
+        setEditorInitial(null);
         await refreshAll();
       } catch (err) {
         setErrorBanner(String(err));
+      } finally {
+        setSavingCreation(false);
       }
       return;
     }
+    setEditorInitial(null);
 
     const patch: EventPatch = {
       calendarId: draft.calendarId,
@@ -666,7 +685,18 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
 
   useEffect(() => {
     setQuickPopover(null);
+    setCreation((prev) => prev?.expanded ? prev : null);
   }, [anchorDateKey, visibleDays]);
+
+  const handleCreationDraftChange = useCallback((draft: EventDraft) => {
+    setCreation((prev) => prev && { ...prev, preview: draft });
+  }, []);
+
+  const closeCreation = () => {
+    if (savingCreation) return;
+    setCreation(null);
+    setEditorInitial(null);
+  };
 
   const handleMoveOrResize = (
     instance: ExpandedEventInstance,
@@ -860,12 +890,16 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           viewerTz={viewerTz}
           instances={instances}
           nowMs={nowMs}
-          isQuickPopoverOpen={activeQuickPopover !== null}
+          isQuickPopoverOpen={activeQuickPopover !== null || creation !== null}
+          creationPreview={creation?.preview}
+          creationColor={calendarsById.get(creation?.preview.calendarId ?? defaultWritableCalendarId)?.color}
           onSelectDateKey={(key) => {
             setAnchorDateKey(key);
             if (visibleDays > 1) setVisibleDaysAndPersist(1);
           }}
           onOpenEvent={(inst, anchorRect) => {
+            if (savingCreation) return;
+            setCreation(null);
             if (anchorRect) {
               setQuickPopover({ instance: inst, anchorRect });
             } else {
@@ -873,21 +907,31 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
               setEditorInitial(toEditInitial(inst));
             }
           }}
-          onCreateRange={(range) => {
+          onCreateRange={(range, anchorRect) => {
+            if (savingCreation) return;
+            const calendar = calendarsById.get(defaultWritableCalendarId);
+            if (!calendar || calendar.readOnly) return;
             setQuickPopover(null);
-            setEditorInitial({
-              mode: "create",
+            setEditorInitial(null);
+            const draft = {
               calendarId: defaultWritableCalendarId,
               ...range,
-            });
+              title: "(Untitled)",
+              timezone: viewerTz,
+              rrule: null,
+              colorOverride: null,
+            };
+            setCreation({ initial: draft, preview: draft, calendar, anchorRect, expanded: false });
           }}
           onMoveOrResize={(inst, nextStartMs, nextEndMs) => {
             setQuickPopover(null);
+            setCreation(null);
             handleMoveOrResize(inst, nextStartMs, nextEndMs);
           }}
           onChangeEventColor={handleChangeEventColor}
           onDeleteEvent={(inst) => {
             setQuickPopover(null);
+            setCreation(null);
             handleDeleteInstance(inst);
           }}
         />
@@ -895,26 +939,54 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
 
       {activeQuickPopover && (
         <EventQuickPopover
-          instance={activeQuickPopover.instance}
+          initial={{ mode: "edit", instance: activeQuickPopover.instance }}
           anchorRect={activeQuickPopover.anchorRect}
           use24Hour={use24Hour}
           eventStyle={eventStyle}
           eventSaturation={eventSaturation}
           eventLightness={eventLightness}
-          onSave={(draft, inst) => {
+          onSave={(draft) => {
             setQuickPopover(null);
-            void handleSaveEditor(draft, toEditInitial(inst));
+            void handleSaveEditor(draft, toEditInitial(activeQuickPopover.instance));
           }}
-          onQuickColorChange={handleChangeEventColor}
-          onDelete={(inst) => {
+          onQuickColorChange={(color) => handleChangeEventColor(activeQuickPopover.instance, color)}
+          onDelete={() => {
             setQuickPopover(null);
-            handleDeleteInstance(inst);
+            handleDeleteInstance(activeQuickPopover.instance);
           }}
-          onExpandMore={(inst, override) => {
+          onExpandMore={(override) => {
             setQuickPopover(null);
-            setEditorInitial(toEditInitial(inst, override));
+            setEditorInitial(toEditInitial(activeQuickPopover.instance, override));
           }}
           onClose={() => setQuickPopover(null)}
+        />
+      )}
+
+      {creation && !creation.expanded && (
+        <EventQuickPopover
+          initial={{ mode: "create", draft: creation.initial, calendar: creation.calendar }}
+          anchorRect={creation.anchorRect}
+          use24Hour={use24Hour}
+          eventStyle={eventStyle}
+          eventSaturation={eventSaturation}
+          eventLightness={eventLightness}
+          saving={savingCreation}
+          onDraftChange={handleCreationDraftChange}
+          onSave={(draft) => void handleSaveEditor(draft)}
+          onExpandMore={(draftOverride) => {
+            setCreation({ ...creation, expanded: true });
+            setEditorInitial({
+              mode: "create",
+              calendarId: creation.initial.calendarId,
+              isAllDay: creation.initial.isAllDay,
+              startMs: creation.initial.startMs,
+              endMs: creation.initial.endMs,
+              startDate: creation.initial.startDate,
+              endDate: creation.initial.endDate,
+              draftOverride,
+            });
+          }}
+          onClose={closeCreation}
         />
       )}
 
@@ -925,9 +997,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         eventStyle={eventStyle}
         eventSaturation={eventSaturation}
         eventLightness={eventLightness}
+        saving={savingCreation}
         onSave={(draft, existing) => void handleSaveEditor(draft, existing)}
         onDelete={(existing) => void handleDeleteEditor(existing)}
-        onClose={() => setEditorInitial(null)}
+        onClose={closeCreation}
       />
 
       <RecurrenceScopeDialog

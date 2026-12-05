@@ -43,6 +43,7 @@ export type EventEditorInitial =
       endMs: number;
       startDate: string;
       endDate: string;
+      draftOverride?: QuickDraftOverride;
     }
   | {
       mode: "edit";
@@ -68,6 +69,7 @@ export function EventEditorDialog({
   onSave,
   onDelete,
   onClose,
+  saving = false,
 }: {
   initial: EventEditorInitial | null;
   calendars: readonly CalendarSource[];
@@ -78,6 +80,7 @@ export function EventEditorDialog({
   onSave: (draft: EventDraft, existing?: Extract<EventEditorInitial, { mode: "edit" }>) => void;
   onDelete: (existing: Extract<EventEditorInitial, { mode: "edit" }>) => void;
   onClose: () => void;
+  saving?: boolean;
 }) {
   const { t } = useI18n();
   const viewerTz = getLocalTimeZone();
@@ -98,11 +101,17 @@ export function EventEditorDialog({
   useEffect(() => {
     if (!initial) return;
     if (initial.mode === "create") {
-      setTitle("");
+      const ov = initial.draftOverride;
+      setTitle(ov?.title ?? "");
       setCalendarId(initial.calendarId);
-      setColorOverride(null);
+      setColorOverride(ov?.colorOverride ?? null);
       setIsAllDay(initial.isAllDay);
-      if (initial.isAllDay) {
+      if (ov) {
+        setStartDate(ov.startDate);
+        setStartTime(ov.startTime);
+        setEndDate(ov.endDate);
+        setEndTime(ov.endTime);
+      } else if (initial.isAllDay) {
         setStartDate(initial.startDate);
         setEndDate(allDayExclusiveToInclusive(initial.endDate));
         setStartTime("09:00");
@@ -117,8 +126,8 @@ export function EventEditorDialog({
       }
       setRepeatPreset("none");
       setUntilDate("");
-      setLocation("");
-      setDescription("");
+      setLocation(ov?.location ?? "");
+      setDescription(ov?.description ?? "");
     } else {
       const ev = initial.event;
       const ov = initial.draftOverride;
@@ -202,7 +211,7 @@ export function EventEditorDialog({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (readOnly) return;
+    if (readOnly || saving) return;
 
     const rrule = buildRRuleFromPreset(
       repeatPreset,
@@ -280,6 +289,7 @@ export function EventEditorDialog({
         aria-labelledby="cal-editor-title"
       >
         <form onSubmit={handleSubmit}>
+          <fieldset className="cal-event-fieldset" disabled={saving}>
           <div className="cal-dialog-header">
             <h2 id="cal-editor-title">{t(isEdit ? "Edit event" : "New event")}</h2>
             <Button variant="ghost" className="cal-icon-btn" aria-label={t("Close")} onClick={onClose}>
@@ -501,6 +511,7 @@ export function EventEditorDialog({
               </Button>
             )}
           </div>
+          </fieldset>
         </form>
       </div>
     </div>

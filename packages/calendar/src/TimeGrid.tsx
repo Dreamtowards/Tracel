@@ -8,10 +8,10 @@ import {
   ContextMenuTrigger,
 } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { Check, Pencil, Repeat, RotateCcw, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import type { EventAnchorRect } from "./EventFields";
 import { layoutDaySegments } from "./layout";
-import { EVENT_COLORS, type EventCardStyle, type ExpandedEventInstance } from "./model";
+import { EVENT_COLORS, type EventCardStyle, type EventDraft, type ExpandedEventInstance } from "./model";
 import {
   addDaysToDateKey,
   adjustHexColor,
@@ -157,6 +157,8 @@ export function TimeGrid({
   instances,
   nowMs,
   isQuickPopoverOpen = false,
+  creationPreview = null,
+  creationColor = "#55B080",
   onSelectDateKey,
   onOpenEvent,
   onCreateRange,
@@ -180,6 +182,8 @@ export function TimeGrid({
   instances: readonly ExpandedEventInstance[];
   nowMs: number;
   isQuickPopoverOpen?: boolean;
+  creationPreview?: EventDraft | null;
+  creationColor?: string;
   onSelectDateKey: (dateKey: string) => void;
   onOpenEvent: (instance: ExpandedEventInstance, anchorRect?: EventAnchorRect) => void;
   onCreateRange: (draft: {
@@ -188,7 +192,7 @@ export function TimeGrid({
     endMs: number;
     startDate: string;
     endDate: string;
-  }) => void;
+  }, anchorRect: EventAnchorRect) => void;
   onMoveOrResize: (
     instance: ExpandedEventInstance,
     nextStartMs: number,
@@ -203,6 +207,7 @@ export function TimeGrid({
   const gridColsRef = useRef<HTMLDivElement>(null);
   const didAutoScrollRef = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const creationGhostRef = useRef<HTMLDivElement>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [isPanSettling, setIsPanSettling] = useState(false);
   const panRef = useRef<{
@@ -379,6 +384,15 @@ export function TimeGrid({
     return positioned;
   }, [instances, renderDateKeys, viewerTz]);
 
+  const creationSegments = useMemo(
+    () => creationPreview ? splitInstanceByDays(creationPreview, renderDateKeys, viewerTz) : [],
+    [creationPreview, renderDateKeys, viewerTz],
+  );
+  const previewColor = creationPreview?.colorOverride ?? creationColor;
+  const displayedCreationColor = eventStyle === "solid"
+    ? adjustHexColor(previewColor, eventSaturation, eventLightness)
+    : previewColor;
+
   const tzOffsetLabel = useMemo(
     () => getTimeZoneShortOffset(viewerTz, new Date(nowMs)),
     [viewerTz, nowMs],
@@ -471,6 +485,7 @@ export function TimeGrid({
     }
     const current = drag;
     setDrag(null);
+    if (e.type === "pointercancel") return;
 
     if (current.mode === "create") {
       const dateKey = renderDateKeys[current.col];
@@ -484,7 +499,7 @@ export function TimeGrid({
         endMs,
         startDate: dateKey,
         endDate: addDaysToDateKey(dateKey, 1),
-      });
+      }, toAnchorRect(creationGhostRef.current!));
       return;
     }
 
@@ -528,7 +543,7 @@ export function TimeGrid({
     }
   };
 
-  const allDayHeight = Math.max(ALL_DAY_ROW_HEIGHT, allDayLanes * ALL_DAY_ROW_HEIGHT + 6);
+  const allDayHeight = Math.max(ALL_DAY_ROW_HEIGHT, (allDayLanes + (creationPreview?.isAllDay ? 1 : 0)) * ALL_DAY_ROW_HEIGHT + 6);
 
   const renderEventContextMenu = (instance: ExpandedEventInstance, triggerNode: ReactNode) => {
     const origColor = instance.calendar.color;
@@ -764,11 +779,29 @@ export function TimeGrid({
                           endMs: Date.parse(`${nextDay}T00:00:00Z`) + 14 * 3_600_000,
                           startDate: dateKey,
                           endDate: nextDay,
-                        });
+                        }, toAnchorRect(e.currentTarget));
                       }}
                     />
                   ))}
                 </div>
+                {creationPreview?.isAllDay && renderDateKeys.map((key, col) => (
+                  key >= creationPreview.startDate! && key < creationPreview.endDate! && (
+                    <div
+                      key={`creation-${key}`}
+                      className="cal-allday-bar cal-drag-ghost"
+                      style={{
+                        left: `calc(${col / renderDateKeys.length * 100}% + 2px)`,
+                        width: `calc(${100 / renderDateKeys.length}% - 4px)`,
+                        top: `${3 + allDayLanes * ALL_DAY_ROW_HEIGHT}px`,
+                        height: `${ALL_DAY_ROW_HEIGHT - 4}px`,
+                        ["--ev-color" as string]: displayedCreationColor,
+                        ["--ev-fg" as string]: eventStyle === "solid" ? getContrastTextColor(displayedCreationColor) : undefined,
+                      }}
+                    >
+                      <span className="cal-allday-title">{creationPreview.title === "(Untitled)" ? t("New event") : creationPreview.title}</span>
+                    </div>
+                  )
+                ))}
                 {allDayBars.map((bar) => {
                   const origColor = bar.instance.calendar.color;
                   const customColor = bar.instance.event.colorOverride;
@@ -1020,18 +1053,32 @@ export function TimeGrid({
 
                   {drag?.mode === "create" && drag.col === colIdx && (
                     <DragGhost
+                      anchorRef={creationGhostRef}
                       {...getCreationMinuteRange(drag.anchorMinute, drag.currentMinute)}
                       title={t("New event")}
                       color={
                         eventStyle === "solid"
-                          ? adjustHexColor("#55B080", eventSaturation, eventLightness)
-                          : "#79d8bd"
+                          ? adjustHexColor(creationColor, eventSaturation, eventLightness)
+                          : creationColor
                       }
                       hourHeight={hourHeight}
                       eventStyle={eventStyle}
                       use24Hour={use24Hour}
                     />
                   )}
+
+                  {creationSegments.filter((seg) => seg.dateKey === dateKey).map((seg) => (
+                    <DragGhost
+                      key={`creation-${dateKey}`}
+                      startMinute={seg.startMinute}
+                      endMinute={seg.endMinute}
+                      title={seg.instance.title === "(Untitled)" ? t("New event") : seg.instance.title}
+                      color={displayedCreationColor}
+                      hourHeight={hourHeight}
+                      eventStyle={eventStyle}
+                      use24Hour={use24Hour}
+                    />
+                  ))}
 
                   {drag?.mode === "move" && drag.active && drag.previewCol === colIdx && (
                     <DragGhost
@@ -1122,6 +1169,7 @@ export function TimeGrid({
 }
 
 function DragGhost({
+  anchorRef,
   startMinute,
   endMinute,
   title,
@@ -1130,6 +1178,7 @@ function DragGhost({
   eventStyle,
   use24Hour,
 }: {
+  anchorRef?: Ref<HTMLDivElement>;
   startMinute: number;
   endMinute: number;
   title: string;
@@ -1146,6 +1195,7 @@ function DragGhost({
   );
   return (
     <div
+      ref={anchorRef}
       className={`cal-event cal-drag-ghost${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}`}
       style={{
         top: `${topPct}%`,

@@ -1271,11 +1271,19 @@
 }
 
 /* Floating quick event popover */
+.cal-event-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
 .cal-quick-popover {
   position: fixed;
   z-index: 115;
   width: 318px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   padding: 10px 12px 10px;
   border-radius: 10px;
 }
