@@ -59,6 +59,11 @@
 .cal-period-trigger {
   font-variant-numeric: tabular-nums;
 }
+.cal-period-label {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
 
 .cal-week-label {
   display: inline-flex;

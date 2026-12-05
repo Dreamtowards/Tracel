@@ -167,7 +167,13 @@ export function CalendarToolbar({
           <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
             <PopoverTrigger asChild>
               <Button className="ui-date-trigger cal-period-trigger" aria-label={t("Select date")} title={t("Select date")}>
-                <span>{title}</span><ChevronDown size={13} />
+                <span className="cal-period-label">{title}</span>
+                {showWeekNumber && (
+                  <span className="cal-week-label" title={t("Week {count}", { count: weekNum })}>
+                    {`· ${weekNum}`}
+                  </span>
+                )}
+                <ChevronDown size={13} />
               </Button>
             </PopoverTrigger>
             <PopoverContent className="ui-date-popover" aria-label={t("Select date")}>
@@ -191,11 +197,6 @@ export function CalendarToolbar({
           </Button>
         </div>
 
-        {showWeekNumber && (
-          <span className="cal-week-label" title={t("Week {count}", { count: weekNum })}>
-            {`· ${weekNum}`}
-          </span>
-        )}
         <Button variant="ghost" className="cal-today-btn" onClick={onToday}>
           {t("Today")}
         </Button>
