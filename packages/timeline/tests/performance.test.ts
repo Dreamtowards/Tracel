@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inheritMetricIndex, metricSamples, metricSeries } from "../src/metricIndex";
 import { frameQueue } from "../src/frameQueue";
+import { intervalIndex } from "../src/intervalIndex";
 import { analyze } from "../src/analytics";
 import { sampleEnd, type Capture, type MetricKey, type MetricSample } from "../src/model";
 
@@ -11,6 +12,17 @@ function capture(metrics: MetricSample[], samplePeriod = 2): Capture {
 }
 const sample = (time: number, end: number | undefined, values: MetricSample["values"]): MetricSample =>
   ({ time, end, values, subject: { kind: "system", id: "system" } });
+
+test("interval lookup keeps overlapping activities and matches half-open painting and hover", () => {
+  const intervals = [{ start: 0, end: 30 }, { start: 2, end: 8 }, { start: 12, end: 19 },
+    { start: 12, end: 15 }, { start: 30, end: 35 }, { start: 40, end: 50 }];
+  const index = intervalIndex(intervals);
+  for (let start = 0; start <= 50; start++) {
+    const end = start + 4;
+    assert.deepEqual([...index.between({ start, end })], intervals.filter(item => item.start < end && item.end > start));
+    assert.equal(index.at(start), intervals.find(item => item.start <= start && item.end > start));
+  }
+});
 
 test("metric index preserves half-open boundaries, long overlapping intervals, duplicate times, zeros and gaps", () => {
   const data = capture([

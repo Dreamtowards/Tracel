@@ -2,7 +2,10 @@
 mod compact;
 mod history;
 mod intervals;
-pub use history::{overview as history_overview, HistoryDay, HistoryOverview};
+pub use history::{
+    overview as history_overview, preview as history_cpu_preview, HistoryCpuPreview, HistoryDay,
+    HistoryOverview,
+};
 mod sqlite;
 pub use intervals::{Interval, StateIntervals};
 pub use sqlite::{ArchivePage, SqliteStore, StoredObservation};
@@ -41,6 +44,10 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 7,
         sql: include_str!("../migrations/0007_compact_metrics.sql"),
+    },
+    Migration {
+        version: 8,
+        sql: include_str!("../migrations/0008_error_sets.sql"),
     },
 ];
 

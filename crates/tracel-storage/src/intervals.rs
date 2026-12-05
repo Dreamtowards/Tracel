@@ -103,7 +103,8 @@ pub fn write(
     s: &SystemObservation,
     original_id: Option<i64>,
     allow_continuation: bool,
-) -> Result<(), String> {
+    compact: bool,
+) -> Result<i64, String> {
     let integer = |v: u64| {
         i64::try_from(v).map_err(|_| "Value exceeds SQLite signed integer range".to_string())
     };
@@ -142,10 +143,33 @@ pub fn write(
         }
     }
     let activity = s.activity.as_ref();
-    db.execute("INSERT INTO system_samples(id,captured_at_ms,interval_start_ms,cpu_percent,memory_used_bytes,memory_total_bytes,network_receive,network_send,disk_read,disk_write,audio_peak,errors_json,activity_present,background_observed,idle_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)", params![original_id,start,interval,s.cpu_percent,s.memory_used_bytes.map(integer).transpose()?,s.memory_total_bytes.map(integer).transpose()?,s.network_receive_bytes_per_second,s.network_send_bytes_per_second,s.disk_read_bytes_per_second,s.disk_write_bytes_per_second,s.audio_peak_percent,serde_json::to_string(&s.errors).map_err(|e|e.to_string())?,activity.is_some(),activity.is_some_and(|a|a.background.is_some()),activity.and_then(|a|a.idle_ms).map(integer).transpose()?]).map_err(|e|e.to_string())?;
+    let background_observed = activity.is_some_and(|a| a.background.is_some());
+    let idle = activity.and_then(|a| a.idle_ms).map(integer).transpose()?;
+    if compact {
+        let error_set = if s.errors.is_empty() {
+            None
+        } else {
+            let payload = serde_json::to_string(&s.errors).map_err(|e| e.to_string())?;
+            db.execute(
+                "INSERT INTO collector_error_sets(payload) VALUES(?1) ON CONFLICT DO NOTHING",
+                [&payload],
+            ).map_err(|e| e.to_string())?;
+            Some(db.query_row(
+                "SELECT id FROM collector_error_sets WHERE payload=?1",
+                [&payload],
+                |row| row.get::<_, i64>(0),
+            ).map_err(|e| e.to_string())?)
+        };
+        db.execute(
+            "INSERT INTO system_samples(captured_at_ms,interval_start_ms,errors_json,activity_present,background_observed,idle_ms,numeric_encoded,error_set_id) VALUES(?1,?2,'',?3,?4,?5,1,?6)",
+            params![start, interval, activity.is_some(), background_observed, idle, error_set],
+        ).map_err(|e| e.to_string())?;
+    } else {
+        db.execute("INSERT INTO system_samples(id,captured_at_ms,interval_start_ms,cpu_percent,memory_used_bytes,memory_total_bytes,network_receive,network_send,disk_read,disk_write,audio_peak,errors_json,activity_present,background_observed,idle_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)", params![original_id,start,interval,s.cpu_percent,s.memory_used_bytes.map(integer).transpose()?,s.memory_total_bytes.map(integer).transpose()?,s.network_receive_bytes_per_second,s.network_send_bytes_per_second,s.disk_read_bytes_per_second,s.disk_write_bytes_per_second,s.audio_peak_percent,serde_json::to_string(&s.errors).map_err(|e|e.to_string())?,activity.is_some(),background_observed,idle]).map_err(|e|e.to_string())?;
+    }
     let id = db.last_insert_rowid();
     // Legacy migration 4 has no input column; old observations always have None.
-    if s.audio_input_peak_percent.is_some() {
+    if !compact && s.audio_input_peak_percent.is_some() {
         db.execute(
             "UPDATE system_samples SET audio_input_peak=?1 WHERE id=?2",
             params![s.audio_input_peak_percent, id],
@@ -153,7 +177,7 @@ pub fn write(
         .map_err(|e| e.to_string())?;
     }
     // Legacy migration 4 runs this writer before the hardware columns exist.
-    if s.cpu_frequency_mhz.is_some() || s.gpus.is_some() || s.battery.is_some() {
+    if !compact && (s.cpu_frequency_mhz.is_some() || s.gpus.is_some() || s.battery.is_some()) {
         db.execute("UPDATE system_samples SET cpu_frequency_mhz=?1,gpus_json=?2,battery_json=?3 WHERE id=?4", params![s.cpu_frequency_mhz,
             s.gpus.as_ref().map(serde_json::to_string).transpose().map_err(|e|e.to_string())?,
             s.battery.as_ref().map(serde_json::to_string).transpose().map_err(|e|e.to_string())?,id]).map_err(|e|e.to_string())?;
@@ -234,7 +258,8 @@ pub fn write(
         }
         Ok(())
     })();
-    result.map_err(|e| e.to_string())
+    result.map_err(|e| e.to_string())?;
+    Ok(id)
 }
 
 /// Convert legacy snapshots inside the same migration transaction, preserving IDs and every sample.
@@ -246,7 +271,7 @@ pub fn migrate(db: &Connection) -> Result<(), String> {
     let mut continuation = false;
     for row in rows {
         let row = row.map_err(|e| e.to_string())?;
-        write(db, &row.sample, Some(row.id as i64), continuation)?;
+        write(db, &row.sample, Some(row.id as i64), continuation, false)?;
         continuation = true;
     }
     drop(statement);

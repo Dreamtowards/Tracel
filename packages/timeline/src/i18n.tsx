@@ -29,8 +29,17 @@ export const useI18n = () => useContext(Context);
 /** Real captures use local wall-clock labels; demo formatting stays unchanged. */
 export function useCaptureTime(data: Capture | null | undefined) {
   const { locale, dateLabel } = useI18n();
-  return useMemo(() => data?.kind === "recorded" ? {
-    dateLabel: (seconds: number) => new Date(Date.parse(data.epoch) + seconds * 1000).toLocaleDateString(locale, { month: "short", day: "numeric" }),
-    clock: (seconds: number, detailed = false) => new Date(Date.parse(data.epoch) + seconds * 1000).toLocaleTimeString(locale, { hour12: false, hour: "2-digit", minute: "2-digit", ...(detailed ? { second: "2-digit" as const } : {}) }),
-  } : {dateLabel,clock}, [data?.epoch,data?.kind,locale,dateLabel]);
+  const epoch = data?.epoch, kind = data?.kind;
+  return useMemo(() => {
+    if (kind !== "recorded" || !epoch) return { dateLabel, clock };
+    const origin = Date.parse(epoch);
+    const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
+    const time = { hour12: false, hour: "2-digit", minute: "2-digit" } as const;
+    const minutes = new Intl.DateTimeFormat(locale, time);
+    const seconds = new Intl.DateTimeFormat(locale, { ...time, second: "2-digit" });
+    return {
+      dateLabel: (value: number) => date.format(new Date(origin + value * 1000)),
+      clock: (value: number, detailed = false) => (detailed ? seconds : minutes).format(new Date(origin + value * 1000)),
+    };
+  }, [epoch, kind, locale, dateLabel]);
 }

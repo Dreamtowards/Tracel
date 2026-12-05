@@ -23,7 +23,9 @@ export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("app_info");
 }
 
-export const queryTimeline = (query: { startMs: number; endMs: number; afterId: number }) => invoke<ArchivePage>("timeline_observations", query);
+export const queryTimeline = (query: { startMs: number; endMs: number; afterId: number }) =>
+  invoke<ArrayBuffer | number[]>("timeline_observations", query).then(reply =>
+    reply instanceof ArrayBuffer ? reply : Uint8Array.from(reply).buffer);
 
 export const getCollectionStatus = () => invoke<CollectionStatus>("collection_status");
 export const setCollectionSettings = (settings: CollectionSettings) => invoke<CollectionStatus>("set_collection_settings", { settings });

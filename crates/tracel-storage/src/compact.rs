@@ -278,8 +278,6 @@ impl Block {
         if let (Some(first), Some(last)) = (self.rows.first(), self.rows.last()) {
             db.execute("INSERT INTO numeric_blocks(first_id,last_id,payload) VALUES(?1,?2,?3) ON CONFLICT(first_id) DO UPDATE SET last_id=excluded.last_id,payload=excluded.payload",
                 params![first.id as i64,last.id as i64,self.encode()?]).map_err(|e|e.to_string())?;
-            db.execute(CLEAR, params![first.id as i64, last.id as i64])
-                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }
@@ -481,6 +479,8 @@ pub(crate) fn migrate(db: &Connection) -> Result<(), String> {
             block.push(db, row.id, &row.sample)?;
         }
         block.flush(db)?;
+        db.execute(CLEAR, params![block.rows[0].id as i64, cursor])
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -496,9 +496,10 @@ pub(crate) fn verify_legacy(db: &Connection, path: &std::path::Path) -> Result<(
     if version != 6 {
         return Err("Verification source must be a schema-6 archive".into());
     }
-    let sql="SELECT id,captured_at_ms,interval_start_ms,cpu_percent,memory_used_bytes,memory_total_bytes,network_receive,network_send,disk_read,disk_write,audio_peak,NULL,errors_json,NULL,NULL,NULL,0,cpu_frequency_mhz,gpus_json,battery_json,audio_input_peak FROM system_samples ORDER BY id";
-    let mut source = old.prepare(sql).map_err(|e| e.to_string())?;
-    let mut target = db.prepare(sql).map_err(|e| e.to_string())?;
+    let observations = |errors, join| format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.cpu_percent,s.memory_used_bytes,s.memory_total_bytes,s.network_receive,s.network_send,s.disk_read,s.disk_write,s.audio_peak,NULL,{errors},NULL,NULL,NULL,0,s.cpu_frequency_mhz,s.gpus_json,s.battery_json,s.audio_input_peak FROM system_samples s {join} ORDER BY s.id");
+    let (errors, join) = super::sqlite::error_columns(db)?;
+    let mut source = old.prepare(&observations("s.errors_json", "")).map_err(|e| e.to_string())?;
+    let mut target = db.prepare(&observations(errors, join)).map_err(|e| e.to_string())?;
     let mut originals = source
         .query_map([], super::sqlite::decode)
         .map_err(|e| e.to_string())?;
@@ -562,9 +563,10 @@ pub(crate) fn verify_legacy(db: &Connection, path: &std::path::Path) -> Result<(
         }
     }
     // Fields intentionally outside the numeric codec must also remain identical.
-    for sql in ["SELECT id,captured_at_ms,interval_start_ms,activity_present,background_observed,idle_ms,errors_json FROM system_samples ORDER BY id"] {
-        let mut source=old.prepare(sql).map_err(|e|e.to_string())?;
-        let mut target=db.prepare(sql).map_err(|e|e.to_string())?;
+    {
+        let metadata = |errors, join| format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.activity_present,s.background_observed,s.idle_ms,{errors} FROM system_samples s {join} ORDER BY s.id");
+        let mut source=old.prepare(&metadata("s.errors_json", "")).map_err(|e|e.to_string())?;
+        let mut target=db.prepare(&metadata(errors, join)).map_err(|e|e.to_string())?;
         let decode=|r:&rusqlite::Row<'_>|(0..7).map(|i|r.get::<_,rusqlite::types::Value>(i)).collect::<rusqlite::Result<Vec<_>>>();
         let mut originals=source.query_map([],decode).map_err(|e|e.to_string())?;
         let mut actuals=target.query_map([],decode).map_err(|e|e.to_string())?;
@@ -674,6 +676,43 @@ mod tests {
         s
     }
     #[test]
+    fn schema_seven_errors_round_trip_and_new_samples_reuse_the_same_set() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let db = Connection::open(&path).unwrap();
+        for migration in MIGRATIONS.iter().take(7) {
+            db.execute_batch(migration.sql).unwrap();
+        }
+        db.pragma_update(None, "user_version", 7).unwrap();
+        let mut rows: Vec<_> = (0..5).map(sample).collect();
+        let repeated = vec!["重复的采集错误".into(), "GPU counter unavailable".into()];
+        for index in [0, 2, 4] {
+            rows[index].errors = repeated.clone();
+        }
+        for row in &rows[..4] {
+            crate::intervals::write(&db, row, None, false, false).unwrap();
+        }
+        migrate(&db).unwrap();
+        drop(db);
+        let before = SqliteStore::query(&path, 0, 25000, 0).unwrap();
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.append(&rows[4..]).unwrap();
+        let after = SqliteStore::query_timeline(&path, 0, 25000, 0).unwrap();
+        for (old, new) in before.observations.iter().zip(&after.observations) {
+            assert_eq!(old.id, new.id);
+            assert_eq!(old.sample, new.sample);
+        }
+        assert_eq!(store.recent().unwrap(), rows.into_iter().map(archived).collect::<Vec<_>>());
+        let db = Connection::open(path).unwrap();
+        let references: (i64, i64) = db.query_row(
+            "SELECT COUNT(error_set_id), COUNT(DISTINCT error_set_id) FROM system_samples",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        assert_eq!(references, (3, 1));
+    }
+
+    #[test]
     fn small_deltas_round_trip_exactly_across_blocks_restart_gaps_and_cursors() {
         let fixture = Fixture::new();
         let rows: Vec<_> = (0..700).map(sample).collect();
@@ -728,7 +767,7 @@ mod tests {
         let rows: Vec<_> = (1..600).map(sample).collect();
         db.execute_batch("BEGIN").unwrap();
         for (i, s) in rows.iter().enumerate() {
-            crate::intervals::write(&db, s, Some(i as i64 * 2 + 1), i > 0).unwrap();
+            crate::intervals::write(&db, s, Some(i as i64 * 2 + 1), i > 0, false).unwrap();
         }
         db.execute_batch("COMMIT").unwrap();
         drop(db);
@@ -777,7 +816,7 @@ mod tests {
         db.pragma_update(None, "user_version", 6).unwrap();
         db.execute_batch("BEGIN").unwrap();
         for i in 0..260 {
-            crate::intervals::write(&db, &sample(i), None, i > 0).unwrap();
+            crate::intervals::write(&db, &sample(i), None, i > 0, false).unwrap();
         }
         db.execute(
             "UPDATE system_samples SET gpus_json='broken' WHERE id=260",

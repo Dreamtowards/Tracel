@@ -78,7 +78,11 @@ Web quota records use UTC Unix milliseconds, stable account IDs and independent 
 
 The Web adapter converts UTC timestamps to Capture epoch-relative seconds, sets a five-minute support limit, and supplies `metricGroups`, `metricOverrides` and `metricMarkers`. Shared Activity/desktop contracts are additive and existing system captures are unchanged. Quota range statistics use original samples and show coverage, boundary readings and minimum; changes include resets and are not presented as consumption. Completed reset markers are hidden in the quota presentation while source events remain available.
 
-## Compact numeric archive, schema 7 (current)
+## Shared collector errors, schema 8
+
+Identical nonempty collector-error arrays are stored once in `collector_error_sets`. A sample references its array by ID and still returns the original messages, in order, in archive reads. The transactional upgrade preserves sample IDs, timestamps, numeric blocks and state intervals. It drops the unused process-first presence index and preserves the time and tail indexes. New observations write directly to the compact numeric representation. Freed SQLite pages are available for reuse, and offline maintenance can return them to the filesystem. See [storage compaction](storage-compaction.md).
+
+## Compact numeric archive, schema 7
 
 Desktop 0.2.24 retires GPU engine history; adapter utilization and dedicated/shared memory remain. `gpu_adapters` interns identity/name pairs. All numeric observations are losslessly delta-coded and compressed in `numeric_blocks` of at most 256 rows. Original sample IDs, UTC timestamps, interval starts, missing/zero distinctions, errors and state tables are preserved. Identical values reuse a baseline; small CPU/GPU (0.1 percentage point) and RAM/VRAM (1 MiB) changes use exact residuals rather than being dropped. All numeric values, peaks and partial-range statistics remain recoverable. Legacy numeric/JSON columns become NULL after conversion; `numeric_encoded` identifies converted rows. Query DTOs remain compatible, with empty archived engine arrays. Startup backs up pre-7 archives before transactional migration. VACUUM is explicit offline maintenance, not automatic startup work. See [storage compaction](storage-compaction.md). Schema 4–6 descriptions below document the older physical layout.
 

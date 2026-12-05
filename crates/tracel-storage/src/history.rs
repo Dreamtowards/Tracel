@@ -22,6 +22,14 @@ pub struct HistoryOverview {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct HistoryCpuPreview {
+    pub cpu: Vec<HistoryCpuBucket>,
+    pub first_at_ms: Option<u64>,
+    pub last_at_ms: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct HistoryCpuBucket {
     pub start_ms: u64,
     pub end_ms: u64,
@@ -73,7 +81,7 @@ fn cpu_preview(db: &Connection, start: u64, end: u64) -> Result<Vec<HistoryCpuBu
     let step = (end - start).div_ceil(BIN_COUNT).max(1);
     let mut bins: Vec<CpuBin> = (0..BIN_COUNT).map(|_| CpuBin::default()).collect();
     // CPU measures the preceding confirmed interval, bounded to six seconds like Timeline.
-    let mut statement = db.prepare("SELECT captured_at_ms,interval_start_ms,cpu_percent,id FROM system_samples WHERE captured_at_ms>?1 AND captured_at_ms<?2 ORDER BY interval_start_ms,captured_at_ms,id").map_err(|e| e.to_string())?;
+    let mut statement = db.prepare("SELECT captured_at_ms,interval_start_ms,cpu_percent,id FROM system_samples WHERE captured_at_ms>?1 AND captured_at_ms<?2 AND interval_start_ms>=captured_at_ms-6000 ORDER BY interval_start_ms,captured_at_ms,id").map_err(|e| e.to_string())?;
     let mut reader = super::compact::Reader::new(db);
     let mut rows = statement
         .query(params![
@@ -120,6 +128,42 @@ fn cpu_preview(db: &Connection, start: u64, end: u64) -> Result<Vec<HistoryCpuBu
         .collect())
 }
 
+fn open_reader(path: &Path) -> Result<Connection, String> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| e.to_string())?;
+    db.busy_timeout(Duration::from_secs(2))
+        .map_err(|e| e.to_string())?;
+    Ok(db)
+}
+
+fn archive_bounds(db: &Connection) -> Result<(Option<u64>, Option<u64>), String> {
+    db.query_row(
+        "SELECT (SELECT MIN(captured_at_ms) FROM system_samples),(SELECT MAX(captured_at_ms) FROM system_samples)",
+        [],
+        |row| {
+            let start: Option<i64> = row.get(0)?;
+            let end: Option<i64> = row.get(1)?;
+            Ok((start.map(|value| value as u64), end.map(|value| value as u64)))
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// The interactive overview only needs the CPU curve and archive bounds.
+pub fn preview(path: &Path, start: u64, end: u64) -> Result<HistoryCpuPreview, String> {
+    if start >= end || end > i64::MAX as u64 {
+        return Err("Invalid CPU preview range".into());
+    }
+    let db = open_reader(path)?;
+    let db = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    let (first_at_ms, last_at_ms) = archive_bounds(&db)?;
+    Ok(HistoryCpuPreview {
+        cpu: cpu_preview(&db, start, end)?,
+        first_at_ms,
+        last_at_ms,
+    })
+}
+
 pub fn overview(path: &Path, days: &[(u64, u64)]) -> Result<HistoryOverview, String> {
     if days.is_empty()
         || days.len() > 31
@@ -128,18 +172,9 @@ pub fn overview(path: &Path, days: &[(u64, u64)]) -> Result<HistoryOverview, Str
     {
         return Err("Overview requires up to 31 ordered time ranges".into());
     }
-    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| e.to_string())?;
-    db.busy_timeout(Duration::from_secs(2))
-        .map_err(|e| e.to_string())?;
+    let db = open_reader(path)?;
     let db = db.unchecked_transaction().map_err(|e| e.to_string())?;
-    let (first_at_ms, last_at_ms) = db
-        .query_row(
-            "SELECT (SELECT MIN(captured_at_ms) FROM system_samples),(SELECT MAX(captured_at_ms) FROM system_samples)",
-            [],
-            |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?)),
-        )
-        .map_err(|e| e.to_string())?;
+    let (first_at_ms, last_at_ms) = archive_bounds(&db)?;
     let mut result = Vec::new();
     for &(start, end) in days {
         let foreground: i64 = db.query_row("SELECT COALESCE(SUM(MIN(end_ms,?2)-MAX(start_ms,?1)),0) FROM foreground_intervals WHERE start_ms<?2 AND end_ms>?1",params![start as i64,end as i64],|r|r.get(0)).map_err(|e|e.to_string())?;
@@ -156,7 +191,7 @@ pub fn overview(path: &Path, days: &[(u64, u64)]) -> Result<HistoryOverview, Str
     Ok(HistoryOverview {
         cpu: cpu_preview(&db, days[0].0, days.last().unwrap().1)?,
         days: result,
-        first_at_ms: first_at_ms.map(|n| n as u64),
-        last_at_ms: last_at_ms.map(|n| n as u64),
+        first_at_ms,
+        last_at_ms,
     })
 }

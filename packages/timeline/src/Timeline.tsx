@@ -8,6 +8,7 @@ import type { TimelineAppearance } from "./DisplaySettings";
 import { CurrentTimeLine } from "./CurrentTimeLine";
 import { placeMarkerLabels } from "./markerLabels";
 import { foregroundAppIntervals } from "./foreground";
+import { intervalIndex } from "./intervalIndex";
 import { metricSamples } from "./metricIndex";
 import { frameQueue } from "./frameQueue";
 import { compactCalendarDate, overviewCalendarTicks } from "./overview";
@@ -118,10 +119,11 @@ export function Timeline({
   const [expanded, setExpanded] = useState<string[]>(["foreground"]);
   const [heights, setHeights] = useState<Record<string, number>>({});
   const [width, setWidth] = useState(900);
-  const [viewport, setViewport] = useState({ top: 0, bottom: Infinity });
+  const [viewport, setViewport] = useState({ top: 0, bottom: 700 });
   const pointerFrames = useMemo(() => frameQueue(), []);
   useEffect(() => () => pointerFrames.clear(), [pointerFrames]);
   const host = useRef<HTMLDivElement>(null),
+    surface = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     cursor = useRef<HTMLDivElement>(null),
     tip = useRef<HTMLDivElement>(null);
@@ -135,9 +137,21 @@ export function Timeline({
     pan: boolean;
     moved: boolean;
   } | null>(null);
-  const presenceApps = useMemo(() => data.apps.filter((app) =>
-    data.background.some((interval) => interval.appId === app.id)), [data]);
-  const foregroundApps = useMemo(() => foregroundAppIntervals(data.activity, data.apps), [data.activity, data.apps]);
+  const apps = useMemo(() => new Map(data.apps.map(app => [app.id, app])), [data.apps]);
+  const presence = useMemo(() => {
+    const groups = new Map<string, Capture["background"]>();
+    for (const interval of data.background) {
+      const group = groups.get(interval.appId);
+      if (group) group.push(interval);
+      else groups.set(interval.appId, [interval]);
+    }
+    return new Map([...groups].map(([id, intervals]) => [id, intervalIndex(intervals)]));
+  }, [data.background]);
+  const presenceApps = useMemo(() => data.apps.filter(app => presence.has(app.id)), [data.apps, presence]);
+  const foreground = useMemo(() => intervalIndex(foregroundAppIntervals(data.activity, data.apps)), [data.activity, data.apps]);
+  const activity = useMemo(() => intervalIndex(data.activity), [data.activity]);
+  const idle = useMemo(() => intervalIndex(data.afk), [data.afk]);
+  const media = useMemo(() => intervalIndex(data.media), [data.media]);
   const tracks = useMemo(() => {
     let all: Track[] = [
       {
@@ -291,6 +305,9 @@ export function Timeline({
     });
   }, [closed, expanded, heights, data, appearance, presenceApps, hiddenSources]);
   const totalHeight = tracks.reduce((s, t) => s + t.height, 32);
+  const paintTop = Math.min(totalHeight - 1, Math.max(0, viewport.top - 64));
+  const paintEnd = Math.min(totalHeight, Math.max(paintTop + 1, viewport.bottom + 64));
+  const paintHeight = paintEnd - paintTop;
   const toggle = (id: string, group: boolean) =>
     (group ? setClosed : setExpanded)((previous) =>
       previous.includes(id)
@@ -338,13 +355,13 @@ export function Timeline({
       const scale = element.getBoundingClientRect().width / width || 1;
       const dpr = (window.devicePixelRatio || 1) * scale;
       const pixelWidth = Math.max(1, Math.round(width * dpr));
-      const pixelHeight = Math.max(1, Math.round(totalHeight * dpr));
+      const pixelHeight = Math.max(1, Math.round(paintHeight * dpr));
       if (element.width !== pixelWidth) element.width = pixelWidth;
       if (element.height !== pixelHeight) element.height = pixelHeight;
       const ctx = element.getContext("2d")!;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, -paintTop * dpr);
       ctx.fillStyle = palette.background;
-      ctx.fillRect(0, 0, width, totalHeight);
+      ctx.fillRect(0, paintTop, width, paintHeight);
       const span = view.end - view.start;
       const x = (t: number) => ((t - view.start) / span) * width;
       const rect = (
@@ -404,8 +421,8 @@ export function Timeline({
         const px = Math.round(x(time)) + 0.5;
         ctx.strokeStyle = color;
         ctx.beginPath();
-        ctx.moveTo(px, top);
-        ctx.lineTo(px, totalHeight);
+        ctx.moveTo(px, Math.max(top, paintTop));
+        ctx.lineTo(px, paintEnd);
         ctx.stroke();
       };
       const useDateTicks = calendarAxis && span >= 2 * DAY;
@@ -446,7 +463,7 @@ export function Timeline({
       }
       for (const row of tracks) {
         const { y, height } = row;
-        if (y + height < viewport.top - 64 || y > viewport.bottom + 64) continue;
+        if (y + height < paintTop || y > paintEnd) continue;
         const pad = Math.min(appearance.padding, Math.max(0, (height - 8) / 2));
         ctx.strokeStyle = palette.divider;
         ctx.beginPath();
@@ -469,34 +486,28 @@ export function Timeline({
           continue;
         }
         if (row.kind === "app" || row.kind === "context") {
-          const intervals = data.activity.filter((a) => overlap(a, view) > 0);
-          const appIntervals = foregroundApps.filter((a) => overlap(a, view) > 0);
           // At week scale, pixel buckets merge tiny switches into a dominant app.
           if (span > DAY * 2 && row.kind === "app") {
             for (let px = 0; px < width; px += 4) {
               const bucket = {
                 start: view.start + (px / width) * span,
-                end: view.start + ((px + 4) / width) * span,
+                end: view.start + (Math.min(width, px + 4) / width) * span,
               };
-              const event = appIntervals.reduce<
-                (typeof appIntervals)[number] | undefined
-              >(
-                (best, a) =>
-                  overlap(a, bucket) > (best ? overlap(best, bucket) : 0)
-                    ? a
-                    : best,
-                undefined,
-              );
-              if (event) {
+              let appId: string | undefined, best = 0;
+              for (const interval of foreground.between(bucket)) {
+                const covered = overlap(interval, bucket);
+                if (covered > best) { best = covered; appId = interval.appId; }
+              }
+              if (appId) {
                 ctx.fillStyle =
-                  data.apps.find((a) => a.id === event.appId)!.color +
-                  (focus && focus !== event.appId && !focusIds?.includes(event.appId) ? "33" : "bb");
+                  apps.get(appId)!.color +
+                  (focus && focus !== appId && !focusIds?.includes(appId) ? "33" : "bb");
                 ctx.fillRect(px, y + pad, 4, height - pad * 2);
               }
             }
           } else if (row.kind === "app") {
-            for (const event of appIntervals) {
-              const app = data.apps.find((a) => a.id === event.appId)!;
+            for (const event of foreground.between(view)) {
+              const app = apps.get(event.appId)!;
               ctx.globalAlpha = focus && focus !== app.id && !focusIds?.includes(app.id) ? 0.22 : 1;
               const label =
                 appearance.durationLabels &&
@@ -519,8 +530,8 @@ export function Timeline({
               ctx.globalAlpha = 1;
             }
           } else {
-            for (const event of intervals) {
-              const app = data.apps.find((a) => a.id === event.appId)!;
+            for (const event of activity.between(view)) {
+              const app = apps.get(event.appId)!;
               ctx.globalAlpha = focus && focus !== app.id && !focusIds?.includes(app.id) ? 0.22 : 1;
               for (const context of event.contexts)
                   rect(
@@ -540,33 +551,29 @@ export function Timeline({
         if (row.kind === "background") {
           const barHeight = Math.max(1, Math.min(5, height - pad * 2));
           if (row.appId)
-            for (const lifetime of data.background.filter(
-              (b) => b.appId === row.appId,
-            ))
+            for (const lifetime of presence.get(row.appId)?.between(view) ?? [])
               rect(
                 lifetime,
                 y + (height - barHeight) / 2,
                 barHeight,
-                data.apps.find((a) => a.id === row.appId)!.color + "99",
+                apps.get(row.appId)!.color + "99",
               );
           else {
             const stripe = (height - pad * 2) / Math.max(1, presenceApps.length);
             presenceApps.forEach((app, index) => {
               const top = y + pad + index * stripe;
               ctx.globalAlpha = focus && focus !== app.id && !focusIds?.includes(app.id) ? 0.25 : 1;
-              for (const lifetime of data.background.filter(
-                (b) => b.appId === app.id,
-              ))
+              for (const lifetime of presence.get(app.id)?.between(view) ?? [])
                 rect(lifetime, top, Math.max(1, stripe - 1), app.color + "bd");
               ctx.globalAlpha = 1;
             });
           }
         }
         if (row.kind === "afk")
-          for (const event of data.afk)
+          for (const event of idle.between(view))
             rect(event, y + pad, height - pad * 2, "#bba16d77", "AFK");
         if (row.kind === "media")
-          for (const event of data.media) {
+          for (const event of media.between(view)) {
             const paused = event.state === "paused";
             const barHeight = paused ? Math.min(4, height - pad * 2) : height - pad * 2;
             rect(
@@ -584,26 +591,21 @@ export function Timeline({
               bottom = y + height - Math.max(2, pad),
               h = bottom - top;
             // One time-weighted value per pixel; the fill and outline use the same curve.
-            const buckets = new Map<
-              number,
-              { total: number; weight: number }
-            >();
+            const totals = new Float64Array(Math.ceil(width)), weights = new Float64Array(totals.length);
             for (const sample of metricSamples(data, key, view)) {
               const value = sample.values?.[key];
-              if (sampleEnd(sample,data.samplePeriod) <= view.start || value == null || !Number.isFinite(value)) continue;
-              const left = Math.max(0, Math.floor(x(sample.time))),
-                right = Math.min(
-                  width - 1,
-                  Math.ceil(x(sampleEnd(sample,data.samplePeriod))) - 1,
-                );
+              const end = sampleEnd(sample, data.samplePeriod);
+              if (end <= view.start || value == null || !Number.isFinite(value)) continue;
+              const startX = x(sample.time), endX = x(end);
+              const left = Math.max(0, Math.floor(startX)),
+                right = Math.min(totals.length - 1, Math.ceil(endX) - 1);
               for (let px = left; px <= right; px++) {
-                const old = buckets.get(px);
-                const weight = Math.max(0, Math.min(px + 1, x(sampleEnd(sample,data.samplePeriod))) - Math.max(px, x(sample.time)));
+                const weight = Math.max(0, Math.min(px + 1, endX, width) - Math.max(px, startX));
                 if (!weight) continue;
                 const displayed=sample.interpolation?metricDisplayMean(sample,key,
-                  Math.max(sample.time,view.start+px/width*span),Math.min(sampleEnd(sample,data.samplePeriod),view.start+(px+1)/width*span))??value:value;
-                if (old) { old.total += displayed * weight; old.weight += weight; }
-                else buckets.set(px, { total: displayed * weight, weight });
+                  Math.max(sample.time,view.start+px/width*span),Math.min(end,view.start+(px+1)/width*span))??value:value;
+                totals[px] += displayed * weight;
+                weights[px] += weight;
               }
             }
             ctx.strokeStyle = info.color;
@@ -623,8 +625,9 @@ export function Timeline({
               area.addPath(fill);
             };
             let previous = -2;
-            for (const [px, bucket] of buckets) {
-              const py = bottom - Math.max(0, Math.min(1, bucket.total / bucket.weight / info.max)) * h;
+            for (let px = 0; px < weights.length; px++) {
+              if (!weights[px]) continue;
+              const py = bottom - Math.max(0, Math.min(1, totals[px] / weights[px] / info.max)) * h;
               if (px !== previous + 1) {
                 finishRun();
                 run = new Path2D(); first = px;
@@ -679,10 +682,10 @@ export function Timeline({
     return () => {
       window.removeEventListener("resize", draw);
     };
-  }, [data, view, tracks, width, totalHeight, focus, focusIds, appearance, palette, duration, dateLabel, presenceApps, foregroundApps, viewport, compactMarkerLabels, calendarAxis, showWeekDividers, showAxisWeekdays, shortWeekday]);
+  }, [data, view, tracks, width, paintTop, paintHeight, paintEnd, focus, focusIds, appearance, palette, duration, dateLabel, apps, presenceApps, presence, foreground, activity, idle, media, compactMarkerLabels, calendarAxis, showWeekDividers, showAxisWeekdays, shortWeekday]);
 
   useEffect(() => {
-    const element = canvas.current!;
+    const element = surface.current!;
     const frames = frameQueue();
     let pending: Range | null = null;
     const wheel = (e: WheelEvent) => {
@@ -702,7 +705,7 @@ export function Timeline({
   }, []);
 
   function inspect(clientX: number, clientY: number) {
-    const rect = canvas.current!.getBoundingClientRect();
+    const rect = surface.current!.getBoundingClientRect();
     const px = Math.max(0, Math.min(rect.width, clientX - rect.left));
     const time = view.start + (px / rect.width) * (view.end - view.start);
     const localX = px * width / rect.width;
@@ -710,7 +713,7 @@ export function Timeline({
     const row = tracks.find(
       (t) => localY >= t.y && localY < t.y + t.height,
     );
-    const event = data.activity.find((a) => a.start <= time && a.end > time);
+    const event = activity.at(time);
     if (tip.current) tip.current.style.display = "none";
     if (cursor.current) {
       cursor.current.style.display = "block";
@@ -731,12 +734,12 @@ export function Timeline({
       const intervalTiming = (interval: Range) =>
         `${compactDuration(interval.end - interval.start)} · ${clock(interval.start, true)} — ${clock(interval.end, true)} · ${tooltipDate(interval.start)}${tooltipDate(interval.end) !== tooltipDate(interval.start) ? ` — ${tooltipDate(interval.end)}` : ""}`;
       if ((row.kind === "app" || row.kind === "context") && event) {
-        const app = data.apps.find((a) => a.id === event.appId)!;
+        const app = apps.get(event.appId)!;
         const context = event.contexts.find(
           (c) => c.start <= time && c.end > time,
         );
         const interval = row.kind === "context" ? context ?? event
-          : foregroundApps.find((a) => a.start <= time && a.end > time) ?? event;
+          : foreground.at(time) ?? event;
         title = app.name;
         executable = app.exe;
         timing = intervalTiming(interval);
@@ -768,17 +771,17 @@ export function Timeline({
         }
       }
       else if (row.kind === "media") {
-        const media = data.media.find((m) => m.start <= time && m.end > time);
-        if (media) { timing = intervalTiming(media); title = t(media.state === "paused" ? "Paused" : "Now playing"); }
-        lines += media
-          ? `\n${media.title}\n${media.artist}\n${data.apps.find((a) => a.id === media.appId)?.name} · ${t(media.state)}`
+        const event = media.at(time);
+        if (event) { timing = intervalTiming(event); title = t(event.state === "paused" ? "Paused" : "Now playing"); }
+        lines += event
+          ? `\n${event.title}\n${event.artist}\n${apps.get(event.appId)?.name} · ${t(event.state)}`
           : "\n" + t("No media session");
       } else if (row.kind === "afk") {
-        const idle = data.afk.find((a) => a.start <= time && a.end > time);
-        if (idle) timing = intervalTiming(idle);
+        const event = idle.at(time);
+        if (event) timing = intervalTiming(event);
         lines +=
           "\n" +
-          (idle?.reason ?? t("Not idle"));
+          (event?.reason ?? t("Not idle"));
       }
       else if (row.kind === "background") {
         // In the overview, resolve the stripe under the pointer; expanded rows have their own app ID.
@@ -786,8 +789,8 @@ export function Timeline({
         const offset = localY - row.y - appearance.padding;
         const appId = row.appId ?? (offset >= 0 && offset < row.height - appearance.padding * 2
           ? presenceApps[Math.floor(offset / stripe)]?.id : undefined);
-        const app = data.apps.find((a) => a.id === appId);
-        const interval = data.background.find((b) => b.appId === appId && b.start <= time && b.end > time);
+        const app = appId ? apps.get(appId) : undefined;
+        const interval = appId ? presence.get(appId)?.at(time) : undefined;
         if (!app || !interval) return { time, event, row };
         title = app.name;
         executable = app.exe;
@@ -827,7 +830,7 @@ export function Timeline({
       if (Math.abs(clientX - current.x) > 3) current.moved = true;
       if (!current.moved) return;
       const delta =
-        ((clientX - current.x) / canvas.current!.getBoundingClientRect().width) *
+        ((clientX - current.x) / surface.current!.getBoundingClientRect().width) *
         (current.view.end - current.view.start);
       if (current.pan)
         onView(
@@ -900,7 +903,7 @@ export function Timeline({
                   style={{
                     background: row.keys
                       ? getMetricInfo(data,row.keys[0]).color
-                      : (data.apps.find((app) => app.id === row.appId)?.color ??
+                      : ((row.appId ? apps.get(row.appId)?.color : undefined) ??
                         "#78868c"),
                   }}
                 />
@@ -987,8 +990,10 @@ export function Timeline({
             const next = event.key === "ArrowLeft" ? LABEL - 8 : event.key === "ArrowRight" ? LABEL + 8 : event.key === "Home" ? 128 : event.key === "End" ? maximumLabelWidth : null;
             if (next !== null) { event.preventDefault(); setLabelWidth(Math.max(128, Math.min(maximumLabelWidth, next))); }
           }} />
-        <canvas
-          ref={canvas}
+        <div
+          ref={surface}
+          className="tx-timeline-surface"
+          role="group"
           style={{
             marginLeft: LABEL,
             width,
@@ -1076,7 +1081,9 @@ export function Timeline({
             if (cursor.current) cursor.current.style.display = "none";
             if (tip.current) tip.current.style.display = "none";
           }}
-        />
+        >
+          <canvas ref={canvas} aria-hidden="true" style={{ top: paintTop, width, height: paintHeight }} />
+        </div>
         {markerLabels.map(({ marker, rowId, x, y, iconOnly }) => {
           const Icon = marker.icon && markerIcons[marker.icon];
           return <span key={`${rowId}:${marker.id}`} aria-hidden="true" className="tx-metric-marker-label"

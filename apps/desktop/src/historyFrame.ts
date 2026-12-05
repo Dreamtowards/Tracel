@@ -5,6 +5,27 @@ import type { ArchivePage } from "./native";
 import type { GpuDisplayOptions } from "./gpuNames";
 import type { Range } from "@tracel/timeline/model";
 
+/** A dense query may be split by the native response guard, with overlap for sample support. */
+export function joinHistoryPages(pages: ArchivePage[]): ArchivePage {
+    if (pages.length === 1) return pages[0];
+    const observations = [...new Map(pages.flatMap(page => page.observations.map(row => [row.id, row] as const))).values()];
+    function join<T extends { id: number; startMs: number; endMs: number }>(lists: (T[] | undefined)[]): T[] {
+        return [...new Map(lists.flatMap(list => (list ?? []).map(interval =>
+            [`${interval.id}:${interval.startMs}:${interval.endMs}`, interval] as const))).values()];
+    }
+    return {
+        ...pages[pages.length - 1],
+        firstAtMs: pages.find(page => page.firstAtMs != null)?.firstAtMs ?? null,
+        observations,
+        intervals: {
+            apps: join(pages.map(page => page.intervals?.apps)),
+            foreground: join(pages.map(page => page.intervals?.foreground)),
+            media: join(pages.map(page => page.intervals?.media)),
+            idle: join(pages.map(page => page.intervals?.idle)),
+        },
+    };
+}
+
 /** Each page is one authoritative numeric + state snapshot, including state-only updates. */
 export function projectHistoryFrame(page: ArchivePage, range: Range, {
     now, budget, coarse, options, analysisRange = range,

@@ -99,18 +99,7 @@ impl SqliteStore {
         let mut continuation = self.continuation;
         let mut numeric_tail = self.numeric_tail.clone();
         for sample in samples {
-            // Live diagnostics may expose engines; the archive never writes their JSON.
-            let mut state_sample = sample.clone();
-            state_sample.gpus = None;
-            state_sample.battery = None;
-            super::intervals::write(&transaction, &state_sample, None, continuation)?;
-            let id: i64 = transaction
-                .query_row(
-                    "SELECT id FROM system_samples ORDER BY id DESC LIMIT 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .map_err(|e| e.to_string())?;
+            let id = super::intervals::write(&transaction, sample, None, continuation, true)?;
             numeric_tail.push(&transaction, id as u64, sample)?;
             continuation = true;
         }
@@ -206,7 +195,8 @@ impl SqliteStore {
         let connection = connection
             .unchecked_transaction()
             .map_err(|e| e.to_string())?;
-        let mut statement = connection.prepare("SELECT id,captured_at_ms,interval_start_ms,cpu_percent,memory_used_bytes,memory_total_bytes,network_receive,network_send,disk_read,disk_write,audio_peak,NULL,errors_json,NULL,NULL,NULL,0,cpu_frequency_mhz,gpus_json,battery_json,audio_input_peak FROM system_samples INDEXED BY system_samples_time WHERE id > ?1 AND captured_at_ms >= ?2 AND captured_at_ms < ?3 ORDER BY id LIMIT 50001").map_err(|e|e.to_string())?;
+        let (errors, join) = error_columns(&connection)?;
+        let mut statement = connection.prepare(&format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.cpu_percent,s.memory_used_bytes,s.memory_total_bytes,s.network_receive,s.network_send,s.disk_read,s.disk_write,s.audio_peak,NULL,{errors},NULL,NULL,NULL,0,s.cpu_frequency_mhz,s.gpus_json,s.battery_json,s.audio_input_peak FROM system_samples s INDEXED BY system_samples_time {join} WHERE s.id > ?1 AND s.captured_at_ms >= ?2 AND s.captured_at_ms < ?3 ORDER BY s.id LIMIT 50001")).map_err(|e|e.to_string())?;
         let mut observations: Vec<_> = statement
             .query_map(
                 params![
@@ -252,6 +242,17 @@ impl SqliteStore {
         })
     }
 }
+/// Read-only tools may open an archive before the Desktop writer upgrades it.
+pub(crate) fn error_columns(db: &Connection) -> Result<(&'static str, &'static str), String> {
+    let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    Ok(if version >= 8 {
+        ("CASE WHEN s.error_set_id IS NOT NULL THEN err.payload ELSE COALESCE(NULLIF(s.errors_json,''),'[]') END", "LEFT JOIN collector_error_sets err ON err.id=s.error_set_id")
+    } else {
+        ("s.errors_json", "")
+    })
+}
+
 pub(crate) fn decode(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredObservation> {
     fn json<T: serde::de::DeserializeOwned>(text: &str, column: usize) -> rusqlite::Result<T> {
         serde_json::from_str(text).map_err(|e| {
@@ -462,7 +463,7 @@ mod tests {
                 .connection
                 .pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))
                 .unwrap(),
-            7
+            MIGRATIONS.last().unwrap().version
         );
         drop(migrated);
         std::fs::remove_file(path).unwrap();

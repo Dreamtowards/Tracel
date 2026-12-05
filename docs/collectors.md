@@ -168,6 +168,8 @@ The Audio page independently scans GetSessions rather than GetCurrentSession, sh
 
 Collector APIs and cadence are unchanged by schema 4. The storage transaction converts the existing foreground, desktop-app, selected SMTC-session and idle observations into normalized intervals; unchanged state extends a tail. Numeric readings remain samples. Background-window titles are not newly queried. Process instances use the collector's PID/creation identity, while Apps groups them by executable for display. State boundaries remain estimates with two-second final support, no interpolation across missing observations or writer restarts. See data-model.md for the physical schema and migration.
 
+The two-second sampler also supplies live readings. The archive compresses exact numeric values in blocks and stores matching collector-error arrays once across observations. Each reading retains its own time and coverage.
+
 ## Microphone level
 
 A separate `audioInput` preference defaults off, including when loading older settings. Only an enabled input source under the master switch queries the default multimedia capture endpoint (`eCapture`, `eMultimedia`) through IAudioMeterInformation. Input-only collection keeps the collector COM apartment alive. Each cycle resolves the current default endpoint, so device changes are picked up on the next read. Missing devices, denied access and failed reads produce null with an Audio input error; valid zero remains zero.

@@ -557,9 +557,15 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   min-width: 500px;
   overflow: hidden;
 }
-.tx-timeline canvas {
-  display: block;
+.tx-timeline-surface {
+  position: relative;
   touch-action: none;
+}
+.tx-timeline-surface canvas {
+  position: absolute;
+  left: 0;
+  display: block;
+  pointer-events: none;
 }
 .tx-metric-marker-label {
   position: absolute;

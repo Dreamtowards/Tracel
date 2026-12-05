@@ -143,11 +143,12 @@ fn system_history(
 }
 #[tauri::command]
 async fn timeline_overview(
-    days: Vec<(u64, u64)>,
+    start_ms: u64,
+    end_ms: u64,
     state: tauri::State<'_, telemetry::Telemetry>,
-) -> Result<tracel_storage::HistoryOverview, String> {
+) -> Result<tracel_storage::HistoryCpuPreview, String> {
     let path = state.database_path();
-    tauri::async_runtime::spawn_blocking(move || tracel_storage::history_overview(&path, &days))
+    tauri::async_runtime::spawn_blocking(move || tracel_storage::history_cpu_preview(&path, start_ms, end_ms))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -157,10 +158,16 @@ async fn timeline_observations(
     end_ms: u64,
     after_id: u64,
     state: tauri::State<'_, telemetry::Telemetry>,
-) -> Result<tracel_storage::ArchivePage, String> {
+) -> Result<tauri::ipc::Response, String> {
     let path = state.database_path();
     tauri::async_runtime::spawn_blocking(move || {
-        tracel_storage::SqliteStore::query_timeline(&path, start_ms, end_ms, after_id)
+        let page = tracel_storage::SqliteStore::query_timeline(&path, start_ms, end_ms, after_id)?;
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        serde_json::to_writer(&mut encoder, &page).map_err(|error| error.to_string())?;
+        encoder
+            .finish()
+            .map(tauri::ipc::Response::new)
+            .map_err(|error| error.to_string())
     })
     .await
     .map_err(|e| e.to_string())?

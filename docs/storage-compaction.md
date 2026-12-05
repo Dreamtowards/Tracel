@@ -1,6 +1,8 @@
-# Compact Activity archive (Desktop 0.2.24 / schema 7)
+# Compact Activity archive
 
-GPU engine history is intentionally retired. Per-adapter utilization and dedicated/shared used bytes remain recorded. Live diagnostics can still read engines; the archive reader returns an empty engine list. Adapter identity/name pairs are interned in `gpu_adapters`, preserving historical names and session-specific identities without guessing across reboots.
+Schema 8 (Desktop 0.2.60) stores each distinct collector-error array once and removes an unused presence index. The upgrade preserves original sample and interval data. SQLite reuses free pages during future writes. The explicit offline VACUUM below can reclaim that space on disk. An older EXE rejects a schema-8 archive.
+
+Schema 7 (Desktop 0.2.24) retired GPU engine history. Per-adapter utilization and dedicated/shared used bytes remain recorded. Live diagnostics can still read engines; the archive reader returns an empty engine list. Adapter identity/name pairs are interned in `gpu_adapters`, preserving historical names and session-specific identities without guessing across reboots.
 
 All numeric samples (including CPU, RAM, network/disk, audio, frequency, GPU and battery) move from repeated columns/JSON into `numeric_blocks`, each holding at most 256 observations. `system_samples` retains every original ID, timestamp, interval start, error and activity flag. Existing activity/entity tables are unchanged. The old numeric columns remain NULL as migration/decoder compatibility scaffolding; they are not a second stored copy. `numeric_encoded` distinguishes encoded rows from legacy test/import rows and makes a missing block an explicit error.
 

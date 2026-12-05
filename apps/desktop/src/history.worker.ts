@@ -1,10 +1,10 @@
-import { projectHistoryFrame } from "./historyFrame";
+import { joinHistoryPages, projectHistoryFrame } from "./historyFrame";
 import type { ArchivePage } from "./native";
 import type { GpuDisplayOptions } from "./gpuNames";
 import type { Range } from "@tracel/timeline/model";
-self.onmessage = (event: MessageEvent<{
+self.onmessage = async (event: MessageEvent<{
     id: number;
-    page: ArchivePage;
+    pages: ArrayBuffer[];
     range: Range;
     analysisRange?: Range;
     now: number;
@@ -12,9 +12,14 @@ self.onmessage = (event: MessageEvent<{
     coarse: boolean;
     options: GpuDisplayOptions;
 }>) => {
-    const { id, page, range, analysisRange, now, budget, coarse, options } = event.data;
+    const { id, pages, range, analysisRange, now, budget, coarse, options } = event.data;
     try {
-        self.postMessage({ id, result: projectHistoryFrame(page, range, { now, budget, coarse, options, analysisRange }) });
+        const decoded: ArchivePage[] = [];
+        for (const bytes of pages) {
+            const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+            decoded.push(await new Response(stream).json() as ArchivePage);
+        }
+        self.postMessage({ id, result: projectHistoryFrame(joinHistoryPages(decoded), range, { now, budget, coarse, options, analysisRange }) });
     }
     catch (error) {
         self.postMessage({ id, error: String(error) });

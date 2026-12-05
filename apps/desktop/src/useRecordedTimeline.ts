@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import { startTransition, useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { nativeClient, queryTimeline, type ArchivePage } from "./native";
+import { nativeClient, queryTimeline } from "./native";
 import { dayRange, localDate } from "./recordedTimeline";
 import type { GpuDisplayOptions } from "./gpuNames";
 import { clampRange, type Capture, type Range } from "@tracel/timeline/model";
@@ -16,6 +16,7 @@ type Result = {
     firstActivity?: Capture["activity"][number];
     lastActivity?: Capture["activity"][number];
 };
+type PreviewReply = { cpu: HistoryCpuBucket[]; firstAtMs: number | null; lastAtMs: number | null };
 function blockStats(items: Result[]) {
     const stats = combineAnalyses(items.map(r => r.stats));
     for (let i = 1; i < items.length; i++) {
@@ -32,21 +33,18 @@ const seconds = (r: {
 }): Range => ({ start: r.startMs / 1000, end: r.endMs / 1000 });
 const today = () => dayRange(localDate());
 const initialView = () => ({ start: Date.now() / 1000 - 3600, end: Date.now() / 1000 + 120 });
-async function readChunk(range: Range): Promise<ArchivePage> {
+async function readChunk(range: Range, active: () => boolean): Promise<ArrayBuffer[]> {
+    if (!active()) return [];
     try {
-        return await queryTimeline({ startMs: Math.floor(range.start * 1000), endMs: Math.ceil(range.end * 1000), afterId: 0 });
+        return [await queryTimeline({ startMs: Math.floor(range.start * 1000), endMs: Math.ceil(range.end * 1000), afterId: 0 })];
     }
     catch (error) {
         if (!/too many (?:state intervals|observations)/i.test(String(error)) || range.end - range.start <= 1)
             throw error;
-        const middle = (range.start + range.end) / 2, a = await readChunk({ start: range.start, end: middle }), b = await readChunk({ start: middle, end: range.end });
-        const observations = [...new Map([...a.observations, ...b.observations].map(row => [row.id, row])).values()].sort((a, b) => a.id - b.id);
-        const join = <T extends {
-            id: number;
-            startMs: number;
-            endMs: number;
-        }>(left: T[] = [], right: T[] = []) => [...new Map([...left, ...right].map(i => [`${i.id}:${i.startMs}:${i.endMs}`, i])).values()];
-        return { ...b, observations, firstAtMs: a.firstAtMs ?? b.firstAtMs, intervals: { apps: join(a.intervals?.apps, b.intervals?.apps), foreground: join(a.intervals?.foreground, b.intervals?.foreground), media: join(a.intervals?.media, b.intervals?.media), idle: join(a.intervals?.idle, b.intervals?.idle) } };
+        const middle = (range.start + range.end) / 2;
+        const left = await readChunk({ start: range.start, end: middle }, active);
+        const right = await readChunk({ start: middle, end: range.end }, active);
+        return [...left, ...right];
     }
 }
 export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSoftwareGpus }: GpuDisplayOptions = {}) {
@@ -71,6 +69,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
     const cache = useRef(new Map<string, Result>());
     const firstSample = useRef<number | null | undefined>(undefined);
     const lastPublished = useRef<Range | null>(null);
+    const pendingPreview = useRef<Promise<PreviewReply> | null>(null);
     useEffect(() => {
         if (!nativeClient)
             return;
@@ -86,14 +85,14 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
         return () => { instance.terminate(); worker.current = null; for (const pending of waiting.current.values())
             pending.reject("History worker closed"); waiting.current.clear(); };
     }, []);
-    const project = useCallback((page: ArchivePage, range: Range, budget: number, coarse: boolean) => new Promise<Result>((resolve, reject) => {
+    const project = useCallback((pages: ArrayBuffer[], range: Range, budget: number, coarse: boolean) => new Promise<Result>((resolve, reject) => {
         if (!worker.current) {
             reject("History worker unavailable");
             return;
         }
         const id = ++serial.current;
         waiting.current.set(id, { resolve, reject });
-        worker.current.postMessage({ id, page, range, budget, coarse, now: Date.now(), options: { simplifyGpuNames, showSoftwareGpus } });
+        worker.current.postMessage({ id, pages, range, budget, coarse, now: Date.now(), options: { simplifyGpuNames, showSoftwareGpus } }, pages);
     }), [simplifyGpuNames, showSoftwareGpus]);
     useEffect(() => {
         if (!nativeClient || !visible)
@@ -102,13 +101,15 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
         let timer: ReturnType<typeof setTimeout>;
         const poll = async () => {
             try {
+                // A newer viewport supersedes any queued preview, without stacking archive scans.
+                await pendingPreview.current?.catch(() => {});
+                if (!active) return;
                 const startMs = Math.floor(previewRequest.start * 1000), endMs = Math.ceil(previewRequest.end * 1000);
-                const ranges = Array.from({ length: 7 }, (_, i) => [startMs + Math.floor((endMs-startMs)*i/7), startMs + Math.floor((endMs-startMs)*(i+1)/7)]);
-                const overview = await invoke<{
-                    cpu: HistoryCpuBucket[];
-                    firstAtMs: number | null;
-                    lastAtMs: number | null;
-                }>("timeline_overview", { days: ranges });
+                const query = invoke<PreviewReply>("timeline_overview", { startMs, endMs });
+                pendingPreview.current = query;
+                const overview = await query.finally(() => {
+                    if (pendingPreview.current === query) pendingPreview.current = null;
+                });
                 if (!active)
                     return;
                 firstSample.current = overview.firstAtMs;
@@ -163,7 +164,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
                     setAnalysis(viewAnalysis.current);
             };
             try {
-                const fetches = new Map<string, Promise<ArchivePage>>();
+                const fetches = new Map<string, Promise<ArrayBuffer[]>>();
                 const prefetch = (index: number) => {
                     const tile = tiles[index];
                     if (!tile) return;
@@ -171,7 +172,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
                     const key = `${range.start}:${range.end}:${budget}:${coarse}:${simplifyGpuNames}:${showSoftwareGpus}`;
                     const recent = tile.range.end * 1000 > Date.now() - 6000 && tile.range.start * 1000 < Date.now() + 2000;
                     if (!cache.current.has(key) || recent) {
-                        const promise = readChunk(range);
+                        const promise = readChunk(range, () => active);
                         void promise.catch(() => {});
                         fetches.set(tile.key, promise);
                     }
@@ -184,14 +185,14 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
                     const current = tile.range.end * 1000 > Date.now() - 6000 && tile.range.start * 1000 < Date.now() + 2000;
                     let result = cache.current.get(key);
                     if (!result || current) {
-                        const page = await (fetches.get(tile.key) ?? readChunk(range));
+                        const pages = await (fetches.get(tile.key) ?? readChunk(range, () => active));
                         fetches.delete(tile.key);
-                        firstSample.current = page.firstAtMs;
                         if (!active)
                             return;
-                        result = await project(page, range, budget, coarse);
+                        result = await project(pages, range, budget, coarse);
                         if (!active)
                             return;
+                        firstSample.current = result.firstAtMs;
                         // Live windows move every poll; retaining each one only accumulates obsolete pictures.
                         if (!current) cache.current.set(key, result);
                         let weight = 0;
@@ -205,7 +206,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
                     }
                     results.set(tile.key, result);
                     prefetch(index + 2);
-                    if (!hasPublished) setProgress(`${results.size}/${tiles.length}`);
+                    if (!hasPublished) startTransition(() => setProgress(`${results.size}/${tiles.length}`));
                 }
                 // Commit one complete snapshot, never a mixture of refreshed and missing tiles.
                 publish();
@@ -241,10 +242,10 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
                 const available = availableHistory(selection, firstSample.current);
                 for (const tile of available ? historyTiles(available) : []) {
                     const range = { start: Math.max(selection.start, tile.range.start), end: Math.min(selection.end, tile.range.end) };
-                    const page = await readChunk(range);
+                    const pages = await readChunk(range, () => active);
                     if (!active)
                         return;
-                    const result = await project(page, range, 1, true);
+                    const result = await project(pages, range, 1, true);
                     if (!active)
                         return;
                     results.push(result);
