@@ -21,6 +21,7 @@ import {
   type CalendarSource,
 } from "./model";
 import { formatDateKey, parseDateKey } from "./time";
+import { PrivateInput, useCalendarPrivacy } from "./CalendarPrivacy";
 
 function dateKeyToLocalDate(key: string): Date {
   const { year, month, day } = parseDateKey(key);
@@ -39,6 +40,7 @@ function CalendarSourceRow({
   onDelete: (id: string) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const { text } = useCalendarPrivacy();
   const [menuOpen, setMenuOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState(calendar.name);
   const isLocal = calendar.provider === "local";
@@ -64,8 +66,8 @@ function CalendarSourceRow({
         >
           {calendar.visible && <Check size={10} strokeWidth={3} />}
         </span>
-        <span className="cal-source-name" title={calendar.name}>
-          {calendar.name}
+        <span className="cal-source-name" title={text(calendar.name)}>
+          {text(calendar.name)}
         </span>
       </label>
 
@@ -80,7 +82,7 @@ function CalendarSourceRow({
           <button
             type="button"
             className="cal-source-more"
-            aria-label={calendar.name}
+            aria-label={text(calendar.name)}
           >
             <MoreHorizontal size={13} />
           </button>
@@ -98,7 +100,7 @@ function CalendarSourceRow({
                 setMenuOpen(false);
               }}
             >
-              <input
+              <PrivateInput
                 type="text"
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
@@ -167,6 +169,7 @@ export function CalendarSidebar({
   onDisconnectGoogle: (accountId: string) => Promise<void>;
 }) {
   const { t, locale } = useI18n();
+  const { text } = useCalendarPrivacy();
   const selectedDate = dateKeyToLocalDate(anchorDateKey);
   const [month, setMonth] = useState<Date>(selectedDate);
   const [creatingLocal, setCreatingLocal] = useState(false);
@@ -242,7 +245,7 @@ export function CalendarSidebar({
 
           {creatingLocal && (
             <form className="cal-new-cal-form" onSubmit={(e) => void handleCreate(e)}>
-              <input
+              <PrivateInput
                 type="text"
                 autoFocus
                 placeholder={t("Calendar name")}
@@ -299,8 +302,8 @@ export function CalendarSidebar({
           return (
             <section key={acc.id} className="cal-sidebar-section">
               <div className="cal-section-header">
-                <h2 title={acc.email ?? acc.displayName}>
-                  {acc.email ?? acc.displayName}
+                <h2 title={text(acc.email ?? acc.displayName)}>
+                  {text(acc.email ?? acc.displayName)}
                 </h2>
                 <button
                   type="button"

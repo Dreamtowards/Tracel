@@ -11,6 +11,7 @@ import { Check, Pencil, Repeat, RotateCcw, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEventHandler, type ReactNode, type Ref } from "react";
 import type { EventAnchorRect } from "./EventFields";
 import { layoutDaySegments } from "./layout";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
 import { EVENT_COLORS, type EventCardStyle, type EventDraft, type ExpandedEventInstance } from "./model";
 import {
   addDaysToDateKey,
@@ -215,6 +216,7 @@ export function TimeGrid({
   onDeleteEvent: (instance: ExpandedEventInstance) => void;
 }) {
   const { t, locale } = useI18n();
+  const { text } = useCalendarPrivacy();
   const scrollRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const gridColsRef = useRef<HTMLDivElement>(null);
@@ -818,7 +820,7 @@ export function TimeGrid({
                         ["--ev-fg" as string]: eventStyle === "solid" ? getContrastTextColor(displayedCreationColor) : undefined,
                       }}
                     >
-                      <span className="cal-allday-title">{creationPreview.title === "(Untitled)" ? t("New event") : creationPreview.title}</span>
+                      <span className="cal-allday-title">{text(creationPreview.title === "(Untitled)" ? t("New event") : creationPreview.title)}</span>
                     </div>
                   )
                 ))}
@@ -861,7 +863,7 @@ export function TimeGrid({
                           }}
                         >
                           {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
-                          <span className="cal-allday-title">{bar.instance.event.title}</span>
+                          <span className="cal-allday-title">{text(bar.instance.event.title)}</span>
                           {bar.instance.isRecurringInstance && <Repeat size={10} className="cal-ev-rec" />}
                           {bar.continuesAfter && <span className="cal-bar-cont">›</span>}
                         </button>,
@@ -1021,7 +1023,7 @@ export function TimeGrid({
 
                         <div className="cal-event-content">
                           <div className="cal-event-title-row">
-                            <span className="cal-event-title">{seg.instance.event.title}</span>
+                            <span className="cal-event-title">{text(seg.instance.event.title)}</span>
                             {showInlineStart && (
                               <span className="cal-event-inline-time">
                                 {`, ${formatCompactStartTime(seg.instance.startMs, viewerTz, use24Hour)}`}
@@ -1040,7 +1042,7 @@ export function TimeGrid({
                             </div>
                           )}
                           {segHeightPx >= 52 && seg.instance.event.location && (
-                            <div className="cal-event-loc">{seg.instance.event.location}</div>
+                            <div className="cal-event-loc">{text(seg.instance.event.location)}</div>
                           )}
                         </div>
 
@@ -1230,6 +1232,7 @@ function DragGhost({
   eventStyle: EventCardStyle;
   use24Hour: boolean;
 }) {
+  const { text } = useCalendarPrivacy();
   const topPct = (startMinute / 1440) * 100;
   const heightPct = Math.max(1.04, ((endMinute - startMinute) / 1440) * 100);
   const { isCompact, isTiny, isTall, showTwoLineTime } = getEventCardLayoutFlags(
@@ -1252,7 +1255,7 @@ function DragGhost({
     >
       <div className="cal-event-content">
         <div className="cal-event-title-row">
-          <span className="cal-event-title">{title}</span>
+          <span className="cal-event-title">{text(title)}</span>
           {!showTwoLineTime && (
             <span className="cal-event-inline-time">
               {`, ${formatCompactMinute(startMinute, use24Hour)}`}

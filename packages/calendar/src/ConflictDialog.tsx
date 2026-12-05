@@ -3,6 +3,7 @@ import { Button } from "@tracel/timeline/desktop/components/ui/Button";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { CalendarEvent, ConflictResolution } from "./model";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
 
 function formatSummaryTime(ev: CalendarEvent): string {
   if (ev.isAllDay) return `${ev.startDate ?? ""} → ${ev.endDate ?? ""}`;
@@ -21,6 +22,7 @@ export function ConflictDialog({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const { text } = useCalendarPrivacy();
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -61,16 +63,16 @@ export function ConflictDialog({
                 <div className="cal-conflict-cols">
                   <div>
                     <small>{t("Local version")}</small>
-                    <strong>{ev.title}</strong>
+                    <strong>{text(ev.title)}</strong>
                     <span>{formatSummaryTime(ev)}</span>
-                    {ev.location && <span>{ev.location}</span>}
+                    {ev.location && <span>{text(ev.location)}</span>}
                   </div>
                   {ev.remoteSnapshot && (
                     <div>
                       <small>{t("Remote version")}</small>
-                      <strong>{ev.remoteSnapshot.title}</strong>
+                      <strong>{text(ev.remoteSnapshot.title)}</strong>
                       <span>{formatSummaryTime(ev.remoteSnapshot)}</span>
-                      {ev.remoteSnapshot.location && <span>{ev.remoteSnapshot.location}</span>}
+                      {ev.remoteSnapshot.location && <span>{text(ev.remoteSnapshot.location)}</span>}
                     </div>
                   )}
                 </div>

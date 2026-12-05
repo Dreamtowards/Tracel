@@ -3,6 +3,7 @@ import { Button } from "@tracel/timeline/desktop/components/ui/Button";
 import { Check, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { BootstrapPayload } from "./model";
+import { PrivateInput, useCalendarPrivacy } from "./CalendarPrivacy";
 
 export function GoogleConnectDialog({
   open,
@@ -24,6 +25,7 @@ export function GoogleConnectDialog({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const { text } = useCalendarPrivacy();
   const ref = useRef<HTMLDialogElement>(null);
   const [editingConfig, setEditingConfig] = useState(false);
   const [clientId, setClientId] = useState("");
@@ -150,7 +152,7 @@ export function GoogleConnectDialog({
                 <Check size={13} />
                 <span>{sourceLabel}</span>
                 {bootstrap.oauthClientIdHint && (
-                  <code>{bootstrap.oauthClientIdHint}</code>
+                  <code>{text(bootstrap.oauthClientIdHint)}</code>
                 )}
               </div>
               <div className="cal-oauth-actions">
@@ -179,12 +181,12 @@ export function GoogleConnectDialog({
               {bootstrap.oauthConfigured && (
                 <div className="cal-oauth-current-hint">
                   <span>{`${t("Active OAuth client")}: ${sourceLabel}`}</span>
-                  {bootstrap.oauthClientIdHint && <code>{bootstrap.oauthClientIdHint}</code>}
+                  {bootstrap.oauthClientIdHint && <code>{text(bootstrap.oauthClientIdHint)}</code>}
                 </div>
               )}
               <div className="cal-form-row">
                 <label htmlFor="cal-oauth-id">{t("Client ID")}</label>
-                <input
+                <PrivateInput
                   id="cal-oauth-id"
                   type="text"
                   required
@@ -245,7 +247,7 @@ export function GoogleConnectDialog({
 
           {error && (
             <p className="cal-dialog-error" role="alert">
-              {error}
+              {text(error)}
             </p>
           )}
 

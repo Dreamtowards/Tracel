@@ -15,6 +15,8 @@ import {
   Settings,
 } from "lucide-react";
 import type { CalendarAccount, EventCardStyle, SyncSummary } from "./model";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
+import type { PrivacyPreferences } from "./privacy";
 import {
   DEFAULT_EVENT_LIGHTNESS,
   DEFAULT_EVENT_SATURATION,
@@ -71,6 +73,8 @@ export function CalendarToolbar({
   onEventSaturationChange,
   eventLightness,
   onEventLightnessChange,
+  privacy,
+  onPrivacyChange,
   anchorDateKey,
   visibleDateKeys,
   sidebarOpen,
@@ -100,6 +104,8 @@ export function CalendarToolbar({
   onEventSaturationChange: (val: number) => void;
   eventLightness: number;
   onEventLightnessChange: (val: number) => void;
+  privacy: PrivacyPreferences;
+  onPrivacyChange: (next: PrivacyPreferences) => void;
   anchorDateKey: string;
   visibleDateKeys: readonly string[];
   sidebarOpen: boolean;
@@ -116,6 +122,7 @@ export function CalendarToolbar({
   isOnline: boolean;
 }) {
   const { t, locale } = useI18n();
+  const { text } = useCalendarPrivacy();
   const remoteAccounts = accounts.filter((a) => a.provider !== "local");
   const hasRemote = remoteAccounts.length > 0;
   const needsReauth = remoteAccounts.some((a) => a.status === "reauth_required");
@@ -201,7 +208,7 @@ export function CalendarToolbar({
                 <span>{t("Syncing…")}</span>
               </span>
             ) : sync.pendingOutboxCount > 0 ? (
-              <span className="cal-status-chip pending" title={sync.lastError ?? undefined}>
+              <span className="cal-status-chip pending" title={sync.lastError ? text(sync.lastError) : undefined}>
                 {!isOnline && <CloudOff size={12} />}
                 <span>
                   {t(!isOnline ? "Offline / {count} pending" : "{count} pending", {
@@ -210,9 +217,9 @@ export function CalendarToolbar({
                 </span>
               </span>
             ) : sync.lastError ? (
-              <span className="cal-status-chip warning" title={sync.lastError}>
+              <span className="cal-status-chip warning" title={text(sync.lastError)}>
                 <AlertTriangle size={12} />
-                <span>{sync.lastError}</span>
+                <span>{text(sync.lastError)}</span>
               </span>
             ) : null}
 
@@ -328,6 +335,37 @@ export function CalendarToolbar({
                   {t("Classic")}
                 </button>
               </div>
+            </div>
+
+            <div className="cal-settings-block">
+              <div className="cal-settings-head"><span>{t("Recording privacy")}</span></div>
+              <div className="cal-settings-segmented cal-privacy-modes" role="group" aria-label={t("Recording privacy")}>
+                {([
+                  ["off", "Off"], ["shuffle", "Shuffle characters"],
+                  ["random", "Similar characters"], ["mask", "Asterisk masking"],
+                ] as const).map(([mode, label]) => (
+                  <button key={mode} type="button" className={privacy.mode === mode ? "active" : ""}
+                    aria-pressed={privacy.mode === mode} onClick={() => onPrivacyChange({ ...privacy, mode })}>
+                    {t(label)}
+                  </button>
+                ))}
+              </div>
+              {(privacy.mode === "mask" || privacy.mode === "random") && (
+                <div className="cal-settings-row cal-privacy-prefix">
+                  <span>{t("Keep beginning")}</span>
+                  <div className="cal-settings-segmented" role="group" aria-label={t("Keep beginning")}>
+                    {([0, 1, 2] as const).map((preserveLeading) => (
+                      <button key={preserveLeading} type="button"
+                        className={privacy.preserveLeading === preserveLeading ? "active" : ""}
+                        aria-pressed={privacy.preserveLeading === preserveLeading}
+                        onClick={() => onPrivacyChange({ ...privacy, preserveLeading })}>
+                        {t(preserveLeading === 0 ? "Keep none" : preserveLeading === 1 ? "1 character" : "2 characters")}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="cal-privacy-help">{t("Only display text changes. Original data and sync stay unchanged.")}</p>
             </div>
 
             {eventStyle === "solid" && (

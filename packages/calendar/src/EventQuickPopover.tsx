@@ -14,6 +14,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { selectableEventCalendars } from "./editorCalendars";
+import { PrivateInput, PrivateTextarea, useCalendarPrivacy } from "./CalendarPrivacy";
 import {
   EditorColorPicker,
   EditorDatePicker,
@@ -82,6 +83,7 @@ export function EventQuickPopover({
   saving?: boolean;
 }) {
   const { t, locale } = useI18n();
+  const { text } = useCalendarPrivacy();
   const popoverRef = useRef<HTMLDivElement>(null);
   const viewerTz = getLocalTimeZone();
   const isCreate = initial.mode === "create";
@@ -313,7 +315,7 @@ export function EventQuickPopover({
       ref={popoverRef}
       className="desktop-overlay cal-quick-popover"
       role="dialog"
-      aria-label={isCreate ? t("New event") : ev.title}
+      aria-label={isCreate ? t("New event") : text(ev.title)}
       style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
     >
       <form onSubmit={handleSave}>
@@ -386,9 +388,9 @@ export function EventQuickPopover({
               }}
             />
             {readOnly ? (
-              <h3 className="cal-quick-readonly-title">{ev.title}</h3>
+              <h3 className="cal-quick-readonly-title">{text(ev.title)}</h3>
             ) : (
-              <input
+              <PrivateInput
                 type="text"
                 className="cal-quick-title-input"
                 autoFocus={isCreate}
@@ -466,9 +468,9 @@ export function EventQuickPopover({
             <div className="cal-quick-row">
               <MapPin size={13} className="cal-quick-icon" />
               {readOnly ? (
-                <span className="cal-quick-text">{ev.location}</span>
+                <span className="cal-quick-text">{text(ev.location!)}</span>
               ) : (
-                <input
+                <PrivateInput
                   type="text"
                   className="cal-quick-inline-input"
                   placeholder={t("Add location")}
@@ -483,9 +485,9 @@ export function EventQuickPopover({
             <div className="cal-quick-row cal-quick-row-top">
               <AlignLeft size={13} className="cal-quick-icon" />
               {readOnly ? (
-                <p className="cal-quick-desc">{ev.description}</p>
+                <p className="cal-quick-desc">{text(ev.description!)}</p>
               ) : (
-                <textarea
+                <PrivateTextarea
                   rows={2}
                   className="cal-quick-inline-textarea"
                   placeholder={t("Add notes")}
@@ -510,7 +512,7 @@ export function EventQuickPopover({
               value={calendarId}
               onValueChange={setCalendarId}
               disabled={readOnly || selectableCalendars.length <= 1}
-              options={selectableCalendars.map((calendar) => ({ value: calendar.id, label: calendar.name }))}
+              options={selectableCalendars.map((calendar) => ({ value: calendar.id, label: text(calendar.name) }))}
             />
           </div>
         </div>

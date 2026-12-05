@@ -23,6 +23,8 @@ import type {
 } from "./model";
 import { adjustPatchForAllScope, expandEventsForRange } from "./recurrence";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
+import { CalendarPrivacy } from "./CalendarPrivacy";
+import { DEFAULT_PRIVACY, PRIVACY_MODES, privateCalendarText, type PrivacyPreferences } from "./privacy";
 import {
   DEFAULT_EVENT_LIGHTNESS,
   DEFAULT_EVENT_SATURATION,
@@ -51,6 +53,7 @@ const TIME_FORMAT_PREF_KEY = "tracel.calendar.use24Hour";
 const EVENT_STYLE_PREF_KEY = "tracel.calendar.eventStyle";
 const EVENT_SATURATION_PREF_KEY = "tracel.calendar.eventSaturation";
 const EVENT_LIGHTNESS_PREF_KEY = "tracel.calendar.eventLightness";
+const PRIVACY_PREF_KEY = "tracel.calendar.privacy";
 const EVENT_CACHE_PAD_MS = 28 * 86_400_000;
 const EVENT_CACHE_MARGIN_MS = 3 * 86_400_000;
 
@@ -147,6 +150,23 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
   );
+  const [privacy, setPrivacy] = useState<PrivacyPreferences>(() =>
+    readPref(PRIVACY_PREF_KEY, DEFAULT_PRIVACY, (raw) => {
+      const saved = JSON.parse(raw) as PrivacyPreferences;
+      return {
+        mode: PRIVACY_MODES.includes(saved.mode) ? saved.mode : "off",
+        preserveLeading: [0, 1, 2].includes(saved.preserveLeading) ? saved.preserveLeading : 1,
+      };
+    }),
+  );
+  const setPrivacyAndPersist = (next: PrivacyPreferences) => {
+    setPrivacy(next);
+    try {
+      localStorage.setItem(PRIVACY_PREF_KEY, JSON.stringify(next));
+    } catch {
+      // Keep the preference in memory if browser storage is unavailable.
+    }
+  };
   const [anchorDateKey, setAnchorDateKey] = useState<string>(() => todayDateKey(Date.now(), viewerTz));
   const [alignWeek, setAlignWeek] = useState<boolean>(true);
 
@@ -818,6 +838,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   };
 
   return (
+    <CalendarPrivacy preferences={privacy}>
     <div className="cal-root">
       <CalendarToolbar
         visibleDays={visibleDays}
@@ -834,6 +855,8 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         onEventSaturationChange={setEventSaturationAndPersist}
         eventLightness={eventLightness}
         onEventLightnessChange={setEventLightnessAndPersist}
+        privacy={privacy}
+        onPrivacyChange={setPrivacyAndPersist}
         anchorDateKey={anchorDateKey}
         visibleDateKeys={visibleDateKeys}
         sidebarOpen={sidebarOpen}
@@ -855,7 +878,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
 
       {errorBanner && (
         <div className="cal-error-bar" role="alert">
-          <span>{errorBanner}</span>
+          <span>{privateCalendarText(errorBanner, privacy)}</span>
           <button type="button" onClick={() => setErrorBanner("")}>
             {t("Close")}
           </button>
@@ -1053,5 +1076,6 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
         onClose={() => setConflictsOpen(false)}
       />
     </div>
+    </CalendarPrivacy>
   );
 }

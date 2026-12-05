@@ -15,6 +15,7 @@ import {
 } from "./EventFields";
 import type { QuickDraftOverride } from "./EventQuickPopover";
 import { selectableEventCalendars } from "./editorCalendars";
+import { PrivateInput, PrivateTextarea, useCalendarPrivacy } from "./CalendarPrivacy";
 import type {
   CalendarEvent,
   CalendarSource,
@@ -84,6 +85,7 @@ export function EventEditorDialog({
   saving?: boolean;
 }) {
   const { t } = useI18n();
+  const { text } = useCalendarPrivacy();
   const viewerTz = getLocalTimeZone();
 
   const [title, setTitle] = useState("");
@@ -298,7 +300,7 @@ export function EventEditorDialog({
           {readOnly && <p className="cal-dialog-note">{t("Read-only calendar")}</p>}
 
           <div className="cal-form-body">
-            <input
+            <PrivateInput
               type="text"
               className="cal-title-input"
               autoFocus={!readOnly}
@@ -318,7 +320,7 @@ export function EventEditorDialog({
                 onValueChange={setCalendarId}
                 options={selectableCalendars.map((c) => ({
                   value: c.id,
-                  label: c.name,
+                  label: text(c.name),
                 }))}
               />
             </div>
@@ -459,7 +461,7 @@ export function EventEditorDialog({
 
             <div className="cal-form-row">
               <label htmlFor="cal-ev-location">{t("Location")}</label>
-              <input
+              <PrivateInput
                 id="cal-ev-location"
                 type="text"
                 disabled={readOnly}
@@ -471,7 +473,7 @@ export function EventEditorDialog({
 
             <div className="cal-form-row cal-form-row-top">
               <label htmlFor="cal-ev-desc">{t("Description")}</label>
-              <textarea
+              <PrivateTextarea
                 id="cal-ev-desc"
                 rows={3}
                 disabled={readOnly}
