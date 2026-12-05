@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { nativeClient } from "./native";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 /** Reveal after the React shell commits and the browser has had a paint opportunity. */
 export default function StartupReady({ children }: { children: ReactNode }) {
   useEffect(() => {
-    if (!nativeClient) return;
+    if (!nativeClient || getCurrentWindow().label !== "main") return;
     let second = 0;
     let done = false;
     const ready = () => {

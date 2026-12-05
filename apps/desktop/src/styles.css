@@ -47,11 +47,15 @@
   color: #ffffff;
 }
 
-/* Reserve space for the top-right 3 window buttons without adding an extra titlebar row */
-.desktop-frameless .tx-toolbar,
-.desktop-frameless .quota-root .quota-toolbar,
-.desktop-frameless .cal-toolbar {
-  padding-right: 132px;
+/* Keep page actions clear of both the pop-out button and native window controls. */
+.desktop-has-page-actions { --page-controls-width: 52px; }
+.desktop-has-page-actions.desktop-frameless { --page-controls-width: 172px; }
+.desktop-has-page-actions .tx-toolbar,
+.desktop-has-page-actions .quota-root .quota-toolbar,
+.desktop-has-page-actions .cal-toolbar,
+.desktop-has-page-actions .sources-heading,
+.desktop-has-page-actions .desktop-page-heading {
+  padding-right: var(--page-controls-width);
 }
 .local-calendar-page {
   height: 100%;
@@ -63,14 +67,15 @@
   flex: 1;
   min-height: 0;
 }
-.desktop-frameless .sources-heading {
-  padding-right: 136px;
-}
-@media (max-width: 1220px) {
-  .desktop-frameless .desktop-page-heading {
-    padding-right: 124px;
-  }
-}
+.desktop-page-window { display: flex; flex-direction: column; min-height: 0; color: var(--text); font-family: var(--font-ui); background: var(--bg-frame); }
+.desktop-page-window-header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 16px; border-bottom: 1px solid var(--border-hairline); background: var(--bg-frame); }
+.desktop-page-window-header strong { font-size: 13px; }
+.desktop-page-window-header button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.desktop-page-window-header button:hover { color: var(--text); background: var(--fill-hover); }
+.desktop-page-window-content { flex: 1; min-height: 0; overflow: auto; }
+.desktop-page-window-error { margin: 8px 16px; color: var(--danger); }
+.desktop-ui.desktop-detached-timeline { --ui-scale: inherit; zoom: 1; width: 100%; height: 100%; min-height: 0; }
+.desktop-detached-timeline .tx-shell { min-height: 0; }
 @media (prefers-reduced-motion: reduce) {
   .desktop-window-button {
     transition: none;

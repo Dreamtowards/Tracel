@@ -480,7 +480,14 @@ export function createBrowserCalendarBackend(
 
     subscribe(listener) {
       listeners.add(listener);
-      return () => listeners.delete(listener);
+      const sync = (event: StorageEvent) => {
+        if (event.key === storageKey && event.storageArea === localStorage) listener();
+      };
+      if (typeof window !== "undefined") window.addEventListener("storage", sync);
+      return () => {
+        listeners.delete(listener);
+        if (typeof window !== "undefined") window.removeEventListener("storage", sync);
+      };
     },
   };
 }

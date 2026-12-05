@@ -74,11 +74,11 @@ pub enum Dock {
     Bottom,
 }
 
-fn main_only(window: &WebviewWindow) -> Result<(), String> {
-    if window.label() == "main" {
+fn settings_window(window: &WebviewWindow) -> Result<(), String> {
+    if crate::page_windows::is_island_settings_window(window.label()) {
         Ok(())
     } else {
-        Err("Only the main window can open the island".into())
+        Err("Island settings window required".into())
     }
 }
 
@@ -113,7 +113,7 @@ pub async fn island_open(
     width: Option<f64>,
     height: Option<f64>,
 ) -> Result<(), String> {
-    main_only(&window)?;
+    settings_window(&window)?;
     let (width, height) = checked_size(width.unwrap_or(460.0), height.unwrap_or(320.0))?;
     // WebView2 creation must run outside synchronous commands and window event handlers.
     tauri::async_runtime::spawn_blocking(move || {
@@ -682,7 +682,7 @@ pub fn island_locate(
     app: tauri::AppHandle,
     window: WebviewWindow,
 ) -> Result<LocateOutcome, String> {
-    main_only(&window)?;
+    settings_window(&window)?;
     let island = app
         .get_webview_window(LABEL)
         .ok_or("灵动岛尚未开启")?;

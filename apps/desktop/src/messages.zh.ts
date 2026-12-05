@@ -4,4 +4,8 @@ import { calendarZh } from "@tracel/calendar/messages.zh";
 export const desktopZh: Readonly<Record<string, string>> = {
   ...baseDesktopZh,
   ...calendarZh,
+  "Open in new window": "在新窗口打开",
+  "Back to main window": "回到主窗口",
+  "Could not open window": "无法打开窗口",
+  "Could not return to main window": "无法回到主窗口",
 };

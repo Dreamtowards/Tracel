@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useI18n } from "@tracel/timeline";
 import { nativeClient } from "./native";
+import { ExternalLink } from "lucide-react";
 
-export default function Titlebar() {
-  const { locale } = useI18n();
+export default function Titlebar({ onOpenWindow }: { onOpenWindow?: () => void }) {
+  const { locale, t } = useI18n();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -24,13 +25,15 @@ export default function Titlebar() {
     };
   }, []);
 
-  if (!nativeClient) return null;
+  if (!nativeClient && !onOpenWindow) return null;
 
   const zh = locale.startsWith("zh");
-  const win = getCurrentWindow();
+  const win = nativeClient ? getCurrentWindow() : null;
 
   return (
     <div className="desktop-window-controls" role="group" aria-label={zh ? "窗口控制" : "Window controls"}>
+      {onOpenWindow && <button type="button" className="desktop-window-button" aria-label={t("Open in new window")} title={t("Open in new window")} onClick={onOpenWindow}><ExternalLink size={15} /></button>}
+      {win && <>
       <button
         type="button"
         className="desktop-window-button"
@@ -99,6 +102,7 @@ export default function Titlebar() {
           />
         </svg>
       </button>
+      </>}
     </div>
   );
 }

@@ -99,6 +99,16 @@ function readPref<T>(key: string, fallback: T, parse: (raw: string) => T): T {
   }
 }
 
+function readPrivacy(): PrivacyPreferences {
+  return readPref(PRIVACY_PREF_KEY, DEFAULT_PRIVACY, (raw) => {
+    const saved = JSON.parse(raw) as PrivacyPreferences;
+    return {
+      mode: PRIVACY_MODES.includes(saved.mode) ? saved.mode : "off",
+      preserveLeading: [0, 1, 2].includes(saved.preserveLeading) ? saved.preserveLeading : 1,
+    };
+  });
+}
+
 export default function CalendarView({ backend }: { backend: CalendarBackend }) {
   const { t } = useI18n();
   const viewerTz = useMemo(() => getLocalTimeZone(), []);
@@ -151,15 +161,14 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
   );
-  const [privacy, setPrivacy] = useState<PrivacyPreferences>(() =>
-    readPref(PRIVACY_PREF_KEY, DEFAULT_PRIVACY, (raw) => {
-      const saved = JSON.parse(raw) as PrivacyPreferences;
-      return {
-        mode: PRIVACY_MODES.includes(saved.mode) ? saved.mode : "off",
-        preserveLeading: [0, 1, 2].includes(saved.preserveLeading) ? saved.preserveLeading : 1,
-      };
-    }),
-  );
+  const [privacy, setPrivacy] = useState(readPrivacy);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && event.key === PRIVACY_PREF_KEY) setPrivacy(readPrivacy());
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   const setPrivacyAndPersist = (next: PrivacyPreferences) => {
     setPrivacy(next);
     try {

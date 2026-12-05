@@ -30,6 +30,13 @@ function loadAppearance(key: string, language: Locale, zoom: number): Appearance
 export function useAppearance({ key = storageKey, language = "en", zoom = defaultZoom }: { key?: string; language?: Locale; zoom?: number } = {}) {
   const [appearance, setAppearance] = useState(() => loadAppearance(key, language, zoom));
   useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && event.key === key) setAppearance(loadAppearance(key, language, zoom));
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [key, language, zoom]);
+  useEffect(() => {
     try { localStorage.setItem(key, JSON.stringify(appearance)); }
     catch { /* The controls still work when local storage is unavailable. */ }
   }, [appearance, key]);

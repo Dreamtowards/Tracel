@@ -29,6 +29,9 @@ import Navigation, { type Page } from "./Navigation";
 import Titlebar from "./Titlebar";
 import IslandSettings from "./island/IslandSettings";
 import { listen } from "@tauri-apps/api/event";
+import PageWindow from "./PageWindow";
+import { windowPage } from "./pageWindowModel";
+import { listenForPageNavigation, openPageWindow } from "./pageWindows";
 
 class ClientBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -51,20 +54,29 @@ function Recovery() {
 
 export default function App() {
   const appearance = useAppearance();
-  return <PlatformProvider value={desktopPlatform}><I18nProvider locale={appearance.language} messages={desktopZh}><DesktopApp appearance={appearance} /></I18nProvider></PlatformProvider>;
+  useDesktopTheme(appearance.accent, appearance.zoom, appearance.language);
+  const [detachedPage] = useState(() => windowPage(window.location.search));
+  return <PlatformProvider value={desktopPlatform}><I18nProvider locale={appearance.language} messages={desktopZh}>{detachedPage
+    ? <ClientBoundary><PageWindow page={detachedPage} appearance={appearance}>{detachedPage === "timeline" ? <DesktopApp appearance={appearance} detached /> : undefined}</PageWindow></ClientBoundary>
+    : <DesktopApp appearance={appearance} />}</I18nProvider></PlatformProvider>;
 }
-function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearance> }) {
-  const { t, locale } = useI18n();
+function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<typeof useAppearance>; detached?: boolean }) {
+  const { t } = useI18n();
   const [page, setPage] = useState<Page>("timeline");
   useEffect(() => {
-    if (!nativeClient) return;
+    if (detached) return;
+    let active = true;
+    const listener = listenForPageNavigation(page => { if (active) setPage(page); });
+    return () => { active = false; void listener.then(stop => stop()); };
+  }, [detached]);
+  useEffect(() => {
+    if (!nativeClient || detached) return;
     let active = true;
     const listener = listen<string>("island:navigate", event => {
       if (active && ["timeline", "calendar", "quota", "metrics", "island"].includes(event.payload)) setPage(event.payload as Page);
     });
     return () => { active = false; void listener.then(unlisten => unlisten()); };
-  }, []);
-  useDesktopTheme(appearance.accent, appearance.zoom, locale);
+  }, [detached]);
   const ui = useRef<HTMLDivElement>(null);
   useEffect(() => { ui.current?.querySelector(".tx-main")?.scrollTo(0, 0); }, [page]);
   const quota = useQuota(page === "quota" || page === "metrics", page === "quota");
@@ -96,8 +108,8 @@ function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearanc
     setNotice(outcome === "saved" ? "Timeline range saved to your chosen file." : "Export cancelled. No file was written.");
   };
   return (
-    <div ref={ui} className={`desktop-ui${nativeClient ? " desktop-frameless" : ""}`} style={{ "--ui-scale": appearance.zoom / 100 } as CSSProperties}>
-      <Titlebar />
+    <div ref={ui} className={`desktop-ui${!detached ? ` desktop-has-page-actions${nativeClient ? " desktop-frameless" : ""}` : " desktop-detached-timeline"}`} style={{ "--ui-scale": appearance.zoom / 100 } as CSSProperties}>
+      {!detached && <Titlebar onOpenWindow={() => { void openPageWindow(page).catch(error => setNotice(`${t("Could not open window")}: ${String(error)}`)); }} />}
       <ClientBoundary>
       <DesktopExplorer
         hiddenSources={nativeClient ? appearance.hiddenSources : undefined}
@@ -116,7 +128,7 @@ function DesktopApp({ appearance }: { appearance: ReturnType<typeof useAppearanc
         onExport={nativeClient ? exportRange : undefined}
         onShowTimeline={() => setPage("timeline")}
         captureLabel={t(nativeClient ? "Recorded metrics" : "Demo capture")}
-        navigation={<Navigation page={page} expanded={appearance.expanded} width={appearance.navigationWidth} onWidth={appearance.setNavigationWidth} onToggle={appearance.toggleNavigation} onNavigate={setPage} onAbout={() => about.current?.showModal()} />}
+        navigation={detached ? <></> : <Navigation page={page} expanded={appearance.expanded} width={appearance.navigationWidth} onWidth={appearance.setNavigationWidth} onToggle={appearance.toggleNavigation} onNavigate={setPage} onAbout={() => about.current?.showModal()} onOpenWindow={target => { void openPageWindow(target).catch(error => setNotice(`${t("Could not open window")}: ${String(error)}`)); }} />}
         pageContent={page === "calendar" ? <CalendarPage /> : page === "island" ? <IslandSettings onNavigate={setPage} /> : page === "quota" ? <QuotaPage quota={quota} onSources={() => { setSourcesTab("ai"); setPage("metrics"); }} /> : page === "audio" ? <Audio monitor={audio} media={media} /> : page === "settings" ? <Settings categories={categories} status={collection.status} error={collection.error} onTimeline={() => setPage("timeline")} zoom={appearance.zoom} onZoom={appearance.setZoom} accent={appearance.accent} onAccent={appearance.setAccent} language={appearance.language} onLanguage={appearance.setLanguage} /> : page === "utilities" ? <Utilities status={collection.status} busy={collection.busy} error={collection.error} onAwake={collection.changeAwake} /> : page === "metrics" ? <DataSources quota={quota} initialTab={sourcesTab} onTabChange={setSourcesTab} system={<SystemMetrics group="system" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} io={<SystemMetrics group="io" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} /> : undefined}
       />
       <div className="desktop-notice" role="status" aria-live="polite">{t(notice)}</div>

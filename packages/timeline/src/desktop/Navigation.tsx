@@ -1,12 +1,14 @@
 import { useI18n, type Locale } from "@tracel/timeline";
 import { Button } from "./components/ui/Button";
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from "./components/ui/ContextMenu";
 import { useEffect, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { navigationDefault, navigationMax, navigationMin } from "./useAppearance";
 import { Activity, ChartNoAxesCombined, Info, PanelLeftClose, PanelLeftOpen, Wrench, Settings, Volume2 } from "lucide-react";
 
 export type Page = "timeline" | "metrics" | "audio" | "utilities" | "settings";
 export type NavigationItem<T extends string> = { page: T; label: string; text: string; Icon: ComponentType<{size?:number}> };
-export default function Navigation<T extends string = Page>({ page, expanded, width, onWidth, onToggle, onNavigate, onAbout, availablePages, aboutLabel = "About client", aboutText = "About", items: customItems }: {
+export default function Navigation<T extends string = Page>({ page, expanded, width, onWidth, onToggle, onNavigate, onAbout, onOpenWindow, availablePages, aboutLabel = "About client", aboutText = "About", items: customItems }: {
+  onOpenWindow?: (page: T) => void;
   availablePages?: readonly T[];
   items?: NavigationItem<T>[];
   aboutLabel?: string; aboutText?: string;
@@ -38,9 +40,10 @@ export default function Navigation<T extends string = Page>({ page, expanded, wi
     <Button className="desktop-nav-toggle" title={t(expanded ? "Collapse navigation" : "Expand navigation")} aria-label={t(expanded ? "Collapse navigation" : "Expand navigation")} aria-expanded={expanded} aria-controls="desktop-nav-pages" onClick={onToggle}>
       {expanded ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}<span>Tracel</span>
     </Button>
-    <div id="desktop-nav-pages" className="desktop-nav-pages">{items.filter(item => !availablePages || availablePages.includes(item.page)).map(({ page: target, label, text, Icon }) =>
-      <Button key={target} title={t(label)} aria-label={t(label)} aria-current={page === target ? "page" : undefined} onClick={() => onNavigate(target)}><Icon size={18} /><span>{t(text)}</span></Button>
-    )}</div>
+    <div id="desktop-nav-pages" className="desktop-nav-pages">{items.filter(item => !availablePages || availablePages.includes(item.page)).map(({ page: target, label, text, Icon }) => {
+      const button = <Button key={target} title={t(label)} aria-label={t(label)} aria-current={page === target ? "page" : undefined} onClick={() => onNavigate(target)}><Icon size={18} /><span>{t(text)}</span></Button>;
+      return onOpenWindow ? <ContextMenu key={target}><ContextMenuTrigger asChild>{button}</ContextMenuTrigger><ContextMenuContent><ContextMenuItem onSelect={() => onOpenWindow(target)}>{t("Open in new window")}</ContextMenuItem></ContextMenuContent></ContextMenu> : button;
+    })}</div>
     <Button className="desktop-nav-about" title={t(aboutLabel)} aria-label={t(aboutLabel)} onClick={onAbout}><Info size={18} /><span>{t(aboutText)}</span></Button>
     <div className="desktop-nav-resizer" role="separator" tabIndex={0} aria-label={t("Navigation width")} aria-orientation="vertical" aria-valuemin={navigationMin} aria-valuemax={maximum} aria-valuenow={expanded ? displayedWidth : navigationMin} title={t("Drag to resize · Double-click to reset")}
       onPointerDown={(event) => {

@@ -128,7 +128,7 @@ pub fn output_spectrum(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Monitor>,
 ) -> Result<Frame, String> {
-    if !["main", "island"].contains(&window.label()) {
+    if window.label() != "island" && !crate::page_windows::is_island_settings_window(window.label()) {
         return Err("Client window required".into());
     }
     Ok(state.frame())

@@ -18,6 +18,7 @@ mod island_shelf;
 mod media;
 mod media_lyrics;
 mod microphone;
+mod page_windows;
 #[cfg(windows)]
 mod netease_playback;
 mod quota;
@@ -284,6 +285,7 @@ fn main() {
     };
     let mut builder = tauri::Builder::default()
         .manage(startup::StartupState::default())
+        .manage(page_windows::Windows::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
     if !splash_only {
@@ -373,6 +375,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            page_windows::open_page_window,
+            page_windows::return_page_to_main,
             island::island_open,
             island_environment::island_environment,
             island::island_is_open,
@@ -465,6 +469,9 @@ fn main() {
             island::shadow_window_event(window, event);
             // Preserve the existing lifecycle: closing the main client still stops collection.
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                for (label, child) in window.app_handle().webview_windows() {
+                    if page_windows::is_page_window(&label) { let _ = child.destroy(); }
+                }
                 if let Some(island) = window.app_handle().get_webview_window(island::LABEL) {
                     let _ = island.destroy();
                 }
