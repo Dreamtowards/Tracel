@@ -250,7 +250,15 @@ fn process_outbox_item(
             provider.create_event(tok, &cal.external_id, &event, master_external_id.as_deref())
         })
         .map(|remote| ("push", Some(remote))),
-        "update" => {
+        "move" => {
+            let Some(destination) = store.get_calendar(&event.calendar_id).ok().flatten() else {
+                return OutboxStep::ContinueWithError("目标日历不存在".into());
+            };
+            call_with_refresh(store, refresher, account_id, tokens, |tok| {
+                provider.move_event(tok, &cal.external_id, &destination.external_id, &event, item.base_etag.as_deref())
+            }).map(|remote| ("move", Some(remote)))
+        }
+        "update" | "move_update" => {
             if let Some(ext_id) = event.external_id.as_deref() {
                 call_with_refresh(store, refresher, account_id, tokens, |tok| {
                     provider.update_event(
@@ -309,6 +317,12 @@ fn process_outbox_item(
     };
 
     match result {
+        Ok(("move", Some(remote))) => {
+            match store.checkpoint_outbox_move(item, &event.calendar_id, &remote) {
+                Ok(next) => process_outbox_item(store, provider, refresher, account_id, tokens, &next, now),
+                Err(err) => OutboxStep::ContinueWithError(err),
+            }
+        }
         Ok(("push", Some(remote))) | Ok(("push_cancelled", Some(remote))) => {
             if let Err(e) = store.mark_outbox_push_succeeded(item.id, &event.id, &remote) {
                 return OutboxStep::ContinueWithError(e);
@@ -366,6 +380,17 @@ fn process_outbox_item(
             let _ = store.mark_outbox_failed(item.id, &msg);
             OutboxStep::ContinueWithError(msg)
         }
+        Err(ProviderError::NotFound(_)) | Err(ProviderError::SyncTokenGone)
+            if item.op == "move" || item.op == "move_update" =>
+        {
+            let msg = "无法找到要移动的日程，请同步后检查；没有创建副本";
+            if item.op == "move" {
+                let _ = store.fail_outbox_move(item, msg);
+            } else {
+                let _ = store.mark_outbox_failed(item.id, msg);
+            }
+            OutboxStep::ContinueWithError(msg.into())
+        }
         Err(ProviderError::NotFound(_)) => {
             if item.op == "delete" {
                 let keep_cancelled = event.recurring_event_id.is_some();
@@ -406,7 +431,11 @@ fn process_outbox_item(
             OutboxStep::ContinueWithError(msg)
         }
         Err(ProviderError::Permanent(msg)) => {
-            let _ = store.mark_outbox_failed(item.id, &msg);
+            if item.op == "move" {
+                let _ = store.fail_outbox_move(item, &msg);
+            } else {
+                let _ = store.mark_outbox_failed(item.id, &msg);
+            }
             OutboxStep::ContinueWithError(msg)
         }
         Err(ProviderError::SyncTokenGone) => OutboxStep::ContinueWithError("Unexpected 410".into()),

@@ -29,11 +29,15 @@ struct MockProviderState {
     event_deltas: VecDeque<Result<EventListDelta, ProviderError>>,
     creates: VecDeque<Result<RemoteEvent, ProviderError>>,
     updates: VecDeque<Result<RemoteEvent, ProviderError>>,
+    moves: VecDeque<Result<RemoteEvent, ProviderError>>,
     deletes: VecDeque<Result<(), ProviderError>>,
     gets: VecDeque<Result<RemoteEvent, ProviderError>>,
     seen_tokens: Vec<String>,
     seen_if_match: Vec<Option<String>>,
     seen_sync_tokens: Vec<Option<String>>,
+    seen_moves: Vec<(String, String, String)>,
+    seen_update_calendars: Vec<String>,
+    create_calls: usize,
 }
 
 struct MockProvider(Arc<Mutex<MockProviderState>>);
@@ -96,6 +100,7 @@ impl CalendarProvider for MockProvider {
     ) -> Result<RemoteEvent, ProviderError> {
         let mut s = self.0.lock().unwrap();
         s.seen_tokens.push(access_token.into());
+        s.create_calls += 1;
         s.creates
             .pop_front()
             .unwrap_or_else(|| Err(ProviderError::Permanent("no mock create".into())))
@@ -104,7 +109,7 @@ impl CalendarProvider for MockProvider {
     fn update_event(
         &self,
         access_token: &str,
-        _calendar_external_id: &str,
+        calendar_external_id: &str,
         _event_external_id: &str,
         _event: &CalendarEvent,
         if_match_etag: Option<&str>,
@@ -112,6 +117,7 @@ impl CalendarProvider for MockProvider {
         let mut s = self.0.lock().unwrap();
         s.seen_tokens.push(access_token.into());
         s.seen_if_match.push(if_match_etag.map(str::to_string));
+        s.seen_update_calendars.push(calendar_external_id.into());
         s.updates
             .pop_front()
             .unwrap_or_else(|| Err(ProviderError::Permanent("no mock update".into())))
@@ -128,6 +134,20 @@ impl CalendarProvider for MockProvider {
         s.seen_tokens.push(access_token.into());
         s.seen_if_match.push(if_match_etag.map(str::to_string));
         s.deletes.pop_front().unwrap_or(Ok(()))
+    }
+
+    fn move_event(
+        &self,
+        _access_token: &str,
+        source_calendar_id: &str,
+        destination_calendar_id: &str,
+        event: &CalendarEvent,
+        if_match_etag: Option<&str>,
+    ) -> Result<RemoteEvent, ProviderError> {
+        let mut s = self.0.lock().unwrap();
+        s.seen_moves.push((source_calendar_id.into(), destination_calendar_id.into(), event.external_id.clone().unwrap()));
+        s.seen_if_match.push(if_match_etag.map(str::to_string));
+        s.moves.pop_front().unwrap_or_else(|| Err(ProviderError::Permanent("no mock move".into())))
     }
 }
 
@@ -226,7 +246,7 @@ fn unsupported_calendar_moves_leave_event_and_outbox_unchanged() {
         title: Some("Also renamed".into()),
         ..Default::default()
     }, EditScope::All, None, None).unwrap_err();
-    assert!(error.contains("暂不支持"));
+    assert!(error.contains("同一账号"));
     assert_eq!(store.get_event(&event.id).unwrap().unwrap(), event);
     assert_eq!(store.sync_summary(false).unwrap().pending_outbox_count, 0);
     drop(store);
@@ -674,4 +694,229 @@ fn concurrent_open_reads_and_writes_never_return_database_locked() {
     assert_eq!(all.len(), 80);
     drop(store);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+
+fn setup_move(store: &mut Store) -> (String, String, String, CalendarEvent) {
+    let (account, source) = setup_google_account(store);
+    store.apply_calendar_list_delta(&account, PROVIDER_GOOGLE, CalendarListDelta {
+        items: vec![RemoteCalendar {
+            external_id: "secondary".into(), name: "Work".into(), color: "#5b9bd5".into(), timezone: "UTC".into(),
+            is_primary: false, read_only: false, etag: None, deleted: false,
+        }],
+        next_sync_token: None, is_full_sync: false,
+    }).unwrap();
+    let destination = store.list_calendars().unwrap().into_iter().find(|c| c.external_id == "secondary").unwrap().id;
+    store.apply_event_list_delta(&source, &account, PROVIDER_GOOGLE, EventListDelta {
+        items: vec![sample_remote_event("move-me", "etag-1", "Original")], next_sync_token: None, is_full_sync: false,
+    }).unwrap();
+    let event = store.query_events_for_range(1_790_000_000_000, 1_810_000_000_000).unwrap().pop().unwrap();
+    (account, source, destination, event)
+}
+
+fn queue_move(store: &mut Store, event: &CalendarEvent, destination: &str) {
+    store.update_event_scoped(&event.id, EventPatch {
+        calendar_id: Some(destination.into()), title: Some("Moved and renamed".into()), ..Default::default()
+    }, EditScope::All, None, None).unwrap();
+}
+
+fn quiet_move_pulls(state: &mut MockProviderState) {
+    for _ in 0..2 {
+        state.event_deltas.push_back(Ok(EventListDelta { is_full_sync: false, ..Default::default() }));
+    }
+}
+
+#[test]
+fn google_move_keeps_identity_and_applies_edits_on_destination_without_creating() {
+    let (dir, db) = temp_db("move-success");
+    let mut store = Store::open(&db).unwrap();
+    let (account, source, destination, event) = setup_move(&mut store);
+    queue_move(&mut store, &event, &destination);
+    let queued = store.list_due_outbox(&account, i64::MAX).unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].op, "move");
+    assert_eq!(queued[0].calendar_id, source);
+    assert_eq!(store.get_event(&event.id).unwrap().unwrap().calendar_id, destination);
+    assert!(store.delete_event_scoped(&event.id, EditScope::All, None, None).is_err());
+    assert!(store.update_event_scoped(&event.id, EventPatch::default(), EditScope::All, None, None).is_err());
+
+    let state = Arc::new(Mutex::new(MockProviderState::default()));
+    {
+        let mut s = state.lock().unwrap();
+        s.moves.push_back(Ok(sample_remote_event("move-me", "etag-moved", "Original")));
+        s.updates.push_back(Ok(sample_remote_event("move-me", "etag-updated", "Moved and renamed")));
+        quiet_move_pulls(&mut s);
+    }
+    let outcome = sync_google_account(&mut store, &MockProvider(state.clone()), &MockRefresher(Mutex::new(VecDeque::new())), &account, 1_800_000_000_000);
+    assert_eq!(outcome.last_error, None);
+    let moved = store.get_event(&event.id).unwrap().unwrap();
+    assert_eq!(moved.calendar_id, destination);
+    assert_eq!(moved.title, "Moved and renamed");
+    assert_eq!(moved.external_id, event.external_id);
+    assert_eq!(moved.ical_uid, event.ical_uid);
+    assert_eq!(moved.sync_status, "synced");
+    let mut tombstone = sample_remote_event("move-me", "etag-cancelled", "Original");
+    tombstone.status = "cancelled".into();
+    store.apply_event_list_delta(&source, &account, PROVIDER_GOOGLE, EventListDelta { items: vec![tombstone], ..Default::default() }).unwrap();
+    store.apply_event_list_delta(&destination, &account, PROVIDER_GOOGLE, EventListDelta {
+        items: vec![sample_remote_event("move-me", "etag-updated", "Moved and renamed")], ..Default::default()
+    }).unwrap();
+    assert_eq!(store.query_events_for_range(1_790_000_000_000, 1_810_000_000_000).unwrap().len(), 1);
+    let s = state.lock().unwrap();
+    assert_eq!(s.seen_moves, vec![("primary".into(), "secondary".into(), "move-me".into())]);
+    assert_eq!(s.seen_update_calendars, vec!["secondary"]);
+    assert_eq!(s.seen_if_match, vec![Some("etag-1".into()), Some("etag-moved".into())]);
+    assert_eq!(s.create_calls, 0);
+    drop(s); drop(store); std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn move_retry_survives_restart_and_ignores_sync_echoes_in_both_calendars() {
+    let (dir, db) = temp_db("move-retry");
+    let mut store = Store::open(&db).unwrap();
+    let (account, source, destination, event) = setup_move(&mut store);
+    queue_move(&mut store, &event, &destination);
+    let state = Arc::new(Mutex::new(MockProviderState::default()));
+    {
+        let mut s = state.lock().unwrap();
+        s.moves.push_back(Err(ProviderError::Transient("response lost".into())));
+        quiet_move_pulls(&mut s);
+    }
+    let provider = MockProvider(state.clone());
+    let refresher = MockRefresher(Mutex::new(VecDeque::new()));
+    sync_google_account(&mut store, &provider, &refresher, &account, 1_800_000_000_000);
+    for calendar in [&source, &destination] {
+        store.apply_event_list_delta(calendar, &account, PROVIDER_GOOGLE, EventListDelta {
+            items: vec![sample_remote_event("move-me", "etag-moved", "Original")], ..Default::default()
+        }).unwrap();
+    }
+    assert_eq!(store.sync_summary(false).unwrap().conflict_count, 0);
+    assert_eq!(store.query_events_for_range(1_790_000_000_000, 1_810_000_000_000).unwrap().len(), 1);
+    drop(store);
+    let mut store = Store::open(&db).unwrap();
+    assert_eq!(store.list_due_outbox(&account, i64::MAX).unwrap()[0].calendar_id, source);
+    {
+        let mut s = state.lock().unwrap();
+        s.moves.push_back(Ok(sample_remote_event("move-me", "etag-moved", "Original")));
+        s.updates.push_back(Ok(sample_remote_event("move-me", "etag-final", "Moved and renamed")));
+        quiet_move_pulls(&mut s);
+    }
+    assert_eq!(sync_google_account(&mut store, &provider, &refresher, &account, 1_800_001_000_000).last_error, None);
+    assert_eq!(store.get_event(&event.id).unwrap().unwrap().calendar_id, destination);
+    assert!(store.list_due_outbox(&account, i64::MAX).unwrap().is_empty());
+    assert_eq!(state.lock().unwrap().create_calls, 0);
+    drop(store); std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn successful_move_is_checkpointed_before_retrying_destination_update() {
+    let (dir, db) = temp_db("move-checkpoint");
+    let mut store = Store::open(&db).unwrap();
+    let (account, _, destination, event) = setup_move(&mut store);
+    queue_move(&mut store, &event, &destination);
+    let state = Arc::new(Mutex::new(MockProviderState::default()));
+    {
+        let mut s = state.lock().unwrap();
+        s.moves.push_back(Ok(sample_remote_event("move-me", "etag-moved", "Original")));
+        s.updates.push_back(Err(ProviderError::Transient("offline".into())));
+        quiet_move_pulls(&mut s);
+    }
+    let provider = MockProvider(state.clone());
+    let refresher = MockRefresher(Mutex::new(VecDeque::new()));
+    sync_google_account(&mut store, &provider, &refresher, &account, 1_800_000_000_000);
+    drop(store);
+    let mut store = Store::open(&db).unwrap();
+    let queued = store.list_due_outbox(&account, i64::MAX).unwrap().pop().unwrap();
+    assert_eq!(queued.op, "move_update");
+    assert_eq!(queued.calendar_id, destination);
+    assert_eq!(queued.base_etag.as_deref(), Some("etag-moved"));
+    {
+        let mut s = state.lock().unwrap();
+        s.updates.push_back(Ok(sample_remote_event("move-me", "etag-final", "Moved and renamed")));
+        quiet_move_pulls(&mut s);
+    }
+    sync_google_account(&mut store, &provider, &refresher, &account, 1_800_001_000_000);
+    assert_eq!(state.lock().unwrap().seen_moves.len(), 1);
+    assert_eq!(store.get_event(&event.id).unwrap().unwrap().sync_status, "synced");
+    drop(store); std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn denied_or_missing_moves_restore_source_and_never_recreate() {
+    for (name, error) in [("denied", ProviderError::Permanent("Forbidden".into())), ("missing", ProviderError::NotFound("missing".into())), ("gone", ProviderError::SyncTokenGone)] {
+        let (dir, db) = temp_db(name);
+        let mut store = Store::open(&db).unwrap();
+        let (account, source, destination, event) = setup_move(&mut store);
+        queue_move(&mut store, &event, &destination);
+        let state = Arc::new(Mutex::new(MockProviderState::default()));
+        { let mut s = state.lock().unwrap(); s.moves.push_back(Err(error)); quiet_move_pulls(&mut s); }
+        let outcome = sync_google_account(&mut store, &MockProvider(state.clone()), &MockRefresher(Mutex::new(VecDeque::new())), &account, 1_800_000_000_000);
+        assert!(outcome.last_error.is_some());
+        let restored = store.get_event(&event.id).unwrap().unwrap();
+        assert_eq!(restored.calendar_id, source);
+        assert_eq!(restored.title, "Moved and renamed");
+        assert_eq!(restored.external_id, event.external_id);
+        assert_eq!(state.lock().unwrap().create_calls, 0);
+        assert!(store.list_due_outbox(&account, i64::MAX).unwrap().is_empty());
+        drop(store); std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn move_conflict_accepting_remote_restores_source_calendar() {
+    let (dir, db) = temp_db("move-conflict");
+    let mut store = Store::open(&db).unwrap();
+    let (account, source, destination, event) = setup_move(&mut store);
+    queue_move(&mut store, &event, &destination);
+    let state = Arc::new(Mutex::new(MockProviderState::default()));
+    {
+        let mut s = state.lock().unwrap();
+        s.moves.push_back(Err(ProviderError::PreconditionFailed("changed".into())));
+        s.gets.push_back(Ok(sample_remote_event("move-me", "etag-2", "Remote title")));
+        quiet_move_pulls(&mut s);
+    }
+    sync_google_account(&mut store, &MockProvider(state), &MockRefresher(Mutex::new(VecDeque::new())), &account, 1_800_000_000_000);
+    assert_eq!(store.sync_summary(false).unwrap().conflict_count, 1);
+    let accepted = store.resolve_conflict(&event.id, ConflictResolution::KeepRemote).unwrap();
+    assert_eq!(accepted.calendar_id, source);
+    assert_eq!(accepted.title, "Remote title");
+    assert_eq!(store.sync_summary(false).unwrap().pending_outbox_count, 0);
+    drop(store); std::fs::remove_dir_all(dir).unwrap();
+}
+
+
+#[test]
+fn move_selection_rejects_read_only_or_recurring_and_retargets_unsynced_creates() {
+    let (dir, db) = temp_db("move-selection");
+    let mut store = Store::open(&db).unwrap();
+    let (account, source, destination, event) = setup_move(&mut store);
+    store.apply_calendar_list_delta(&account, PROVIDER_GOOGLE, CalendarListDelta {
+        items: vec![RemoteCalendar {
+            external_id: "readonly".into(), name: "Read only".into(), color: "#5b9bd5".into(), timezone: "UTC".into(),
+            is_primary: false, read_only: true, etag: None, deleted: false,
+        }], next_sync_token: None, is_full_sync: false,
+    }).unwrap();
+    let read_only = store.list_calendars().unwrap().into_iter().find(|c| c.external_id == "readonly").unwrap();
+    assert!(store.update_event_scoped(&event.id, EventPatch {
+        calendar_id: Some(read_only.id), ..Default::default()
+    }, EditScope::All, None, None).is_err());
+    assert_eq!(store.get_event(&event.id).unwrap().unwrap(), event);
+    let mut recurring = sample_remote_event("move-me", "etag-2", "Original");
+    recurring.rrule = Some("FREQ=DAILY".into());
+    store.apply_event_list_delta(&source, &account, PROVIDER_GOOGLE, EventListDelta { items: vec![recurring], ..Default::default() }).unwrap();
+    assert!(store.update_event_scoped(&event.id, EventPatch {
+        calendar_id: Some(destination.clone()), ..Default::default()
+    }, EditScope::All, None, None).unwrap_err().contains("重复"));
+    assert!(store.list_due_outbox(&account, i64::MAX).unwrap().is_empty());
+    let draft = store.create_event(EventDraft {
+        calendar_id: source, title: "New draft".into(), description: None, location: None,
+        is_all_day: false, start_ms: event.start_ms, end_ms: event.end_ms, start_date: None, end_date: None,
+        timezone: "UTC".into(), rrule: None, color_override: None,
+    }).unwrap();
+    queue_move(&mut store, &draft, &destination);
+    let queued = store.list_due_outbox(&account, i64::MAX).unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].op, "create");
+    assert_eq!(queued[0].calendar_id, destination);
+    drop(store); std::fs::remove_dir_all(dir).unwrap();
 }

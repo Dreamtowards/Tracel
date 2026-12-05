@@ -828,10 +828,16 @@ impl Store {
         if let Some(target_id) = patch.calendar_id.as_ref().filter(|id| *id != &existing.calendar_id) {
             let target = self.get_calendar(target_id)?
                 .ok_or_else(|| "目标日历不存在".to_string())?;
-            if cal.provider != PROVIDER_LOCAL || target.provider != PROVIDER_LOCAL
-                || existing.rrule.is_some() || existing.recurring_event_id.is_some()
+            if existing.rrule.is_some() || existing.recurring_event_id.is_some()
+                || patch.rrule.as_ref().is_some_and(|rule| rule.is_some())
             {
-                return Err("暂不支持将 Google 日程或重复日程移到其他日历".into());
+                return Err("暂不支持移动重复日程，请先选择普通单次日程".into());
+            }
+            if cal.provider != target.provider || cal.account_id != target.account_id {
+                return Err("目前仅支持同一账号的两个日历之间移动日程".into());
+            }
+            if existing.sync_status == "conflict" {
+                return Err("请先解决日程同步冲突，再移动日程".into());
             }
         }
 
@@ -993,9 +999,18 @@ impl Store {
         let recurrence_until_ms = updated.rrule.as_deref().and_then(parse_rrule_until_ms);
 
         let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        ensure_event_not_moving(&tx, &existing.id)?;
         update_event_tx(&tx, &updated, recurrence_until_ms, now)?;
         if is_remote {
             enqueue_update_tx(&tx, &target_cal.account_id, &updated, now)?;
+            if updated.calendar_id != cal.id && updated.external_id.is_some() {
+                // The event's destination is optimistic; retain the real source in the outbox.
+                tx.execute(
+                    "UPDATE calendar_outbox SET op = 'move', calendar_id = ?2
+                     WHERE id = (SELECT id FROM calendar_outbox WHERE event_id = ?1 ORDER BY id DESC LIMIT 1)",
+                    params![updated.id, cal.id],
+                ).map_err(|e| e.to_string())?;
+            }
         }
         tx.commit().map_err(|e| e.to_string())?;
         Ok(updated)
@@ -1150,6 +1165,7 @@ impl Store {
         let now = now_ms();
         let is_remote = cal.provider != PROVIDER_LOCAL;
         let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        ensure_event_not_moving(&tx, &existing.id)?;
         if !is_remote {
             tx.execute(
                 "DELETE FROM calendar_events WHERE id = ?1 OR recurring_event_id = ?1",
@@ -1218,7 +1234,7 @@ impl Store {
             ConflictResolution::KeepRemote => {
                 let mut accepted = *remote;
                 accepted.id = event.id.clone();
-                accepted.calendar_id = event.calendar_id.clone();
+                // The remote snapshot carries the source calendar when a move conflicts.
                 accepted.provider = event.provider.clone();
                 accepted.sync_status = "synced".into();
                 accepted.deleted = false;
@@ -1377,6 +1393,37 @@ impl Store {
             .optional()
             .map_err(|e| e.to_string())
             .map(|opt| opt.flatten())
+    }
+
+    pub fn checkpoint_outbox_move(
+        &mut self,
+        item: &OutboxItem,
+        destination_id: &str,
+        remote: &RemoteEvent,
+    ) -> Result<OutboxItem, String> {
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE calendar_events SET external_id = ?2, etag = ?3 WHERE id = ?1",
+            params![item.event_id, remote.external_id, remote.etag],
+        ).map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE calendar_outbox SET op = 'move_update', calendar_id = ?2, base_etag = ?3,
+             attempts = 0, next_retry_at_ms = 0, last_error = NULL WHERE id = ?1",
+            params![item.id, destination_id, remote.etag],
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(OutboxItem { op: "move_update".into(), calendar_id: destination_id.into(), base_etag: remote.etag.clone(), attempts: 0, ..item.clone() })
+    }
+
+    pub fn fail_outbox_move(&mut self, item: &OutboxItem, message: &str) -> Result<(), String> {
+        let tx = self.0.transaction_with_behavior(TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        tx.execute("UPDATE calendar_events SET calendar_id = ?2 WHERE id = ?1", params![item.event_id, item.calendar_id])
+            .map_err(|e| e.to_string())?;
+        tx.execute(
+            "UPDATE calendar_outbox SET op = 'update', status = 'failed', last_error = ?2 WHERE id = ?1",
+            params![item.id, message],
+        ).map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())
     }
 
     pub fn mark_outbox_push_succeeded(
@@ -1637,6 +1684,16 @@ impl Store {
             if item.status != "cancelled" || item.external_recurring_event_id.is_some() {
                 seen_external_ids.push(item.external_id.clone());
             }
+
+            // A move can be committed by Google while its acknowledgement is still in flight.
+            // Ignore echoes in either calendar until the move response/checkpoint resolves it.
+            let moving: bool = tx.query_row(
+                "SELECT exists(SELECT 1 FROM calendar_outbox o JOIN calendar_events e ON e.id = o.event_id
+                 WHERE e.external_id = ?2 AND (o.calendar_id = ?1 OR e.calendar_id = ?1)
+                 AND o.op = 'move' AND o.status IN ('pending', 'paused_conflict'))",
+                params![calendar_id, item.external_id], |row| row.get(0),
+            ).map_err(|e| e.to_string())?;
+            if moving { continue; }
 
             let existing_local: Option<(String, Option<String>, String)> = tx
                 .query_row(
@@ -2009,6 +2066,17 @@ fn enqueue_create_tx(
     Ok(())
 }
 
+fn ensure_event_not_moving(conn: &Connection, event_id: &str) -> Result<(), String> {
+    let moving: bool = conn.query_row(
+        "SELECT exists(SELECT 1 FROM calendar_outbox WHERE event_id = ?1
+         AND op IN ('move', 'move_update') AND status IN ('pending', 'paused_conflict'))",
+        [event_id], |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    if moving { return Err("日程正在移动，请等待同步完成后再编辑或删除".into()); }
+    Ok(())
+}
+
+
 fn enqueue_update_tx(
     tx: &rusqlite::Transaction<'_>,
     account_id: &str,
@@ -2025,7 +2093,7 @@ fn enqueue_update_tx(
         .optional()
         .map_err(|e| e.to_string())?;
     match existing {
-        Some((outbox_id, op)) if op == "create" || op == "update" => {
+        Some((outbox_id, op)) if op == "create" || op == "update" || op == "move_update" => {
             tx.execute(
                 "UPDATE calendar_outbox
                  SET calendar_id = ?2, payload_json = ?3, status = 'pending',

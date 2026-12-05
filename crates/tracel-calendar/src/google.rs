@@ -17,6 +17,17 @@ pub struct GoogleCalendarProvider {
 }
 
 impl GoogleCalendarProvider {
+    fn get_event_raw(
+        &self,
+        access_token: &str,
+        calendar_id: &str,
+        event_id: &str,
+    ) -> Result<GoogleEventRaw, ProviderError> {
+        let url = self.endpoint(&format!("/calendars/{}/events/{}", encode_seg(calendar_id), encode_seg(event_id)))?;
+        let resp = self.client.get(url).bearer_auth(access_token).send().map_err(map_reqwest_err)?;
+        parse_json_response(resp)
+    }
+
     pub fn new() -> Result<Self, String> {
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -237,18 +248,7 @@ impl CalendarProvider for GoogleCalendarProvider {
         calendar_external_id: &str,
         event_external_id: &str,
     ) -> Result<RemoteEvent, ProviderError> {
-        let url = self.endpoint(&format!(
-            "/calendars/{}/events/{}",
-            encode_seg(calendar_external_id),
-            encode_seg(event_external_id)
-        ))?;
-        let resp = self
-            .client
-            .get(url)
-            .bearer_auth(access_token)
-            .send()
-            .map_err(map_reqwest_err)?;
-        let raw: GoogleEventRaw = parse_json_response(resp)?;
+        let raw = self.get_event_raw(access_token, calendar_external_id, event_external_id)?;
         parse_google_event(&raw, "UTC")
     }
 
@@ -332,6 +332,60 @@ impl CalendarProvider for GoogleCalendarProvider {
         }
         Err(map_http_error(resp))
     }
+
+    fn move_event(
+        &self,
+        access_token: &str,
+        source_calendar_id: &str,
+        destination_calendar_id: &str,
+        event: &CalendarEvent,
+        if_match_etag: Option<&str>,
+    ) -> Result<RemoteEvent, ProviderError> {
+        let event_id = event.external_id.as_deref()
+            .ok_or_else(|| ProviderError::Permanent("尚未同步的日程无需远程移动".into()))?;
+        let source = match self.get_event_raw(access_token, source_calendar_id, event_id) {
+            Ok(raw) if raw.status.as_deref() != Some("cancelled") => Some(raw),
+            Ok(_) | Err(ProviderError::NotFound(_)) | Err(ProviderError::SyncTokenGone) => None,
+            Err(err) => return Err(err),
+        };
+        let Some(source) = source else {
+            // A previous move may have completed before its response was lost.
+            let destination = self.get_event_raw(access_token, destination_calendar_id, event_id)
+                .map_err(|err| match err {
+                    ProviderError::SyncTokenGone => ProviderError::NotFound("目标日程已删除".into()),
+                    other => other,
+                })?;
+            if recovered_move_matches(&destination, event, destination_calendar_id) {
+                return parse_google_event(&destination, &event.timezone);
+            }
+            return Err(ProviderError::Permanent("无法确认日程已移动到目标日历，请同步后检查".into()));
+        };
+        if source.event_type.as_deref().unwrap_or("default") != "default"
+            || source.recurring_event_id.is_some()
+            || source.recurrence.as_ref().is_some_and(|r| !r.is_empty())
+        {
+            return Err(ProviderError::Permanent("目前仅支持移动普通单次 Google 日程".into()));
+        }
+        if if_match_etag.is_some() && source.etag.as_deref() != if_match_etag {
+            return Err(ProviderError::PreconditionFailed("日程已在 Google 修改，请先解决版本冲突".into()));
+        }
+        let mut url = self.endpoint(&format!("/calendars/{}/events/{}/move", encode_seg(source_calendar_id), encode_seg(event_id)))?;
+        url.query_pairs_mut().append_pair("destination", destination_calendar_id).append_pair("sendUpdates", "all");
+        let mut req = self.client.post(url).bearer_auth(access_token);
+        if let Some(etag) = if_match_etag {
+            req = req.header("If-Match", etag);
+        }
+        let resp = req.send().map_err(map_reqwest_err)?;
+        let raw: GoogleEventRaw = parse_json_response(resp)?;
+        parse_google_event(&raw, &event.timezone)
+    }
+}
+
+fn recovered_move_matches(raw: &GoogleEventRaw, event: &CalendarEvent, destination_calendar_id: &str) -> bool {
+    raw.status.as_deref() != Some("cancelled")
+        && raw.i_cal_u_i_d.is_some()
+        && raw.i_cal_u_i_d == event.ical_uid
+        && raw.organizer.as_ref().and_then(|o| o.email.as_deref()) == Some(destination_calendar_id)
 }
 
 fn encode_seg(seg: &str) -> String {
@@ -539,6 +593,10 @@ struct GoogleEventTime {
 struct GoogleEventRaw {
     id: String,
     #[serde(default)]
+    event_type: Option<String>,
+    #[serde(default)]
+    organizer: Option<GoogleEventOrganizer>,
+    #[serde(default)]
     i_cal_u_i_d: Option<String>,
     #[serde(default)]
     etag: Option<String>,
@@ -564,6 +622,12 @@ struct GoogleEventRaw {
     color_id: Option<String>,
     #[serde(default)]
     updated: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GoogleEventOrganizer {
+    #[serde(default)]
+    email: Option<String>,
 }
 
 fn parse_google_event(raw: &GoogleEventRaw, fallback_tz: &str) -> Result<RemoteEvent, ProviderError> {
@@ -852,6 +916,104 @@ mod tests {
             assert_eq!(round_trip.exdates, remote.exdates);
             assert_eq!(round_trip.title, "Renamed");
         }
+    }
+
+
+    fn move_fixture() -> CalendarEvent {
+        serde_json::from_value(json!({
+            "id":"local-event", "calendarId":"destination", "provider":"google", "externalId":"move-me",
+            "icalUid":"move-me@google.com", "etag":"etag-1", "title":"Edited locally", "isAllDay":false,
+            "startMs":1800000000000i64, "endMs":1800003600000i64, "timezone":"UTC", "exdates":[],
+            "status":"confirmed", "syncStatus":"pending", "deleted":false, "updatedAtMs":1800000000000i64,
+        })).unwrap()
+    }
+
+    fn move_raw(organizer: &str, etag: &str) -> serde_json::Value {
+        json!({
+            "id":"move-me", "iCalUID":"move-me@google.com", "etag":etag, "summary":"Remote title",
+            "status":"confirmed", "eventType":"default", "organizer":{"email":organizer},
+            "start":{"dateTime":"2027-01-15T08:00:00Z","timeZone":"UTC"},
+            "end":{"dateTime":"2027-01-15T09:00:00Z"},
+        })
+    }
+
+    fn move_http_server(responses: Vec<(u16, serde_json::Value)>) -> (super::GoogleCalendarProvider, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let provider = super::GoogleCalendarProvider::with_base_url(format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let server = std::thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in responses {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+                let mut socket = loop {
+                    match listener.accept() {
+                        Ok((socket, _)) => break socket,
+                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(std::time::Instant::now() < deadline, "Expected HTTP request did not arrive");
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                        Err(err) => panic!("{err}"),
+                    }
+                };
+                socket.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
+                let mut request = Vec::new();
+                while !request.windows(4).any(|v| v == b"\r\n\r\n") {
+                    let mut chunk = [0u8; 1024];
+                    let n = socket.read(&mut chunk).unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                requests.push(String::from_utf8(request).unwrap());
+                let body = body.to_string();
+                write!(socket, "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+            requests
+        });
+        (provider, server)
+    }
+
+    #[test]
+    fn google_move_uses_source_move_endpoint_with_no_event_body() {
+        use crate::provider::CalendarProvider;
+        let (provider, server) = move_http_server(vec![(200, move_raw("source", "etag-1")), (200, move_raw("destination", "etag-moved"))]);
+        let moved = provider.move_event("token", "source", "destination", &move_fixture(), Some("etag-1")).unwrap();
+        assert_eq!(moved.external_id, "move-me");
+        let requests = server.join().unwrap();
+        assert!(requests[0].starts_with("GET /calendars/source/events/move-me "));
+        assert!(requests[1].starts_with("POST /calendars/source/events/move-me/move?destination=destination&sendUpdates=all "));
+        assert!(requests[1].to_lowercase().contains("if-match: etag-1"));
+        assert!(requests[1].split("\r\n\r\n").nth(1).unwrap().is_empty());
+    }
+
+    #[test]
+    fn lost_move_response_is_recovered_from_matching_destination_without_another_post() {
+        use crate::provider::CalendarProvider;
+        for status in [404, 410] {
+            let (provider, server) = move_http_server(vec![(status, json!({"error":{"message":"Not found"}})), (200, move_raw("destination", "etag-moved"))]);
+            let moved = provider.move_event("token", "source", "destination", &move_fixture(), Some("etag-1")).unwrap();
+            assert_eq!(moved.etag.as_deref(), Some("etag-moved"));
+            let requests = server.join().unwrap();
+            assert!(requests.iter().all(|r| r.starts_with("GET ")));
+            assert!(requests[1].starts_with("GET /calendars/destination/events/move-me "));
+        }
+    }
+
+    #[test]
+    fn move_preflight_rejects_special_events_recurring_events_and_stale_versions() {
+        use crate::provider::{CalendarProvider, ProviderError};
+        for field in ["eventType", "recurrence", "etag"] {
+            let mut raw = move_raw("source", "etag-1");
+            raw[field] = match field { "eventType" => json!("focusTime"), "recurrence" => json!(["RRULE:FREQ=DAILY"]), _ => json!("etag-2") };
+            let (provider, server) = move_http_server(vec![(200, raw)]);
+            let error = provider.move_event("token", "source", "destination", &move_fixture(), Some("etag-1")).unwrap_err();
+            assert!(matches!(error, ProviderError::Permanent(_) | ProviderError::PreconditionFailed(_)));
+            assert_eq!(server.join().unwrap().len(), 1);
+        }
+        let mut other = move_raw("destination", "etag-other");
+        other["iCalUID"] = json!("unrelated@google.com");
+        let raw: super::GoogleEventRaw = serde_json::from_value(other).unwrap();
+        assert!(!super::recovered_move_matches(&raw, &move_fixture(), "destination"));
     }
 
     #[test]

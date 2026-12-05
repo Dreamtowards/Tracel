@@ -420,10 +420,10 @@ export function EventEditorDialog({
   const readOnly = isEdit && initial.calendar.readOnly;
   const writableCalendars = calendars.filter((c) => !c.readOnly);
   const canMoveCalendar =
-    !isEdit || (!initial.event.rrule && !initial.isRecurringInstance && initial.event.provider === "local");
+    !isEdit || (!initial.event.rrule && !initial.isRecurringInstance);
   const selectableCalendars = isEdit
     ? canMoveCalendar
-      ? writableCalendars.filter((c) => c.provider === "local")
+      ? writableCalendars.filter((c) => c.provider === initial.calendar.provider && c.accountId === initial.calendar.accountId)
       : calendars.filter((c) => c.id === calendarId)
     : writableCalendars;
   const effectiveTz = isEdit ? initial.event.timezone || viewerTz : viewerTz;
@@ -571,7 +571,7 @@ export function EventEditorDialog({
 
             {isEdit && !readOnly && !canMoveCalendar && (
               <p className="cal-dialog-note">
-                {t("Moving Google or recurring events to another calendar is not supported yet.")}
+                {t("Moving recurring events to another calendar is not supported yet.")}
               </p>
             )}
 

@@ -116,6 +116,15 @@ pub trait CalendarProvider: Send + Sync {
         if_match_etag: Option<&str>,
     ) -> Result<RemoteEvent, ProviderError>;
 
+    fn move_event(
+        &self,
+        access_token: &str,
+        source_calendar_id: &str,
+        destination_calendar_id: &str,
+        event: &CalendarEvent,
+        if_match_etag: Option<&str>,
+    ) -> Result<RemoteEvent, ProviderError>;
+
     fn delete_event(
         &self,
         access_token: &str,

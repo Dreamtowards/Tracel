@@ -10,7 +10,7 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "All-day": "全天",
   "Title": "标题",
   "Calendar source": "所属日历",
-  "Moving Google or recurring events to another calendar is not supported yet.": "暂不支持将 Google 日程或重复日程移到其他日历。",
+  "Moving recurring events to another calendar is not supported yet.": "暂不支持将重复日程移到其他日历。",
   "Start": "开始",
   "End": "结束",
   "Start date": "开始日期",
