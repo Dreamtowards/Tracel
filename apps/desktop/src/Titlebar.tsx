@@ -2,9 +2,8 @@ import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useI18n } from "@tracel/timeline";
 import { nativeClient } from "./native";
-import { ExternalLink } from "lucide-react";
 
-export default function Titlebar({ onOpenWindow }: { onOpenWindow?: () => void }) {
+export default function Titlebar({ action, onAction }: { action: "open" | "return"; onAction: () => void }) {
   const { locale, t } = useI18n();
   const [maximized, setMaximized] = useState(false);
 
@@ -25,14 +24,17 @@ export default function Titlebar({ onOpenWindow }: { onOpenWindow?: () => void }
     };
   }, []);
 
-  if (!nativeClient && !onOpenWindow) return null;
-
   const zh = locale.startsWith("zh");
   const win = nativeClient ? getCurrentWindow() : null;
+  const actionLabel = t(action === "return" ? "Back to main window" : "Open in new window");
 
   return (
     <div className="desktop-window-controls" role="group" aria-label={zh ? "窗口控制" : "Window controls"}>
-      {onOpenWindow && <button type="button" className="desktop-window-button" aria-label={t("Open in new window")} title={t("Open in new window")} onClick={onOpenWindow}><ExternalLink size={15} /></button>}
+      <button type="button" className="desktop-window-button" aria-label={actionLabel} title={actionLabel} onClick={onAction}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+          <path d={action === "return" ? "M8 2 2 8M2 2v6h6" : "M2 8 8 2M2 2h6v6"} fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
       {win && <>
       <button
         type="button"

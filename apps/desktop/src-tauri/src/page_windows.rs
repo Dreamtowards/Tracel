@@ -89,7 +89,7 @@ pub async fn open_page_window(
         .title(format!("Tracel — {}", page.title()))
         .inner_size(1100.0, 800.0)
         .min_inner_size(800.0, 600.0)
-        .decorations(true)
+        .decorations(false)
         .theme(Some(tauri::Theme::Dark))
         .disable_drag_drop_handler()
         .background_color(tauri::utils::config::Color(17, 17, 20, 255))

@@ -214,9 +214,9 @@ export default function IslandSettings({
 
   return (
     <main className="island-settings">
-      <header className="island-settings-head">
+      <header className="island-settings-head" data-tauri-drag-region>
         <div className="island-settings-title-row">
-          <h1>灵动岛</h1>
+          <h1 data-tauri-drag-region>灵动岛</h1>
           <span className={`island-status-badge${opened ? " is-active" : ""}`}>
             <i aria-hidden="true" />
             {opened ? "运行中" : "未开启"}

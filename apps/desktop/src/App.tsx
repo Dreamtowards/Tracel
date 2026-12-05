@@ -109,7 +109,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
   };
   return (
     <div ref={ui} className={`desktop-ui${!detached ? ` desktop-has-page-actions${nativeClient ? " desktop-frameless" : ""}` : " desktop-detached-timeline"}`} style={{ "--ui-scale": appearance.zoom / 100 } as CSSProperties}>
-      {!detached && <Titlebar onOpenWindow={() => { void openPageWindow(page).catch(error => setNotice(`${t("Could not open window")}: ${String(error)}`)); }} />}
+      {!detached && <Titlebar action="open" onAction={() => { void openPageWindow(page).catch(error => setNotice(`${t("Could not open window")}: ${String(error)}`)); }} />}
       <ClientBoundary>
       <DesktopExplorer
         hiddenSources={nativeClient ? appearance.hiddenSources : undefined}

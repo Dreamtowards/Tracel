@@ -86,7 +86,7 @@ export default function Settings({ categories, status, error, onTimeline, zoom, 
     finally { setDebugging(false); }
   };
   return <div className="desktop-page settings-page">
-    <header className="desktop-page-heading"><h1>{t("Settings")}</h1></header>
+    <header className="desktop-page-heading" data-tauri-drag-region><h1 data-tauri-drag-region>{t("Settings")}</h1></header>
     {unavailable && <p className="settings-banner">{t(nativeClient && !status ? "Connecting to the native collector…" : "Preview: native features require the Windows client.")}</p>}
     {error && <p role="alert" className="settings-error">{t(error)}</p>}
     {status?.storageError && <p role="alert" className="settings-error">{t("Storage unavailable:")} {status.storageError}</p>}

@@ -22,7 +22,7 @@ export default function Audio({ monitor, media }: { monitor: AudioMonitorControl
   const defaults = (direction: string, role: string) => devices.filter((d)=>d.direction === direction && d.defaultRoles.includes(role)).map((d)=>d.name).join(", ") || "—";
   const settings = async () => { setSettingsError(""); try { await openSoundSettings(); } catch(reason) { setSettingsError(String(reason)); } };
   return <div className="desktop-page audio-page">
-    <header className="desktop-page-heading"><h1>{t("Audio")}</h1><Button variant="secondary" disabled={!nativeClient || busy} onClick={()=>{void change(!status?.monitoring);}}>{status?.monitoring ? <Pause size={14}/> : <Play size={14}/>} {t(status?.monitoring ? "Pause monitoring" : "Start monitoring")}</Button></header>
+    <header className="desktop-page-heading" data-tauri-drag-region><h1 data-tauri-drag-region>{t("Audio")}</h1><Button variant="secondary" disabled={!nativeClient || busy} onClick={()=>{void change(!status?.monitoring);}}>{status?.monitoring ? <Pause size={14}/> : <Play size={14}/>} {t(status?.monitoring ? "Pause monitoring" : "Start monitoring")}</Button></header>
     {!nativeClient && <p className="settings-banner">{t("Preview: native features require the Windows client.")}</p>}
     {error && <p role="alert" className="settings-error">{error}</p>}
     {status?.errors.length ? <div role="alert" className="settings-error">{status.errors.map((message,i)=><div key={i}>{message}</div>)}</div> : null}

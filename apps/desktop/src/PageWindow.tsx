@@ -1,8 +1,8 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
 import { useI18n } from "@tracel/timeline";
 import type { Page } from "./Navigation";
-import { pageTitles } from "./pageWindowModel";
+import Titlebar from "./Titlebar";
+import { nativeClient } from "./native";
 import { returnToMain } from "./pageWindows";
 import type { useAppearance } from "./useAppearance";
 import CalendarPage from "./CalendarPage";
@@ -26,9 +26,9 @@ export default function PageWindow({ page, appearance, children }: { page: Page;
   const { t } = useI18n();
   const [error, setError] = useState("");
   const navigate: Navigate = target => { void returnToMain(target).catch(error => setError(`${t("Could not return to main window")}: ${String(error)}`)); };
-  return <div className="desktop-ui desktop-page-window" style={{ "--ui-scale": appearance.zoom / 100 } as CSSProperties}>
-    <header className="desktop-page-window-header"><strong>{t(pageTitles[page])}</strong><button type="button" onClick={() => navigate(page)}><ArrowLeft size={15} />{t("Back to main window")}</button></header>
-    {error && <p className="desktop-page-window-error" role="alert">{error}</p>}
+  return <div className={`desktop-ui desktop-page-window desktop-has-page-actions${nativeClient ? " desktop-frameless" : ""}`} style={{ "--ui-scale": appearance.zoom / 100 } as CSSProperties}>
+    <Titlebar action="return" onAction={() => navigate(page)} />
+    {error && <div className="desktop-notice" role="alert">{error}</div>}
     <div className="desktop-page-window-content">{children ?? <PageContent page={page} appearance={appearance} onNavigate={navigate} />}</div>
   </div>;
 }

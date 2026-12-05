@@ -33,7 +33,7 @@ export default function Utilities({ status, busy, error, onAwake }: {
     finally { request.current = false; setChecking(false); }
   };
   return <div className="desktop-page utilities-page">
-    <header className="desktop-page-heading"><h1>{t("Utilities")}</h1></header>
+    <header className="desktop-page-heading" data-tauri-drag-region><h1 data-tauri-drag-region>{t("Utilities")}</h1></header>
     {!nativeClient && <p className="settings-banner">{t("Preview: native features require the Windows client.")}</p>}
     {error && <p className="settings-error" role="alert">{t(error)}</p>}
     <SettingsGroup title={t("Power")}>
