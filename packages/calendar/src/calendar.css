@@ -937,12 +937,9 @@
 .cal-resize-handle.bottom {
   bottom: 0;
 }
-.cal-columns {
-  cursor: crosshair;
-}
 .cal-scroll-area.is-creating,
 .cal-scroll-area.is-creating * {
-  cursor: crosshair !important;
+  cursor: move !important;
 }
 .cal-scroll-area.is-adjusting-event,
 .cal-scroll-area.is-adjusting-event * {
@@ -1367,18 +1364,17 @@
   box-shadow: inset 0 0 0 1px var(--primary, #d4d4d8);
 }
 .cal-quick-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-width: 0;
 }
-.cal-quick-title-row .cal-quick-color-btn {
-  flex: 0 0 13px;
-  width: 13px;
+.cal-quick-row > .cal-quick-icon {
+  justify-self: center;
 }
 .cal-quick-title-row .cal-quick-title-input,
 .cal-quick-row > .ui-select-trigger {
-  flex: 1;
   min-width: 0;
 }
 .cal-quick-row > .ui-select-trigger {
