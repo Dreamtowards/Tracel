@@ -46,9 +46,17 @@ Tracel 是一款本地优先的 Windows 桌面应用。在时间轴上拖选一�
 
 本地优先的日程,没有账号也能用。
 
-- **周视图与日视图**:支持时区、夏令时、全天事件、跨日事件与重复规则(RRULE)。
+- **日、周与多日视图**支持一次查看 1–9 天，也支持时区、夏令时、全天事件、跨日事件与重复规则（RRULE）。
 - **离线可用**:数据保存在本地 `calendar.sqlite3`,先写本地,再后台同步。
 - **Google Calendar 同步**(可选):OAuth PKCE 登录,令牌经 Windows DPAPI 加密;增量同步并检测编辑冲突。
+
+**显示设置与录屏隐私**
+
+[![日历显示设置，包含日程样式、录屏隐私、显示天数和时间轴缩放](docs/screenshots/calendar-display-settings.png)](docs/screenshots/calendar-display-settings.png)
+
+**经典风格视图与日期选择器**
+
+[![日历 9 天视图，左上角展开月份和日期选择器](docs/screenshots/calendar-date-picker.png)](docs/screenshots/calendar-date-picker.png)
 
 ### Island 灵动岛
 
