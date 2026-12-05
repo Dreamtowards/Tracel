@@ -234,8 +234,19 @@ function Fixture() {
   const [telemetry, setTelemetry] = useState({
     capturedAtMs: Date.now(),
     cpuPercent: 12,
-    memoryUsedBytes: 3 * 1024 ** 3,
-    memoryTotalBytes: 8 * 1024 ** 3,
+    cpuFrequencyMhz: 4000,
+    memoryUsedBytes: 13.4 * 1024 ** 3,
+    memoryTotalBytes: 32 * 1024 ** 3,
+    gpus: [
+      {
+        id: "gpu-0",
+        name: "RTX 4070",
+        utilizationPercent: 28,
+        engines: [],
+        dedicatedUsedBytes: 4.5 * 1024 ** 3,
+        sharedUsedBytes: 0.4 * 1024 ** 3,
+      },
+    ],
     battery: { present: true, percent: 15, pluggedIn: false, charging: false },
     networkReceiveBytesPerSecond: 1536 * 1024,
     networkSendBytesPerSecond: 128 * 1024,
@@ -263,6 +274,8 @@ function Fixture() {
       settings: {
         enabled: true,
         cpu: true,
+        cpuFrequency: true,
+        gpu: true,
         ram: true,
         battery: true,
         network: true,
@@ -360,6 +373,7 @@ function Fixture() {
                 ? []
                 : [
                     "cpu",
+                    "gpu",
                     "memory",
                     "networkDown",
                     "networkUp",
