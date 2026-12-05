@@ -883,7 +883,7 @@ export function TimeGrid({
                           <div
                             role="button"
                             tabIndex={0}
-                            className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}${isOverlapping ? " is-overlapping" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
+                            className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}${isOverlapping ? " is-overlapping" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
                             style={{
                               top: `${topPct}%`,
                               height:
@@ -1133,7 +1133,7 @@ function DragGhost({
   );
   return (
     <div
-      className={`cal-event cal-drag-ghost${isCompact ? " is-compact" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}`}
+      className={`cal-event cal-drag-ghost${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}`}
       style={{
         top: `${topPct}%`,
         height: eventStyle === "solid" ? `calc(${heightPct}% - 2px)` : `${heightPct}%`,
