@@ -21,6 +21,7 @@ import {
   formatHourLabel,
   formatMinutesAsClock,
   getContrastTextColor,
+  getCreationMinuteRange,
   getTimeZoneShortOffset,
   getZonedParts,
   layoutAllDayBars,
@@ -39,7 +40,6 @@ type DragState =
   | {
       mode: "create";
       pointerId: number;
-      downX: number;
       downY: number;
       col: number;
       anchorMinute: number;
@@ -406,7 +406,6 @@ export function TimeGrid({
     setDrag({
       mode: "create",
       pointerId: e.pointerId,
-      downX: e.clientX,
       downY: e.clientY,
       col,
       anchorMinute: snappedAnchor,
@@ -464,14 +463,9 @@ export function TimeGrid({
     if (current.mode === "create") {
       const dateKey = renderDateKeys[current.col];
       if (!dateKey) return;
-      const startMin = current.moved
-        ? Math.min(current.anchorMinute, current.currentMinute)
-        : Math.min(1380, current.anchorMinute);
-      const endMin = current.moved
-        ? Math.max(startMin + 15, Math.max(current.anchorMinute, current.currentMinute))
-        : Math.min(1440, startMin + 60);
-      const startMs = minuteToUtcMs(dateKey, startMin, viewerTz);
-      const endMs = minuteToUtcMs(dateKey, endMin, viewerTz);
+      const { startMinute, endMinute } = getCreationMinuteRange(current.anchorMinute, current.currentMinute);
+      const startMs = minuteToUtcMs(dateKey, startMinute, viewerTz);
+      const endMs = minuteToUtcMs(dateKey, endMinute, viewerTz);
       onCreateRange({
         isAllDay: false,
         startMs,
@@ -1013,11 +1007,7 @@ export function TimeGrid({
 
                   {drag?.mode === "create" && drag.col === colIdx && (
                     <DragGhost
-                      startMinute={Math.min(drag.anchorMinute, drag.currentMinute)}
-                      endMinute={Math.max(
-                        Math.min(drag.anchorMinute, drag.currentMinute) + 15,
-                        Math.max(drag.anchorMinute, drag.currentMinute),
-                      )}
+                      {...getCreationMinuteRange(drag.anchorMinute, drag.currentMinute)}
                       title={t("New event")}
                       color={
                         eventStyle === "solid"

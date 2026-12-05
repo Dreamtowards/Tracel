@@ -1,5 +1,11 @@
 import type { ExpandedEventInstance } from "./model";
 
+export function getCreationMinuteRange(anchorMinute: number, currentMinute: number) {
+  const startMinute = Math.min(anchorMinute, currentMinute);
+  const endMinute = Math.max(startMinute + 15, anchorMinute, currentMinute);
+  return { startMinute, endMinute };
+}
+
 export interface ZonedDateTimeParts {
   year: number;
   month: number; // 1-12

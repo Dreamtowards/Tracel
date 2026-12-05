@@ -11,6 +11,7 @@ import {
   formatHourLabel,
   formatMinutesAsClock,
   getContrastTextColor,
+  getCreationMinuteRange,
   getVisibleDateKeys,
   getWeekDateKeys,
   layoutAllDayBars,
@@ -18,6 +19,14 @@ import {
   splitInstanceByDays,
   zonedPartsToUtcMs,
 } from "../src/time";
+
+test("creation ranges keep the initial 15 minutes, match a drag back to its anchor, and retain longer or reverse selections", () => {
+  assert.deepEqual(getCreationMinuteRange(540, 555), { startMinute: 540, endMinute: 555 });
+  assert.deepEqual(getCreationMinuteRange(540, 540), getCreationMinuteRange(540, 555));
+  assert.deepEqual(getCreationMinuteRange(540, 630), { startMinute: 540, endMinute: 630 });
+  assert.deepEqual(getCreationMinuteRange(540, 510), { startMinute: 510, endMinute: 540 });
+  assert.deepEqual(getCreationMinuteRange(1425, 1440), { startMinute: 1425, endMinute: 1440 });
+});
 
 const cal: CalendarSource = {
   id: "local-default",
