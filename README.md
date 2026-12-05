@@ -1,14 +1,14 @@
 # Tracel
 
-**看见时间去了哪里,也看见电脑发生了什么。**
+**用时间轴回看电脑活动，用灵动岛查看实时状态。**
 
-Tracel 是一款本地优先的 Windows 桌面应用:把应用活动、系统性能、AI 额度、日程和实时状态岛放在一起。名字取自 **Trace + Log**:追踪,并留下可以回看的记录。
+Tracel 是一款本地优先的 Windows 桌面应用。在时间轴上拖选一段时间，回看当时用了哪些应用，以及 CPU、GPU、内存和网络的变化。屏幕顶部的灵动岛可以常驻显示正在播放的音乐、系统负载和 AI 工具额度。应用还提供额度历史、重置倒计时和离线日历。
 
-[下载 Windows 版](https://github.com/Dreamtowards/Tracel/releases) · [快速开始](#快速开始) · [隐私与数据边界](#隐私与数据边界) · [开发指南](docs/development.md)
+[下载 Windows 版](https://github.com/Dreamtowards/Tracel/releases) · [灵动岛截图](#island-灵动岛) · [快速开始](#快速开始) · [隐私与数据边界](#隐私与数据边界) · [开发指南](docs/development.md)
 
-![Tracel 时间轴:应用活动、系统性能与右侧范围分析](apps/web/public/images/tracel-timeline.webp)
+![Tracel 时间轴，显示应用活动、系统性能与所选时段的分析](apps/web/public/images/tracel-timeline.webp)
 
-*截图来自实际桌面界面,使用虚构示例数据,不包含个人活动记录。*
+*时间轴截图使用示例数据。*
 
 ## 功能一览
 
@@ -17,7 +17,7 @@ Tracel 是一款本地优先的 Windows 桌面应用:把应用活动、系统性
 | [Activity 时间轴](#activity-时间轴) | 应用、窗口与系统性能放在同一条可缩放的时间轴上 |
 | [Quota 额度](#quota-ai-额度) | 追踪 AI 工具的剩余额度、重置时间与消耗趋势 |
 | [Calendar 日历](#calendar-日历) | 离线可用的周/日视图,可选同步 Google Calendar |
-| [Island 状态岛](#island-状态岛) | 悬浮在屏幕顶部的小组件:音乐、歌词、系统状态、专注计时 |
+| [Island 灵动岛](#island-灵动岛) | 在屏幕顶部显示音乐、歌词、系统状态和专注计时 |
 | [实用工具](#实用工具) | 音频诊断、文件占用查询、阻止自动睡眠、显示超时设置 |
 
 ---
@@ -42,8 +42,6 @@ Tracel 是一款本地优先的 Windows 桌面应用:把应用活动、系统性
 - **低额度提醒**:剩余 10% 以下时在状态岛和页面中提示(仅限新鲜数据)。
 - 数据保存在独立的 `quota.sqlite3`;不读取多余凭据,不上传。
 
-> 截图占位:`apps/web/public/images/tracel-quota.webp`(待补充)
-
 ### Calendar 日历
 
 本地优先的日程,没有账号也能用。
@@ -52,20 +50,28 @@ Tracel 是一款本地优先的 Windows 桌面应用:把应用活动、系统性
 - **离线可用**:数据保存在本地 `calendar.sqlite3`,先写本地,再后台同步。
 - **Google Calendar 同步**(可选):OAuth PKCE 登录,令牌经 Windows DPAPI 加密;增量同步并检测编辑冲突。
 
-> 截图占位:`apps/web/public/images/tracel-calendar.webp`(待补充)
+### Island 灵动岛
 
-### Island 状态岛
+灵动岛收起时可显示时钟、正在播放的音乐和自选状态组件，展开后可以控制播放、查看歌词和性能详情，也可以开启专注计时。
 
-屏幕顶部的悬浮胶囊,收起时是时钟,展开后是多页面小面板。
+**黑色**
+
+![黑色灵动岛，显示音乐、硬件指标、AI 额度以及网络与磁盘速率](docs/screenshots/island-black.png)
+
+**磨砂玻璃**
+
+![磨砂玻璃灵动岛，显示音乐、硬件指标、AI 额度以及网络与磁盘速率](docs/screenshots/island-glass.png)
+
+**动态背景**
+
+![动态背景灵动岛，蓝绿色背景上显示音乐、硬件指标、AI 额度以及网络与磁盘速率](docs/screenshots/island-dynamic.png)
 
 - **音乐**:封面、进度、播放控制、同步歌词(本地 LRC 或 LRCLIB),支持网易云音乐,以及基于系统输出的实时频谱。
 - **状态**:CPU/GPU/内存、网络、磁盘、电池、两分钟趋势线,可自定义常驻小组件。
 - **额度与提醒**:固定关注的额度窗口,低电量/低额度时在胶囊侧边提示。
 - **专注计时**:基于持久化截止时间的计时器。
-- **外观**:原生玻璃材质、主题、吸附屏幕边缘,可选全屏时自动避让。
-- 需要手动从 Island 页面开启;不会自动开始采集。
-
-> 截图占位:`apps/web/public/images/tracel-island.webp`(待补充)
+- **外观**支持黑色、磨砂玻璃和动态背景，可吸附屏幕边缘，并可设为在其他应用全屏时自动避让。
+- 从侧边栏的「灵动岛」页面手动开启。活动采集由采集设置单独控制。
 
 ### 实用工具
 
