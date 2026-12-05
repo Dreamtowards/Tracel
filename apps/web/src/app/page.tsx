@@ -4,6 +4,7 @@ import release from "@/release.json";
 import s from "./home.module.css";
 
 const github = "https://github.com/Dreamtowards/Tracel";
+const releases = `${github}/releases`;
 export const metadata: Metadata = {
   title: "Tracel — 看见时间去了哪里",
   description: "在同一条可自由缩放的时间轴上，回看应用活动、窗口、CPU、GPU、音频与电池状态。下载 Windows 版 Tracel，或直接体验在线演示。",
@@ -13,7 +14,7 @@ function Mark() {
   return <svg width="27" height="27" viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="45" height="45" rx="11.5" stroke="currentColor" strokeOpacity=".22" strokeWidth="2.2" /><rect x="11.5" y="14.2" width="16.5" height="3.8" rx="1.9" fill="currentColor" /><rect x="16" y="22.1" width="20.5" height="3.8" rx="1.9" fill="currentColor" fillOpacity=".68" /><rect x="11.5" y="30" width="12.5" height="3.8" rx="1.9" fill="currentColor" fillOpacity=".42" /><rect x="32.25" y="11" width="1.5" height="26" rx=".75" fill="currentColor" fillOpacity=".35" /><circle cx="33" cy="16.1" r="2.1" fill="currentColor" /></svg>;
 }
 function Download() {
-  return <a className={s.downloadButton} href={release.url}><ArrowDownToLine size={17} />下载 Windows 版</a>;
+  return <a className={s.downloadButton} href={releases}><ArrowDownToLine size={17} />下载 Windows 版</a>;
 }
 const sources = [
   { icon: Layers3, name: "应用与窗口", details: "前台应用 · 窗口标题 · 桌面应用存在状态 · 空闲时段", color: "#b8a2dc" },
@@ -23,6 +24,7 @@ const sources = [
   { icon: BatteryMedium, name: "电池与供电", details: "电量百分比 · 插电状态 · 充电状态", color: "#d1b781" },
 ];
 const faqs = [
+  ["可以连接 Google Calendar 吗？", <>可以。桌面日历支持本地日程和可选的 Google Calendar 连接。授权后可查看日历，以及创建、修改和删除有权编辑的日程，并在本机与 Google 之间同步；你也可以只使用本地日历。数据保存、断开连接与撤销授权的说明见 <a href="/privacy">隐私政策</a>。</>],
   ["需要安装吗？支持哪些系统？", <>下载 Windows x64 的 ZIP，解压后双击 Tracel.exe，无需安装器。需要 Microsoft Edge WebView2 Runtime；如果电脑中没有，请先从 <a href="https://developer.microsoft.com/en-us/microsoft-edge/webview2/">Microsoft 官网</a>安装。当前没有 macOS、Linux 或移动版。</>],
   ["数据会上传吗？可以关闭采集吗？", <>桌面活动记录保存在本机，不需要账号，也没有活动数据的云端上传。首次启动默认关闭采集；右键轨道表头可控制总开关和各类来源。窗口标题可能包含文档名称，请按需要选择是否记录。</>],
   ["关闭客户端以后，还会继续记录吗？", <>当前退出客户端就会停止采集，已保存的历史保留。设置中可以选择登录 Windows 时启动；关闭后不会在后台继续采集。</>],
@@ -37,7 +39,7 @@ export default function Home() {
     <header className={s.header}>
       <a className={s.brand} href="/" aria-label="Tracel 首页"><Mark /><span>Tracel</span></a>
       <nav aria-label="主导航"><a href="#features">功能</a><a href="#compare">为什么选 Tracel</a><a href="/timeline">在线演示</a><a href="/quota">AI 额度</a><a href={github} aria-label="GitHub 仓库"><Github size={18} /><span>GitHub</span></a></nav>
-      <a href="#download" className={s.navDownload}>下载<ArrowDownToLine size={14} /></a>
+      <a href={releases} className={s.navDownload}>下载<ArrowDownToLine size={14} /></a>
     </header>
     <main id="main">
       <section className={`${s.hero} ${s.container}`} aria-labelledby="hero-title">
@@ -85,6 +87,6 @@ export default function Home() {
 
       <section id="download" className={`${s.download} ${s.container}`} aria-labelledby="download-title"><div><p className={s.eyebrow}>START WITH TODAY</p><h2 id="download-title">让今天，留下清晰的轨迹。</h2><p>解压后双击 Tracel.exe，从打开第一条轨道开始。</p></div><div className={s.downloadActions}><Download /><p>v{release.version} · Windows x64 · ZIP 下载 {(release.bytes / 1000000).toFixed(2)} MB</p><div><a href={github}><Github size={14} />查看源码</a><a href={`${release.url}.sha256`}>SHA-256</a></div><small>开发中版本 · 发布于 {release.date}{release.visibility === "private" && " · 下载需要 GitHub 仓库访问权限"}</small></div></section>
     </main>
-    <footer className={`${s.footer} ${s.container}`}><a className={s.brand} href="/"><Mark /><span>Tracel</span></a><span>你的一天，值得回看。</span><nav aria-label="页脚导航"><a href={github}>GitHub</a><a href="/timeline">时间轴演示</a><a href="/radar">Radar 实验</a></nav></footer>
+    <footer className={`${s.footer} ${s.container}`}><a className={s.brand} href="/"><Mark /><span>Tracel</span></a><span>你的一天，值得回看。</span><nav aria-label="页脚导航"><a href={github}>GitHub</a><a href="/timeline">时间轴演示</a><a href="/privacy">隐私政策</a><a href="/terms">服务条款</a><a href="/radar">Radar 实验</a></nav></footer>
   </div>;
 }
