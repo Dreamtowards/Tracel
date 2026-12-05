@@ -3,7 +3,7 @@ import { Button } from "@tracel/timeline/desktop/components/ui/Button";
 import { Check, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { BootstrapPayload } from "./model";
-import { PrivateInput, useCalendarPrivacy } from "./CalendarPrivacy";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
 
 export function GoogleConnectDialog({
   open,
@@ -186,7 +186,7 @@ export function GoogleConnectDialog({
               )}
               <div className="cal-form-row">
                 <label htmlFor="cal-oauth-id">{t("Client ID")}</label>
-                <PrivateInput
+                <input
                   id="cal-oauth-id"
                   type="text"
                   required

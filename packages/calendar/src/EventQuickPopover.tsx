@@ -14,7 +14,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { selectableEventCalendars } from "./editorCalendars";
-import { PrivateInput, PrivateTextarea, useCalendarPrivacy } from "./CalendarPrivacy";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
 import {
   EditorColorPicker,
   EditorDatePicker,
@@ -390,7 +390,7 @@ export function EventQuickPopover({
             {readOnly ? (
               <h3 className="cal-quick-readonly-title">{text(ev.title)}</h3>
             ) : (
-              <PrivateInput
+              <input
                 type="text"
                 className="cal-quick-title-input"
                 autoFocus={isCreate}
@@ -470,7 +470,7 @@ export function EventQuickPopover({
               {readOnly ? (
                 <span className="cal-quick-text">{text(ev.location!)}</span>
               ) : (
-                <PrivateInput
+                <input
                   type="text"
                   className="cal-quick-inline-input"
                   placeholder={t("Add location")}
@@ -487,7 +487,7 @@ export function EventQuickPopover({
               {readOnly ? (
                 <p className="cal-quick-desc">{text(ev.description!)}</p>
               ) : (
-                <PrivateTextarea
+                <textarea
                   rows={2}
                   className="cal-quick-inline-textarea"
                   placeholder={t("Add notes")}

@@ -15,7 +15,7 @@ import {
 } from "./EventFields";
 import type { QuickDraftOverride } from "./EventQuickPopover";
 import { selectableEventCalendars } from "./editorCalendars";
-import { PrivateInput, PrivateTextarea, useCalendarPrivacy } from "./CalendarPrivacy";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
 import type {
   CalendarEvent,
   CalendarSource,
@@ -300,13 +300,13 @@ export function EventEditorDialog({
           {readOnly && <p className="cal-dialog-note">{t("Read-only calendar")}</p>}
 
           <div className="cal-form-body">
-            <PrivateInput
+            <input
               type="text"
               className="cal-title-input"
               autoFocus={!readOnly}
               disabled={readOnly}
               placeholder={t("Add title")}
-              value={title}
+              value={readOnly ? text(title) : title}
               onChange={(e) => setTitle(e.target.value)}
             />
 
@@ -461,24 +461,24 @@ export function EventEditorDialog({
 
             <div className="cal-form-row">
               <label htmlFor="cal-ev-location">{t("Location")}</label>
-              <PrivateInput
+              <input
                 id="cal-ev-location"
                 type="text"
                 disabled={readOnly}
                 placeholder={t("Add location")}
-                value={location}
+                value={readOnly ? text(location) : location}
                 onChange={(e) => setLocation(e.target.value)}
               />
             </div>
 
             <div className="cal-form-row cal-form-row-top">
               <label htmlFor="cal-ev-desc">{t("Description")}</label>
-              <PrivateTextarea
+              <textarea
                 id="cal-ev-desc"
                 rows={3}
                 disabled={readOnly}
                 placeholder={t("Add notes")}
-                value={description}
+                value={readOnly ? text(description) : description}
                 onChange={(e) => setDescription(e.target.value)}
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {

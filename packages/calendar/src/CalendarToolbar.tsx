@@ -365,7 +365,7 @@ export function CalendarToolbar({
                   </div>
                 </div>
               )}
-              <p className="cal-privacy-help">{t("Only display text changes. Original data and sync stay unchanged.")}</p>
+              <p className="cal-privacy-help">{t("Conceals read-only text. Editable fields show original content.")}</p>
             </div>
 
             {eventStyle === "solid" && (

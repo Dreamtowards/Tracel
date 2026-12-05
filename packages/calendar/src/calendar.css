@@ -1728,47 +1728,6 @@
   font-size: 11px;
   line-height: 1.5;
 }
-.cal-private-field {
-  position: relative;
-  display: block;
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  padding: 0 !important;
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-.cal-private-field > input,
-.cal-private-field > textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
-}
-.cal-private-raw {
-  color: transparent !important;
-  -webkit-text-fill-color: transparent !important;
-  text-shadow: none !important;
-  caret-color: var(--text, #ededf0);
-}
-.cal-private-raw::selection {
-  color: transparent !important;
-  -webkit-text-fill-color: transparent !important;
-}
-.cal-private-display {
-  position: absolute;
-  inset: 0;
-  height: 100%;
-  margin: 0 !important;
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-  pointer-events: none;
-  user-select: none;
-  resize: none !important;
-  overflow: hidden;
-}
 .cal-settings-head {
   display: flex;
   align-items: baseline;

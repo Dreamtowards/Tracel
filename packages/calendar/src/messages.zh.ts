@@ -98,7 +98,7 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Keep none": "不保留",
   "1 character": "1 字",
   "2 characters": "2 字",
-  "Only display text changes. Original data and sync stay unchanged.": "仅替换显示文字，不修改原始内容或同步数据。",
+  "Conceals read-only text. Editable fields show original content.": "混淆只读文字；编辑输入框显示原文。",
   "Show week numbers": "显示第几周",
   "Visible days": "显示天数",
   "Hour height": "时间轴缩放",

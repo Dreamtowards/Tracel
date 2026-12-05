@@ -21,7 +21,7 @@ import {
   type CalendarSource,
 } from "./model";
 import { formatDateKey, parseDateKey } from "./time";
-import { PrivateInput, useCalendarPrivacy } from "./CalendarPrivacy";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
 
 function dateKeyToLocalDate(key: string): Date {
   const { year, month, day } = parseDateKey(key);
@@ -100,7 +100,7 @@ function CalendarSourceRow({
                 setMenuOpen(false);
               }}
             >
-              <PrivateInput
+              <input
                 type="text"
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
@@ -245,7 +245,7 @@ export function CalendarSidebar({
 
           {creatingLocal && (
             <form className="cal-new-cal-form" onSubmit={(e) => void handleCreate(e)}>
-              <PrivateInput
+              <input
                 type="text"
                 autoFocus
                 placeholder={t("Calendar name")}
