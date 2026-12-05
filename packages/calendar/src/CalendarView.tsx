@@ -42,6 +42,7 @@ import {
   zonedPartsToUtcMs,
 } from "./time";
 import { TimeGrid } from "./TimeGrid";
+import { readCalendarPosition, saveCalendarPosition, type CalendarViewPosition } from "./viewPosition";
 import "./calendar.css";
 
 const VIEW_PREF_KEY = "tracel.calendar.view";
@@ -167,8 +168,23 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       // Keep the preference in memory if browser storage is unavailable.
     }
   };
-  const [anchorDateKey, setAnchorDateKey] = useState<string>(() => todayDateKey(Date.now(), viewerTz));
-  const [alignWeek, setAlignWeek] = useState<boolean>(true);
+  const [initialPosition] = useState(readCalendarPosition);
+  const [anchorDateKey, setAnchorDateKey] = useState<string>(() => initialPosition?.anchorDateKey ?? todayDateKey(Date.now(), viewerTz));
+  const [alignWeek, setAlignWeek] = useState<boolean>(() => initialPosition?.alignWeek ?? true);
+  const positionRef = useRef<CalendarViewPosition>({ anchorDateKey, alignWeek, scrollMinute: initialPosition?.scrollMinute ?? null });
+  positionRef.current.anchorDateKey = anchorDateKey;
+  positionRef.current.alignWeek = alignWeek;
+  const handleScrollPosition = useCallback((minute: number) => {
+    positionRef.current.scrollMinute = minute;
+  }, []);
+  useEffect(() => {
+    const savePosition = () => saveCalendarPosition(positionRef.current);
+    window.addEventListener("pagehide", savePosition);
+    return () => {
+      window.removeEventListener("pagehide", savePosition);
+      savePosition();
+    };
+  }, []);
 
   const [bootstrap, setBootstrap] = useState<BootstrapPayload>(EMPTY_BOOTSTRAP);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -924,6 +940,8 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           viewerTz={viewerTz}
           instances={instances}
           nowMs={nowMs}
+          initialScrollMinute={initialPosition?.scrollMinute}
+          onScrollPositionChange={handleScrollPosition}
           isQuickPopoverOpen={activeQuickPopover !== null || creation !== null}
           creationPreview={creation?.preview}
           onMoveCreation={savingCreation ? undefined : handleMoveCreation}

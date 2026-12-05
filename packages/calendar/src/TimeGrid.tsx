@@ -168,6 +168,8 @@ export function TimeGrid({
   viewerTz,
   instances,
   nowMs,
+  initialScrollMinute = null,
+  onScrollPositionChange,
   isQuickPopoverOpen = false,
   creationPreview = null,
   creationColor = "#55B080",
@@ -194,6 +196,8 @@ export function TimeGrid({
   viewerTz: string;
   instances: readonly ExpandedEventInstance[];
   nowMs: number;
+  initialScrollMinute?: number | null;
+  onScrollPositionChange?: (minute: number) => void;
   isQuickPopoverOpen?: boolean;
   creationPreview?: EventDraft | null;
   creationColor?: string;
@@ -307,13 +311,14 @@ export function TimeGrid({
   const zoomAnchorRef = useRef<{ oldHeight: number; pointerInBodyCssY: number } | null>(null);
   const horizAccumRef = useRef(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (didAutoScrollRef.current || !scrollRef.current) return;
     didAutoScrollRef.current = true;
     const nowParts = getZonedParts(Date.now(), viewerTz);
     const targetHour = nowParts.hour >= 7 && nowParts.hour <= 20 ? nowParts.hour - 1 : 8;
-    scrollRef.current.scrollTop = Math.max(0, targetHour * hourHeight);
-  }, [viewerTz, hourHeight]);
+    scrollRef.current.scrollTop = Math.max(0, (initialScrollMinute ?? targetHour * 60) / 60 * hourHeight);
+    onScrollPositionChange?.(scrollRef.current.scrollTop / hourHeight * 60);
+  }, [viewerTz, hourHeight, initialScrollMinute, onScrollPositionChange]);
 
   useLayoutEffect(() => {
     const anchor = zoomAnchorRef.current;
@@ -668,6 +673,7 @@ export function TimeGrid({
     <div className="cal-grid-shell" data-event-style={eventStyle}>
       <div
         ref={scrollRef}
+        onScroll={(e) => onScrollPositionChange?.(e.currentTarget.scrollTop / hourHeight * 60)}
         className={`cal-scroll-area${isPanning ? " is-panning" : ""}${isPanSettling ? " is-pan-settling" : ""}${drag?.mode === "create" || drag?.mode === "move-creation" ? " is-creating" : drag ? " is-adjusting-event" : ""}`}
         style={
           {
