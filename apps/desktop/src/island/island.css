@@ -685,6 +685,7 @@
 .island-head-actions {
   display: flex;
   align-items: center;
+  margin-inline-start: auto;
   gap: 8px;
   flex-shrink: 0;
 }

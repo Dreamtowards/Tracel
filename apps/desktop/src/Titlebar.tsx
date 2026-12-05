@@ -39,12 +39,7 @@ export default function Titlebar({ action, onAction }: { action: "open" | "retur
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path
-            d={action === "return" ? "M7.75 2.25 2.25 7.75M2.25 4.25v3.5h3.5" : "M2.25 7.75 7.75 2.25M4.25 2.25h3.5v3.5"}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            d={action === "return" ? "M8 2 2 8M2 4v4h4" : "M2 8 8 2M4 2h4v4"}
           />
         </svg>
       </button>
@@ -57,7 +52,7 @@ export default function Titlebar({ action, onAction }: { action: "open" | "retur
         onClick={() => void win.minimize()}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d="M1.5 5.25h7" stroke="currentColor" strokeWidth="1" strokeLinecap="round" />
+          <path d="M1.5 5.25h7" />
         </svg>
       </button>
       <button
@@ -71,9 +66,6 @@ export default function Titlebar({ action, onAction }: { action: "open" | "retur
           <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
             <path
               d="M3.25 3.25V2.1a.6.6 0 0 1 .6-.6h4.05a.6.6 0 0 1 .6.6v4.05a.6.6 0 0 1-.6.6H6.75"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1"
             />
             <rect
               x="1.5"
@@ -81,9 +73,6 @@ export default function Titlebar({ action, onAction }: { action: "open" | "retur
               width="5.25"
               height="5.25"
               rx="0.6"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1"
             />
           </svg>
         ) : (
@@ -94,9 +83,6 @@ export default function Titlebar({ action, onAction }: { action: "open" | "retur
               width="7"
               height="7"
               rx="0.8"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1"
             />
           </svg>
         )}
@@ -111,9 +97,6 @@ export default function Titlebar({ action, onAction }: { action: "open" | "retur
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
           <path
             d="M2 2l6 6M8 2L2 8"
-            stroke="currentColor"
-            strokeWidth="1.05"
-            strokeLinecap="round"
           />
         </svg>
       </button>

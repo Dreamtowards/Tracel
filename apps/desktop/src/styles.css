@@ -31,6 +31,13 @@
   background: var(--fill-hover, rgba(255, 255, 255, 0.09));
   color: var(--text, #ededf0);
 }
+.desktop-window-button > svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
 .desktop-window-button:active {
   background: var(--fill-active, rgba(255, 255, 255, 0.14));
 }
@@ -54,9 +61,11 @@
 .desktop-has-page-actions .quota-root .quota-toolbar,
 .desktop-has-page-actions .cal-toolbar,
 .desktop-has-page-actions .sources-heading,
-.desktop-has-page-actions .desktop-page-heading,
-.desktop-has-page-actions .island-settings-head {
+.desktop-has-page-actions .desktop-page-heading {
   padding-right: var(--page-controls-width);
+}
+.desktop-has-page-actions .island-settings {
+  padding-top: 48px;
 }
 .local-calendar-page {
   height: 100%;
