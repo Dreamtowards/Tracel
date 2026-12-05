@@ -30,9 +30,22 @@ export default function Titlebar({ action, onAction }: { action: "open" | "retur
 
   return (
     <div className="desktop-window-controls" role="group" aria-label={zh ? "窗口控制" : "Window controls"}>
-      <button type="button" className="desktop-window-button" aria-label={actionLabel} title={actionLabel} onClick={onAction}>
+      <button
+        type="button"
+        className="desktop-window-button"
+        aria-label={actionLabel}
+        title={actionLabel}
+        onClick={onAction}
+      >
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <path d={action === "return" ? "M8 2 2 8M2 2v6h6" : "M2 8 8 2M2 2h6v6"} fill="none" stroke="currentColor" strokeWidth="1" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d={action === "return" ? "M7.75 2.25 2.25 7.75M2.25 4.25v3.5h3.5" : "M2.25 7.75 7.75 2.25M4.25 2.25h3.5v3.5"}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       </button>
       {win && <>

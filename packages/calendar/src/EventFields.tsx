@@ -1,9 +1,8 @@
 import { useI18n } from "@tracel/timeline";
-import { Calendar } from "@tracel/timeline/desktop/components/ui/Calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
 import { CalendarDays, Check, ChevronDown, Clock, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { enUS, zhCN } from "react-day-picker/locale";
+import { CalendarMonthGrid } from "./CalendarMonthGrid";
 import { EVENT_COLORS, type EventCardStyle } from "./model";
 import {
   DEFAULT_EVENT_LIGHTNESS,
@@ -134,20 +133,12 @@ export function EditorDatePicker({
         </button>
       </PopoverTrigger>
       <PopoverContent className="cal-date-popover" align="start">
-        <Calendar
-          locale={locale.startsWith("zh") ? zhCN : enUS}
-          mode="single"
-          weekStartsOn={1}
+        <CalendarMonthGrid
           selected={selected}
           month={month}
           onMonthChange={setMonth}
-          disabled={minLocal ? { before: minLocal } : undefined}
-          formatters={{
-            formatCaption: (date) =>
-              `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}`,
-          }}
-          onSelect={(day) => {
-            if (!day) return;
+          minDate={minLocal}
+          onSelectDate={(day) => {
             onChange(formatDateKey(day.getFullYear(), day.getMonth() + 1, day.getDate()));
             setOpen(false);
           }}

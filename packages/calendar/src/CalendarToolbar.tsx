@@ -1,11 +1,10 @@
 import { useI18n } from "@tracel/timeline";
-import { useState } from "react";
-import { enUS, zhCN } from "react-day-picker/locale";
+import { useEffect, useState } from "react";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
-import { Calendar } from "@tracel/timeline/desktop/components/ui/Calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
 import { Slider } from "@tracel/timeline/desktop/components/ui/Slider";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
+import { CalendarMonthGrid } from "./CalendarMonthGrid";
 import {
   AlertTriangle,
   ChevronDown,
@@ -139,6 +138,13 @@ export function CalendarToolbar({
   const isCustomDays = visibleDays !== 1 && visibleDays !== 7;
   const { year, month, day } = parseDateKey(anchorDateKey);
   const selectedDate = new Date(year, month - 1, day);
+  const [pickerMonth, setPickerMonth] = useState<Date>(selectedDate);
+
+  useEffect(() => {
+    if (datePickerOpen) {
+      setPickerMonth(new Date(year, month - 1, day));
+    }
+  }, [datePickerOpen, year, month, day]);
 
   return (
     <header className="cal-toolbar" data-tauri-drag-region>
@@ -166,24 +172,34 @@ export function CalendarToolbar({
           </Button>
           <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
             <PopoverTrigger asChild>
-              <Button className="ui-date-trigger cal-period-trigger" aria-label={t("Select date")} title={t("Select date")}>
-                <span className="cal-period-label">{title}</span>
-                {showWeekNumber && (
-                  <span className="cal-week-label" title={t("Week {count}", { count: weekNum })}>
-                    {`· ${weekNum}`}
-                  </span>
-                )}
-                <ChevronDown size={13} />
-              </Button>
+              <button
+                type="button"
+                className="cal-period-trigger"
+                aria-label={t("Select date")}
+                title={t("Select date")}
+              >
+                <span className="cal-period-heading">
+                  <span className="cal-period-label">{title}</span>
+                  {showWeekNumber && (
+                    <span className="cal-week-label" title={t("Week {count}", { count: weekNum })}>
+                      {`· ${weekNum}`}
+                    </span>
+                  )}
+                </span>
+                <ChevronDown size={12} className="cal-period-caret" />
+              </button>
             </PopoverTrigger>
-            <PopoverContent className="ui-date-popover" aria-label={t("Select date")}>
-              <Calendar locale={locale.startsWith("zh") ? zhCN : enUS} mode="single" required
-                selected={selectedDate} defaultMonth={selectedDate} weekStartsOn={1}
-                captionLayout="dropdown" navLayout="after" startMonth={new Date(year - 100, 0)} endMonth={new Date(year + 100, 11)} autoFocus
-                onSelect={(date) => {
+            <PopoverContent className="cal-date-popover" align="start" aria-label={t("Select date")}>
+              <CalendarMonthGrid
+                showWeekNumber={showWeekNumber}
+                selected={selectedDate}
+                month={pickerMonth}
+                onMonthChange={setPickerMonth}
+                onSelectDate={(date) => {
                   onSelectDateKey(formatDateKey(date.getFullYear(), date.getMonth() + 1, date.getDate()));
                   setDatePickerOpen(false);
-                }} />
+                }}
+              />
             </PopoverContent>
           </Popover>
           <Button
@@ -197,7 +213,7 @@ export function CalendarToolbar({
           </Button>
         </div>
 
-        <Button variant="ghost" className="cal-today-btn" onClick={onToday}>
+        <Button variant="secondary" className="cal-today-btn" onClick={onToday}>
           {t("Today")}
         </Button>
       </div>

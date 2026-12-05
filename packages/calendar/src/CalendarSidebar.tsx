@@ -1,6 +1,5 @@
 import { useI18n } from "@tracel/timeline";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
-import { Calendar } from "@tracel/timeline/desktop/components/ui/Calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
 import {
   Check,
@@ -12,7 +11,7 @@ import {
   Unplug,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { enUS, zhCN } from "react-day-picker/locale";
+import { CalendarMonthGrid } from "./CalendarMonthGrid";
 import {
   CALENDAR_COLORS,
   type CalendarAccount,
@@ -200,31 +199,16 @@ export function CalendarSidebar({
   return (
     <aside className="cal-sidebar" aria-label={t("Calendar")}>
       <div className="cal-mini-wrap">
-        <Calendar
-          locale={locale.startsWith("zh") ? zhCN : enUS}
-          mode="single"
-          weekStartsOn={1}
+        <CalendarMonthGrid
           showWeekNumber={showWeekNumber}
           selected={selectedDate}
           month={month}
           onMonthChange={setMonth}
-          formatters={{
-            formatCaption: (date) =>
-              `${date.getFullYear()}.${String(date.getMonth() + 1).padStart(2, "0")}`,
-          }}
-          components={{
-            WeekNumber: ({ week, ...thProps }) => (
-              <th {...thProps}>
-                <span className="cal-mini-weeknum">{week.weekNumber}</span>
-              </th>
-            ),
-          }}
-          onSelect={(day) => {
-            if (!day) return;
+          onSelectDate={(day) =>
             onSelectDateKey(
               formatDateKey(day.getFullYear(), day.getMonth() + 1, day.getDate()),
-            );
-          }}
+            )
+          }
         />
       </div>
 
