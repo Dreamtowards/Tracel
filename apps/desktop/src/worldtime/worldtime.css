@@ -499,6 +499,7 @@
 }
 
 .wt-lane-rel.is-home {
+  font-family: var(--font-ui);
   background: var(--fill-selected, rgba(255, 255, 255, 0.1));
   color: var(--primary, #d4d4d8);
 }
@@ -806,29 +807,25 @@
   line-height: 1.4;
 }
 
-/* Bottom Selection Summary Bar */
+/* Selection summary above the map */
 .wt-selection-bar {
+  container-type: inline-size;
   flex-shrink: 0;
   border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
   background: var(--surface-subtle, #131316);
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.wt-selection-controls {
+  padding: 3px 10px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 8px;
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
 .wt-selection-duration {
-  font-family: var(--font-mono);
+  flex: none;
   font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   padding: 2px 8px;
   border-radius: 4px;
   background: var(--fill-selected, rgba(255, 255, 255, 0.12));
@@ -837,9 +834,9 @@
 
 .wt-selection-nudges {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .wt-nudge-group {
@@ -859,7 +856,7 @@
   border-radius: 4px;
   background: var(--fill-subtle, rgba(255, 255, 255, 0.05));
   color: var(--text-secondary, #b4b4be);
-  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   padding: 2px 7px;
   height: 22px;
@@ -872,9 +869,9 @@
 
 .wt-selection-actions {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
-  margin-left: auto;
 }
 
 .wt-selection-copy {
@@ -889,15 +886,22 @@
 
 .wt-selection-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1;
+  align-items: center;
   gap: 6px;
+  min-width: 72px;
+  min-height: 34px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
 }
 
 .wt-selection-chip {
   display: inline-flex;
+  flex: none;
   align-items: baseline;
   gap: 8px;
-  padding: 5px 9px;
+  padding: 3px 8px;
   border-radius: 5px;
   background: var(--surface, #161619);
   border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
@@ -914,7 +918,6 @@
 }
 
 .wt-chip-time {
-  font-family: var(--font-mono);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--primary, #d4d4d8);
@@ -924,6 +927,39 @@
   font-size: 10.5px;
   color: var(--muted, #8b8b96);
   font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 520px) {
+  .wt-selection-nudges {
+    gap: 4px;
+  }
+
+  .wt-nudge-group {
+    gap: 2px;
+  }
+
+  .wt-nudge-group small {
+    margin-right: 0;
+  }
+
+  .wt-nudge-group button {
+    padding-inline: 3px;
+    font-size: 10px;
+  }
+
+  .wt-selection-chips {
+    min-width: 48px;
+  }
+
+  .wt-selection-copy {
+    width: 28px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .wt-selection-copy span {
+    display: none;
+  }
 }
 
 /* Bottom Day/Night World Map Preview */

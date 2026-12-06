@@ -138,6 +138,7 @@ export default function WorldTimeView() {
   const rootRef = useRef<HTMLElement>(null);
   const toolbarRef = useRef<HTMLElement>(null);
   const selectionBarRef = useRef<HTMLElement>(null);
+  const selectionChipsRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const overlapStripRef = useRef<HTMLDivElement>(null);
   const laneRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -566,6 +567,23 @@ export default function WorldTimeView() {
     observer.observe(toolbar);
     if (selectionBar) observer.observe(selectionBar);
     return () => observer.disconnect();
+  }, [hasSelectionBar]);
+
+  useEffect(() => {
+    const chips = selectionChipsRef.current;
+    if (!chips) return;
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaX || !event.deltaY || event.ctrlKey || event.shiftKey) return;
+      if (chips.scrollWidth <= chips.clientWidth) return;
+      event.preventDefault();
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? chips.clientWidth : 1;
+      chips.scrollLeft += event.deltaY * unit;
+    };
+    chips.addEventListener("wheel", onWheel, { passive: false });
+    return () => chips.removeEventListener("wheel", onWheel);
   }, [hasSelectionBar]);
 
   const copySummary = useCallback(async () => {
@@ -1406,127 +1424,58 @@ export default function WorldTimeView() {
         </div>
       </div>
 
-      {state.showWorldMap && (
-        <>
-          <div
-            className="wt-map-resizer"
-            role="separator"
-            aria-orientation="horizontal"
-            aria-label={t("Resize map height")}
-            aria-valuemin={Math.min(MIN_MAP_HEIGHT, availableMapHeight ?? Infinity)}
-            aria-valuemax={availableMapHeight ?? undefined}
-            aria-valuenow={mapHeight}
-            tabIndex={0}
-            title={t("Drag to resize · Double-click to reset")}
-            onPointerDown={startMapResize}
-            onPointerMove={moveMapResize}
-            onPointerUp={endMapResize}
-            onPointerCancel={endMapResize}
-            onLostPointerCapture={() => {
-              mapResizeRef.current = null;
-              setIsResizingMap(false);
-            }}
-            onDoubleClick={() =>
-              setState((prev) => ({ ...prev, mapHeight: DEFAULT_MAP_HEIGHT }))
-            }
-            onKeyDown={(event) => {
-              if (event.key === "ArrowUp") {
-                event.preventDefault();
-                resizeMap(mapHeight + 16);
-              } else if (event.key === "ArrowDown") {
-                event.preventDefault();
-                resizeMap(mapHeight - 16);
-              }
-            }}
-          />
-          <WorldDayNightMap
-            lanes={state.lanes}
-            homeId={homeLane?.id ?? state.homeId}
-            referenceUtcMs={
-              activeHoverCol !== null
-                ? viewStartUtc + activeHoverCol * 3_600_000
-                : selectionBounds
-                  ? selectionBounds.startUtcMs
-                  : nowMs
-            }
-            isPreview={activeHoverCol !== null || selectionBounds !== null}
-            hourFormat={state.hourFormat}
-            softTerminator={state.softTerminator}
-            height={mapHeight}
-            getDisplayName={getLaneDisplayName}
-            onSelectHome={handleSetHome}
-          />
-        </>
-      )}
-
       {selection && selectionBounds && (
         <footer
           ref={selectionBarRef}
           className="wt-selection-bar"
           aria-label={t("Selected time range")}
         >
-          <div className="wt-selection-controls">
-            <span className="wt-selection-duration">
-              {formatDurationMinutes(
-                (selectionBounds.endUtcMs - selectionBounds.startUtcMs) /
-                  60_000,
-                locale,
-              )}
+          <span className="wt-selection-duration">
+            {formatDurationMinutes(
+              (selectionBounds.endUtcMs - selectionBounds.startUtcMs) /
+                60_000,
+              locale,
+            )}
+          </span>
+          <div className="wt-selection-nudges">
+            <span className="wt-nudge-group">
+              <small>{t("Start")}</small>
+              <button
+                type="button"
+                onClick={() => adjustSelectionMinutes("start", -30)}
+              >
+                −30m
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustSelectionMinutes("start", 30)}
+              >
+                +30m
+              </button>
             </span>
-            <div className="wt-selection-nudges">
-              <span className="wt-nudge-group">
-                <small>{t("Start")}</small>
-                <button
-                  type="button"
-                  onClick={() => adjustSelectionMinutes("start", -30)}
-                >
-                  −30m
-                </button>
-                <button
-                  type="button"
-                  onClick={() => adjustSelectionMinutes("start", 30)}
-                >
-                  +30m
-                </button>
-              </span>
-              <span className="wt-nudge-group">
-                <small>{t("End")}</small>
-                <button
-                  type="button"
-                  onClick={() => adjustSelectionMinutes("end", -30)}
-                >
-                  −30m
-                </button>
-                <button
-                  type="button"
-                  onClick={() => adjustSelectionMinutes("end", 30)}
-                >
-                  +30m
-                </button>
-              </span>
-            </div>
-            <div className="wt-selection-actions">
-              <Button
-                variant="secondary"
-                className="wt-selection-copy"
-                onClick={() => void copySummary()}
+            <span className="wt-nudge-group">
+              <small>{t("End")}</small>
+              <button
+                type="button"
+                onClick={() => adjustSelectionMinutes("end", -30)}
               >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
-                <span>{copied ? t("Copied") : t("Copy times")}</span>
-              </Button>
-              <Button
-                variant="ghost"
-                className="tx-icon-button"
-                aria-label={t("Clear selection")}
-                title={t("Clear selection")}
-                onClick={() => setSelection(null)}
+                −30m
+              </button>
+              <button
+                type="button"
+                onClick={() => adjustSelectionMinutes("end", 30)}
               >
-                <X size={14} />
-              </Button>
-            </div>
+                +30m
+              </button>
+            </span>
           </div>
-
-          <div className="wt-selection-chips">
+          <div
+            ref={selectionChipsRef}
+            className="wt-selection-chips"
+            role="region"
+            aria-label={t("Time zones")}
+            tabIndex={0}
+          >
             {state.lanes.map((lane) => {
               const startParts = getZonedParts(
                 selectionBounds.startUtcMs,
@@ -1579,7 +1528,81 @@ export default function WorldTimeView() {
               );
             })}
           </div>
+          <div className="wt-selection-actions">
+            <Button
+              variant="secondary"
+              className="wt-selection-copy"
+              aria-label={copied ? t("Copied") : t("Copy times")}
+              title={copied ? t("Copied") : t("Copy times")}
+              onClick={() => void copySummary()}
+            >
+              {copied ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copied ? t("Copied") : t("Copy times")}</span>
+            </Button>
+            <Button
+              variant="ghost"
+              className="tx-icon-button"
+              aria-label={t("Clear selection")}
+              title={t("Clear selection")}
+              onClick={() => setSelection(null)}
+            >
+              <X size={14} />
+            </Button>
+          </div>
         </footer>
+      )}
+
+      {state.showWorldMap && (
+        <>
+          <div
+            className="wt-map-resizer"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label={t("Resize map height")}
+            aria-valuemin={Math.min(MIN_MAP_HEIGHT, availableMapHeight ?? Infinity)}
+            aria-valuemax={availableMapHeight ?? undefined}
+            aria-valuenow={mapHeight}
+            tabIndex={0}
+            title={t("Drag to resize · Double-click to reset")}
+            onPointerDown={startMapResize}
+            onPointerMove={moveMapResize}
+            onPointerUp={endMapResize}
+            onPointerCancel={endMapResize}
+            onLostPointerCapture={() => {
+              mapResizeRef.current = null;
+              setIsResizingMap(false);
+            }}
+            onDoubleClick={() =>
+              setState((prev) => ({ ...prev, mapHeight: DEFAULT_MAP_HEIGHT }))
+            }
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                resizeMap(mapHeight + 16);
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                resizeMap(mapHeight - 16);
+              }
+            }}
+          />
+          <WorldDayNightMap
+            lanes={state.lanes}
+            homeId={homeLane?.id ?? state.homeId}
+            referenceUtcMs={
+              activeHoverCol !== null
+                ? viewStartUtc + activeHoverCol * 3_600_000
+                : selectionBounds
+                  ? selectionBounds.startUtcMs
+                  : nowMs
+            }
+            isPreview={activeHoverCol !== null || selectionBounds !== null}
+            hourFormat={state.hourFormat}
+            softTerminator={state.softTerminator}
+            height={mapHeight}
+            getDisplayName={getLaneDisplayName}
+            onSelectHome={handleSetHome}
+          />
+        </>
       )}
     </section>
   );

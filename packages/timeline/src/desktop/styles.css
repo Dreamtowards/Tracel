@@ -28,8 +28,9 @@ html:has(.desktop-ui) {
   --radius-control: 6px;
   --radius-item: 5px;
   --control-height: 28px;
-  --font-ui: "Segoe UI Variable Text", "Segoe UI Variable", "Inter", "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, monospace;
+  --font-cjk: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC";
+  --font-ui: "Segoe UI Variable Text", "Segoe UI Variable", "Inter", "Segoe UI", var(--font-cjk), sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, var(--font-cjk), monospace;
   background: var(--bg-frame);
 }
 
