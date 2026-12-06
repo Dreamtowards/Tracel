@@ -1,0 +1,439 @@
+import {
+  addDaysToDateKey,
+  diffDateKeys,
+  formatDateKey,
+  getLocalTimeZone,
+  getZonedParts,
+  parseDateKey,
+  todayDateKey,
+  zonedPartsToUtcMs,
+} from "@tracel/calendar/time";
+
+export interface WorldTimeLane {
+  id: string;
+  timeZone: string;
+  customLabel?: string;
+}
+
+export type HourFormat = "24h" | "12h";
+
+export interface WorldTimeState {
+  lanes: WorldTimeLane[];
+  homeId: string;
+  hourFormat: HourFormat;
+  showOverlap: boolean;
+}
+
+export type TimeOfDayBand = "night" | "twilight" | "work";
+
+export interface LaneHourCell {
+  colIndex: number;
+  utcMs: number;
+  hour: number;
+  minute: number;
+  dateKey: string;
+  dayDelta: number;
+  isMidnight: boolean;
+  isDayChange: boolean;
+  band: TimeOfDayBand;
+  isDstTransition: boolean;
+}
+
+export interface TimeSelection {
+  startCol: number;
+  endCol: number;
+  startMinuteOffset: number;
+  endMinuteOffset: number;
+}
+
+export interface ColumnOverlap {
+  workCount: number;
+  awakeCount: number;
+  total: number;
+  quality: "all" | "good" | "none";
+}
+
+export const WORLDTIME_STORAGE_KEY = "tracel.worldtime.v1";
+
+const DEFAULT_CANDIDATE_ZONES = [
+  "America/New_York",
+  "Europe/London",
+  "Asia/Tokyo",
+  "Asia/Shanghai",
+  "UTC",
+];
+
+export function isValidTimeZone(timeZone: string): boolean {
+  if (!timeZone || typeof timeZone !== "string") return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getOffsetMinutes(timeZone: string, utcMs: number): number {
+  const parts = getZonedParts(utcMs, timeZone);
+  const zonedAsUtc = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+    0,
+  );
+  const utcSecondsMs = Math.floor(utcMs / 1000) * 1000;
+  return Math.round((zonedAsUtc - utcSecondsMs) / 60_000);
+}
+
+export function formatUtcOffset(offsetMinutes: number): string {
+  if (offsetMinutes === 0) return "UTC+0";
+  const sign = offsetMinutes > 0 ? "+" : "−";
+  const abs = Math.abs(offsetMinutes);
+  const hours = Math.floor(abs / 60);
+  const mins = abs % 60;
+  return mins === 0
+    ? `UTC${sign}${hours}`
+    : `UTC${sign}${hours}:${String(mins).padStart(2, "0")}`;
+}
+
+export function formatRelativeOffset(laneOffsetMin: number, homeOffsetMin: number): string {
+  const diff = laneOffsetMin - homeOffsetMin;
+  if (diff === 0) return "±0h";
+  const sign = diff > 0 ? "+" : "−";
+  const abs = Math.abs(diff);
+  const hours = Math.floor(abs / 60);
+  const mins = abs % 60;
+  if (mins === 0) return `${sign}${hours}h`;
+  if (mins === 30) return `${sign}${hours}.5h`;
+  return `${sign}${hours}h${String(mins).padStart(2, "0")}m`;
+}
+
+export function getTimeZoneAbbr(timeZone: string, utcMs: number): string {
+  if (timeZone === "UTC") return "UTC";
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      timeZoneName: "short",
+    }).formatToParts(new Date(utcMs));
+    const value = parts.find((part) => part.type === "timeZoneName")?.value ?? "";
+    if (!value) return formatUtcOffset(getOffsetMinutes(timeZone, utcMs));
+    return value.replace("GMT", "UTC");
+  } catch {
+    return "UTC";
+  }
+}
+
+export function classifyTimeBand(hour: number): TimeOfDayBand {
+  if (hour >= 9 && hour <= 17) return "work";
+  if ((hour >= 6 && hour <= 8) || (hour >= 18 && hour <= 21)) return "twilight";
+  return "night";
+}
+
+export function buildHomeDayStartUtc(dateKey: string, homeTimeZone: string): number {
+  const { year, month, day } = parseDateKey(dateKey);
+  return zonedPartsToUtcMs(
+    { year, month, day, hour: 0, minute: 0, second: 0 },
+    homeTimeZone,
+  );
+}
+
+export function buildLaneCells(
+  laneTimeZone: string,
+  homeDateKey: string,
+  homeStartUtc: number,
+): LaneHourCell[] {
+  const cells: LaneHourCell[] = [];
+  let prevOffset: number | null = null;
+  let prevDateKey: string | null = null;
+
+  for (let colIndex = 0; colIndex < 24; colIndex += 1) {
+    const utcMs = homeStartUtc + colIndex * 3_600_000;
+    const parts = getZonedParts(utcMs, laneTimeZone);
+    const dateKey = formatDateKey(parts.year, parts.month, parts.day);
+    const dayDelta = diffDateKeys(dateKey, homeDateKey);
+    const offset = getOffsetMinutes(laneTimeZone, utcMs);
+    const isMidnight = parts.hour === 0 && parts.minute < 60;
+    const isDayChange =
+      prevDateKey !== null
+        ? dateKey !== prevDateKey
+        : parts.hour === 0 && parts.minute === 0;
+    const isDstTransition = prevOffset !== null && offset !== prevOffset;
+
+    cells.push({
+      colIndex,
+      utcMs,
+      hour: parts.hour,
+      minute: parts.minute,
+      dateKey,
+      dayDelta,
+      isMidnight,
+      isDayChange,
+      band: classifyTimeBand(parts.hour),
+      isDstTransition,
+    });
+
+    prevOffset = offset;
+    prevDateKey = dateKey;
+  }
+
+  return cells;
+}
+
+export function computeColumnOverlap(lanesCells: LaneHourCell[][]): ColumnOverlap[] {
+  const total = lanesCells.length;
+  return Array.from({ length: 24 }, (_, colIndex) => {
+    if (total === 0) {
+      return { workCount: 0, awakeCount: 0, total: 0, quality: "none" };
+    }
+    let workCount = 0;
+    let awakeCount = 0;
+    for (const row of lanesCells) {
+      const cell = row[colIndex];
+      if (!cell) continue;
+      if (cell.hour >= 9 && cell.hour <= 17) workCount += 1;
+      if (cell.hour >= 7 && cell.hour <= 21) awakeCount += 1;
+    }
+    const quality: ColumnOverlap["quality"] =
+      workCount === total
+        ? "all"
+        : workCount >= Math.ceil(total * 0.6) && awakeCount === total
+          ? "good"
+          : "none";
+    return { workCount, awakeCount, total, quality };
+  });
+}
+
+export function getNowFraction(nowMs: number, homeStartUtc: number): number | null {
+  const elapsedHours = (nowMs - homeStartUtc) / 3_600_000;
+  if (elapsedHours < 0 || elapsedHours >= 24) return null;
+  return elapsedHours;
+}
+
+export function reorderLanes(
+  lanes: WorldTimeLane[],
+  fromIndex: number,
+  toIndex: number,
+): WorldTimeLane[] {
+  if (lanes.length <= 1) return lanes;
+  const clampedFrom = Math.max(0, Math.min(lanes.length - 1, fromIndex));
+  const clampedTo = Math.max(0, Math.min(lanes.length - 1, toIndex));
+  if (clampedFrom === clampedTo) return lanes;
+  const next = lanes.slice();
+  const [moved] = next.splice(clampedFrom, 1);
+  next.splice(clampedTo, 0, moved);
+  return next;
+}
+
+export function formatTimeClock(
+  hour: number,
+  minute: number,
+  format: HourFormat,
+): string {
+  const h24 = ((hour % 24) + 24) % 24;
+  const mm = String(minute).padStart(2, "0");
+  if (format === "24h") {
+    return `${String(h24).padStart(2, "0")}:${mm}`;
+  }
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${h12}:${mm} ${period}`;
+}
+
+export function formatCellHour(
+  hour: number,
+  minute: number,
+  format: HourFormat,
+): { primary: string; suffix?: string } {
+  const h24 = ((hour % 24) + 24) % 24;
+  const hasMin = minute !== 0;
+  const minPart = hasMin ? `:${String(minute).padStart(2, "0")}` : "";
+  if (format === "24h") {
+    return {
+      primary: hasMin ? `${h24}${minPart}` : String(h24).padStart(2, "0"),
+    };
+  }
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const suffix = h24 >= 12 ? "p" : "a";
+  return {
+    primary: `${h12}${minPart}`,
+    suffix,
+  };
+}
+
+export function formatShortMonthDay(dateKey: string, locale: string): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    month: "short",
+    day: "numeric",
+  }).format(dt);
+}
+
+export function formatFullDateLabel(dateKey: string, locale: string): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(dt);
+}
+
+export function getSelectionBoundsUtc(
+  selection: TimeSelection,
+  homeStartUtc: number,
+): { startUtcMs: number; endUtcMs: number } {
+  const minCol = Math.min(selection.startCol, selection.endCol);
+  const maxCol = Math.max(selection.startCol, selection.endCol);
+  const startUtcMs =
+    homeStartUtc + minCol * 3_600_000 + selection.startMinuteOffset * 60_000;
+  const endUtcMs =
+    homeStartUtc + (maxCol + 1) * 3_600_000 + selection.endMinuteOffset * 60_000;
+  return {
+    startUtcMs,
+    endUtcMs: Math.max(startUtcMs + 15 * 60_000, endUtcMs),
+  };
+}
+
+export function formatDurationMinutes(minutes: number, locale: string): string {
+  const total = Math.max(0, Math.round(minutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (locale.startsWith("zh")) {
+    if (h > 0 && m > 0) return `${h} 小时 ${m} 分钟`;
+    if (h > 0) return `${h} 小时`;
+    return `${m} 分钟`;
+  }
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+export function formatSelectionCopyText(
+  lanes: WorldTimeLane[],
+  homeId: string,
+  startUtcMs: number,
+  endUtcMs: number,
+  hourFormat: HourFormat,
+  locale: string,
+  getDisplayName: (lane: WorldTimeLane) => string,
+): string {
+  return lanes
+    .map((lane) => {
+      const start = getZonedParts(startUtcMs, lane.timeZone);
+      const end = getZonedParts(endUtcMs, lane.timeZone);
+      const startDateKey = formatDateKey(start.year, start.month, start.day);
+      const endDateKey = formatDateKey(end.year, end.month, end.day);
+      const startTime = formatTimeClock(start.hour, start.minute, hourFormat);
+      const endTime = formatTimeClock(end.hour, end.minute, hourFormat);
+      const startDate = formatShortMonthDay(startDateKey, locale);
+      const endDate =
+        endDateKey !== startDateKey
+          ? ` (${formatShortMonthDay(endDateKey, locale)})`
+          : "";
+      const abbr = getTimeZoneAbbr(lane.timeZone, startUtcMs);
+      const marker = lane.id === homeId ? " *" : "";
+      return `${getDisplayName(lane)}${marker}: ${startDate} ${startTime} – ${endTime}${endDate} (${abbr})`;
+    })
+    .join("\n");
+}
+
+export function makeLaneId(timeZone: string, existingIds: Set<string>): string {
+  const base = timeZone.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  if (!existingIds.has(base)) return base;
+  let suffix = 2;
+  while (existingIds.has(`${base}-${suffix}`)) suffix += 1;
+  return `${base}-${suffix}`;
+}
+
+export function createDefaultState(
+  systemTimeZone: string = getLocalTimeZone(),
+): WorldTimeState {
+  const homeZone = isValidTimeZone(systemTimeZone) ? systemTimeZone : "UTC";
+  const usedIds = new Set<string>();
+  const usedZones = new Set<string>([homeZone]);
+  const homeId = makeLaneId(homeZone, usedIds);
+  usedIds.add(homeId);
+
+  const lanes: WorldTimeLane[] = [{ id: homeId, timeZone: homeZone }];
+  for (const candidate of DEFAULT_CANDIDATE_ZONES) {
+    if (lanes.length >= 4) break;
+    if (usedZones.has(candidate) || !isValidTimeZone(candidate)) continue;
+    usedZones.add(candidate);
+    const id = makeLaneId(candidate, usedIds);
+    usedIds.add(id);
+    lanes.push({ id, timeZone: candidate });
+  }
+
+  return {
+    lanes,
+    homeId,
+    hourFormat: "24h",
+    showOverlap: true,
+  };
+}
+
+export function loadWorldTimeState(
+  storage: Pick<Storage, "getItem"> | null | undefined,
+  systemTimeZone: string = getLocalTimeZone(),
+): WorldTimeState {
+  const fallback = createDefaultState(systemTimeZone);
+  if (!storage) return fallback;
+  try {
+    const raw = storage.getItem(WORLDTIME_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<WorldTimeState>;
+    if (!Array.isArray(parsed.lanes) || parsed.lanes.length === 0) return fallback;
+    const seenIds = new Set<string>();
+    const lanes: WorldTimeLane[] = [];
+    for (const item of parsed.lanes) {
+      if (!item || typeof item !== "object") continue;
+      if (typeof item.timeZone !== "string" || !isValidTimeZone(item.timeZone)) {
+        continue;
+      }
+      const id =
+        typeof item.id === "string" && item.id && !seenIds.has(item.id)
+          ? item.id
+          : makeLaneId(item.timeZone, seenIds);
+      seenIds.add(id);
+      const customLabel =
+        typeof item.customLabel === "string" && item.customLabel.trim()
+          ? item.customLabel.trim()
+          : undefined;
+      lanes.push({ id, timeZone: item.timeZone, customLabel });
+    }
+    if (lanes.length === 0) return fallback;
+    const homeId =
+      typeof parsed.homeId === "string" &&
+      lanes.some((lane) => lane.id === parsed.homeId)
+        ? parsed.homeId
+        : lanes[0].id;
+    const hourFormat: HourFormat =
+      parsed.hourFormat === "12h" ? "12h" : "24h";
+    const showOverlap =
+      typeof parsed.showOverlap === "boolean" ? parsed.showOverlap : true;
+    return { lanes, homeId, hourFormat, showOverlap };
+  } catch {
+    return fallback;
+  }
+}
+
+export function saveWorldTimeState(
+  storage: Pick<Storage, "setItem"> | null | undefined,
+  state: WorldTimeState,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(WORLDTIME_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota / restricted environment failures.
+  }
+}
+
+export { addDaysToDateKey, todayDateKey };

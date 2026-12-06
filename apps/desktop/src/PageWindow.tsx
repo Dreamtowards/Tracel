@@ -6,6 +6,7 @@ import { nativeClient } from "./native";
 import { returnToMain } from "./pageWindows";
 import type { useAppearance } from "./useAppearance";
 import CalendarPage from "./CalendarPage";
+import WorldTimePage from "./WorldTimePage";
 import QuotaPage from "./QuotaPage";
 import DataSources from "./DataSources";
 import SystemMetrics from "./SystemMetrics";
@@ -36,6 +37,7 @@ export default function PageWindow({ page, appearance, children }: { page: Page;
 function PageContent({ page, appearance, onNavigate }: { page: Page; appearance: Appearance; onNavigate: Navigate }) {
   switch (page) {
     case "calendar": return <CalendarPage />;
+    case "worldtime": return <WorldTimePage />;
     case "quota": return <QuotaWindow onNavigate={onNavigate} />;
     case "metrics": return <MetricsWindow appearance={appearance} onNavigate={onNavigate} />;
     case "utilities": return <UtilitiesWindow />;

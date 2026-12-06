@@ -60,6 +60,7 @@
 .desktop-has-page-actions .tx-toolbar,
 .desktop-has-page-actions .quota-root .quota-toolbar,
 .desktop-has-page-actions .cal-toolbar,
+.desktop-has-page-actions .wt-toolbar,
 .desktop-has-page-actions .sources-heading,
 .desktop-has-page-actions .desktop-page-heading {
   padding-right: var(--page-controls-width);
@@ -67,13 +68,15 @@
 .desktop-has-page-actions .island-settings {
   padding-top: 48px;
 }
-.local-calendar-page {
+.local-calendar-page,
+.local-worldtime-page {
   height: 100%;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.local-calendar-page > .cal-root {
+.local-calendar-page > .cal-root,
+.local-worldtime-page > .wt-root {
   flex: 1;
   min-height: 0;
 }

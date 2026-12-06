@@ -1,7 +1,7 @@
 import type { Page } from "./Navigation";
 
 export const pageTitles = {
-  timeline: "Timeline", calendar: "Calendar", quota: "AI quota", island: "灵动岛",
+  timeline: "Timeline", calendar: "Calendar", worldtime: "World time", quota: "AI quota", island: "灵动岛",
   metrics: "Data sources", utilities: "Utilities", audio: "Audio", settings: "Settings",
 } satisfies Record<Page, string>;
 
