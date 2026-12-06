@@ -37,6 +37,7 @@ export const worldTimeZh: Readonly<Record<string, string>> = {
   "Resize map height": "调整地图高度",
   "Drag to resize · Double-click to reset": "拖动调整宽度 · 双击重置",
   "Show world map": "显示世界地图",
+  "Gradient terminator": "渐变昼夜分界线",
   "World day/night map": "世界昼夜地图",
   "Live": "实时",
   "Preview": "预览",

@@ -773,6 +773,19 @@ export default function WorldTimeView() {
                 />
               </div>
 
+              <div className="wt-settings-row">
+                <label htmlFor="wt-setting-soft-terminator">
+                  {t("Gradient terminator")}
+                </label>
+                <Switch
+                  id="wt-setting-soft-terminator"
+                  checked={state.softTerminator}
+                  onCheckedChange={(checked) =>
+                    setState((prev) => ({ ...prev, softTerminator: checked }))
+                  }
+                />
+              </div>
+
               <div className="wt-settings-block">
                 <div className="wt-settings-head">
                   <label htmlFor="wt-setting-contrast">
@@ -1422,6 +1435,7 @@ export default function WorldTimeView() {
             }
             isPreview={activeHoverCol !== null || selectionBounds !== null}
             hourFormat={state.hourFormat}
+            softTerminator={state.softTerminator}
             height={state.mapHeight}
             getDisplayName={getLaneDisplayName}
             onSelectHome={handleSetHome}

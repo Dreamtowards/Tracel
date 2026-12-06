@@ -25,6 +25,7 @@ export interface WorldTimeState {
   dayNightContrast: number;
   showWeekday: boolean;
   showWorldMap: boolean;
+  softTerminator: boolean;
   mapHeight: number;
   visibleHours: number;
   infoWidth: number;
@@ -580,6 +581,7 @@ export function createDefaultState(
     dayNightContrast: DEFAULT_DAY_NIGHT_CONTRAST,
     showWeekday: true,
     showWorldMap: true,
+    softTerminator: false,
     mapHeight: DEFAULT_MAP_HEIGHT,
     visibleHours: DEFAULT_VISIBLE_HOURS,
     infoWidth: DEFAULT_INFO_WIDTH,
@@ -633,6 +635,10 @@ export function loadWorldTimeState(
       typeof parsed.showWeekday === "boolean" ? parsed.showWeekday : true;
     const showWorldMap =
       typeof parsed.showWorldMap === "boolean" ? parsed.showWorldMap : true;
+    const softTerminator =
+      typeof parsed.softTerminator === "boolean"
+        ? parsed.softTerminator
+        : false;
     const mapHeight =
       typeof parsed.mapHeight === "number"
         ? clampMapHeight(parsed.mapHeight)
@@ -654,6 +660,7 @@ export function loadWorldTimeState(
       dayNightContrast,
       showWeekday,
       showWorldMap,
+      softTerminator,
       mapHeight,
       visibleHours,
       infoWidth,

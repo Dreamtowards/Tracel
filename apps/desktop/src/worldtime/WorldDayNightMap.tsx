@@ -10,6 +10,7 @@ import {
 import { useI18n } from "@tracel/timeline";
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -22,6 +23,9 @@ import {
   type WorldTimeLane,
 } from "./model";
 
+const MIN_MAP_ZOOM = 1;
+const MAX_MAP_ZOOM = 6;
+
 function projectX(lon: number): number {
   return ((lon + 180) / 360) * MAP_WIDTH;
 }
@@ -32,6 +36,21 @@ function projectYUnclamped(lat: number): number {
 
 function wrapPanX(panX: number): number {
   return ((panX % MAP_WIDTH) + MAP_WIDTH) % MAP_WIDTH;
+}
+
+function clampZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return MIN_MAP_ZOOM;
+  return Math.max(MIN_MAP_ZOOM, Math.min(MAX_MAP_ZOOM, zoom));
+}
+
+function calcViewMetrics(zoom: number, effWidth: number, effHeight: number) {
+  const viewHeight = MAP_HEIGHT / zoom;
+  const viewWidth = Math.max(
+    (MAP_WIDTH * 0.5) / zoom,
+    (effWidth / effHeight) * viewHeight,
+  );
+  const maxViewY = Math.max(0, MAP_HEIGHT - viewHeight);
+  return { viewWidth, viewHeight, maxViewY };
 }
 
 interface MapMarker {
@@ -51,6 +70,7 @@ export function WorldDayNightMap({
   referenceUtcMs,
   isPreview,
   hourFormat,
+  softTerminator,
   height,
   getDisplayName,
   onSelectHome,
@@ -60,23 +80,32 @@ export function WorldDayNightMap({
   referenceUtcMs: number;
   isPreview: boolean;
   hourFormat: HourFormat;
+  softTerminator: boolean;
   height: number;
   getDisplayName: (lane: WorldTimeLane) => string;
   onSelectHome: (laneId: string) => void;
 }) {
   const { t } = useI18n();
+  const blurFilterId = useId();
   const sectionRef = useRef<HTMLElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const [containerSize, setContainerSize] = useState<{
     width: number;
     height: number;
   }>({ width: 960, height });
-  const [panX, setPanX] = useState(0);
+  const [viewport, setViewport] = useState<{
+    zoom: number;
+    panX: number;
+    viewY: number;
+  }>({ zoom: 1, panX: 0, viewY: 0 });
   const [isPanning, setIsPanning] = useState(false);
 
   const panDragRef = useRef<{
     pointerId: number;
     startX: number;
+    startY: number;
     startPanX: number;
+    startViewY: number;
     uiScale: number;
     svgUnitsPerCssPx: number;
   } | null>(null);
@@ -104,13 +133,75 @@ export function WorldDayNightMap({
 
   const effectiveHeight = Math.max(120, containerSize.height || height);
   const effectiveWidth = Math.max(240, containerSize.width);
-  const viewWidth = Math.max(
-    MAP_WIDTH * 0.5,
-    (effectiveWidth / effectiveHeight) * MAP_HEIGHT,
+  const { viewWidth, viewHeight, maxViewY } = calcViewMetrics(
+    viewport.zoom,
+    effectiveWidth,
+    effectiveHeight,
   );
-  const pxToSvg = MAP_HEIGHT / effectiveHeight;
+  const viewY = Math.max(0, Math.min(maxViewY, viewport.viewY));
+  const pxToSvg = viewHeight / effectiveHeight;
 
-  const baseOffset = panX - MAP_WIDTH / 2;
+  const sizeSnapshotRef = useRef({
+    effectiveWidth,
+    effectiveHeight,
+    maxViewY,
+  });
+  sizeSnapshotRef.current = {
+    effectiveWidth,
+    effectiveHeight,
+    maxViewY,
+  };
+
+  useEffect(() => {
+    const frameEl = frameRef.current;
+    if (!frameEl) return;
+    const handleWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 0.01) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const rect = frameEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const normX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      const normY = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+      const factor = Math.max(
+        0.65,
+        Math.min(1.5, Math.exp(-event.deltaY * 0.0016)),
+      );
+      const { effectiveWidth: effW, effectiveHeight: effH } =
+        sizeSnapshotRef.current;
+
+      setViewport((prev) => {
+        const nextZoom = clampZoom(prev.zoom * factor);
+        if (Math.abs(nextZoom - prev.zoom) < 1e-4) return prev;
+        const oldMetrics = calcViewMetrics(prev.zoom, effW, effH);
+        const newMetrics = calcViewMetrics(nextZoom, effW, effH);
+        const oldViewY = Math.max(0, Math.min(oldMetrics.maxViewY, prev.viewY));
+        const oldCursorSvgX =
+          -oldMetrics.viewWidth / 2 + normX * oldMetrics.viewWidth;
+        const newCursorSvgX =
+          -newMetrics.viewWidth / 2 + normX * newMetrics.viewWidth;
+        const nextPanX = wrapPanX(prev.panX + (newCursorSvgX - oldCursorSvgX));
+        const oldCursorSvgY = oldViewY + normY * oldMetrics.viewHeight;
+        const nextViewY = Math.max(
+          0,
+          Math.min(
+            newMetrics.maxViewY,
+            oldCursorSvgY - normY * newMetrics.viewHeight,
+          ),
+        );
+        return {
+          zoom: nextZoom,
+          panX: nextPanX,
+          viewY: nextViewY,
+        };
+      });
+    };
+
+    frameEl.addEventListener("wheel", handleWheel, { passive: false });
+    return () => frameEl.removeEventListener("wheel", handleWheel);
+  }, []);
+
+  const baseOffset = viewport.panX - MAP_WIDTH / 2;
   const minTile = Math.floor((-viewWidth / 2 - baseOffset) / MAP_WIDTH);
   const maxTile = Math.floor((viewWidth / 2 - baseOffset) / MAP_WIDTH);
   const tiles = useMemo(() => {
@@ -121,25 +212,74 @@ export function WorldDayNightMap({
     return indices;
   }, [minTile, maxTile]);
 
-  const { terminatorLinePath, nightFillPath } = useMemo(() => {
-    const { points, nightSide } = computeTerminatorPoints(referenceUtcMs, 2);
-    const coords = points.map((pt) => ({
-      x: projectX(pt.lon),
-      y: projectYUnclamped(pt.lat),
-    }));
-    if (coords.length === 0) {
-      return { terminatorLinePath: "", nightFillPath: "" };
+  const { terminatorCoords, nightSide, terminatorLinePath, nightFillPath } =
+    useMemo(() => {
+      const { points, nightSide: side } = computeTerminatorPoints(
+        referenceUtcMs,
+        2,
+      );
+      const coords = points.map((pt) => ({
+        x: projectX(pt.lon),
+        y: projectYUnclamped(pt.lat),
+      }));
+      if (coords.length === 0) {
+        return {
+          terminatorCoords: coords,
+          nightSide: side,
+          terminatorLinePath: "",
+          nightFillPath: "",
+        };
+      }
+      const linePath = coords
+        .map(
+          (pt, idx) =>
+            `${idx === 0 ? "M" : "L"}${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
+        )
+        .join(" ");
+      const closeY = side === "south" ? MAP_HEIGHT + 140 : -140;
+      const fillPath = `${linePath} L${MAP_WIDTH} ${closeY} L0 ${closeY} Z`;
+      return {
+        terminatorCoords: coords,
+        nightSide: side,
+        terminatorLinePath: linePath,
+        nightFillPath: fillPath,
+      };
+    }, [referenceUtcMs]);
+
+  const { continuousNightPath, blurMinX, blurSpanW } = useMemo(() => {
+    if (!softTerminator || terminatorCoords.length === 0) {
+      return { continuousNightPath: "", blurMinX: 0, blurSpanW: MAP_WIDTH };
     }
-    const linePath = coords
-      .map(
-        (pt, idx) =>
-          `${idx === 0 ? "M" : "L"}${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`,
-      )
-      .join(" ");
-    const closeY = nightSide === "south" ? MAP_HEIGHT + 120 : -120;
-    const fillPath = `${linePath} L${MAP_WIDTH} ${closeY} L0 ${closeY} Z`;
-    return { terminatorLinePath: linePath, nightFillPath: fillPath };
-  }, [referenceUtcMs]);
+    const startTile = minTile - 1;
+    const endTile = maxTile + 1;
+    const segments: string[] = [];
+    for (let tile = startTile; tile <= endTile; tile += 1) {
+      const tx = baseOffset + tile * MAP_WIDTH;
+      for (let idx = 0; idx < terminatorCoords.length; idx += 1) {
+        if (tile > startTile && idx === 0) continue;
+        const pt = terminatorCoords[idx];
+        const cmd = tile === startTile && idx === 0 ? "M" : "L";
+        segments.push(`${cmd}${(tx + pt.x).toFixed(1)} ${pt.y.toFixed(1)}`);
+      }
+    }
+    const closeY = nightSide === "south" ? MAP_HEIGHT + 140 : -140;
+    const startX = baseOffset + startTile * MAP_WIDTH;
+    const endX = baseOffset + (endTile + 1) * MAP_WIDTH;
+    segments.push(`L${endX.toFixed(1)} ${closeY}`);
+    segments.push(`L${startX.toFixed(1)} ${closeY} Z`);
+    return {
+      continuousNightPath: segments.join(" "),
+      blurMinX: startX,
+      blurSpanW: endX - startX,
+    };
+  }, [
+    softTerminator,
+    terminatorCoords,
+    nightSide,
+    minTile,
+    maxTile,
+    baseOffset,
+  ]);
 
   const markers = useMemo<MapMarker[]>(() => {
     const minY = 10 * pxToSvg;
@@ -188,9 +328,17 @@ export function WorldDayNightMap({
   const handleFramePointerDown = (
     event: ReactPointerEvent<HTMLDivElement>,
   ) => {
-    if (event.button !== 0) return;
-    if ((event.target as Element | null)?.closest(".wt-world-map-marker")) {
+    const isPrimary = event.button === 0;
+    const isMiddle = event.button === 1;
+    if (!isPrimary && !isMiddle) return;
+    if (
+      isPrimary &&
+      (event.target as Element | null)?.closest(".wt-world-map-marker")
+    ) {
       return;
+    }
+    if (isMiddle) {
+      event.preventDefault();
     }
     const rect = event.currentTarget.getBoundingClientRect();
     const uiScale =
@@ -200,9 +348,11 @@ export function WorldDayNightMap({
     panDragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
-      startPanX: panX,
+      startY: event.clientY,
+      startPanX: viewport.panX,
+      startViewY: viewY,
       uiScale: uiScale || 1,
-      svgUnitsPerCssPx: viewWidth / effectiveWidth,
+      svgUnitsPerCssPx: pxToSvg,
     };
     setIsPanning(true);
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -214,7 +364,20 @@ export function WorldDayNightMap({
     const drag = panDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const dxCss = (event.clientX - drag.startX) / drag.uiScale;
-    setPanX(wrapPanX(drag.startPanX + dxCss * drag.svgUnitsPerCssPx));
+    const dyCss = (event.clientY - drag.startY) / drag.uiScale;
+    const nextPanX = wrapPanX(drag.startPanX + dxCss * drag.svgUnitsPerCssPx);
+    const nextViewY = Math.max(
+      0,
+      Math.min(
+        sizeSnapshotRef.current.maxViewY,
+        drag.startViewY - dyCss * drag.svgUnitsPerCssPx,
+      ),
+    );
+    setViewport((prev) =>
+      prev.panX === nextPanX && prev.viewY === nextViewY
+        ? prev
+        : { ...prev, panX: nextPanX, viewY: nextViewY },
+    );
   };
 
   const handleFramePointerEnd = (
@@ -235,7 +398,7 @@ export function WorldDayNightMap({
     if ((event.target as Element | null)?.closest(".wt-world-map-marker")) {
       return;
     }
-    setPanX(0);
+    setViewport({ zoom: 1, panX: 0, viewY: 0 });
   };
 
   return (
@@ -246,7 +409,11 @@ export function WorldDayNightMap({
       aria-label={t("World day/night map")}
     >
       <div
+        ref={frameRef}
         className={`wt-world-map-frame${isPanning ? " is-panning" : ""}`}
+        onMouseDown={(event) => {
+          if (event.button === 1) event.preventDefault();
+        }}
         onPointerDown={handleFramePointerDown}
         onPointerMove={handleFramePointerMove}
         onPointerUp={handleFramePointerEnd}
@@ -262,17 +429,32 @@ export function WorldDayNightMap({
 
         <svg
           className="wt-world-map-svg"
-          viewBox={`${-viewWidth / 2} 0 ${viewWidth} ${MAP_HEIGHT}`}
+          viewBox={`${-viewWidth / 2} ${viewY} ${viewWidth} ${viewHeight}`}
           preserveAspectRatio="xMidYMid slice"
           role="img"
           aria-label={t("World day/night map")}
         >
+          {softTerminator && (
+            <defs>
+              <filter
+                id={blurFilterId}
+                filterUnits="userSpaceOnUse"
+                x={blurMinX - 80}
+                y={-180}
+                width={blurSpanW + 160}
+                height={MAP_HEIGHT + 360}
+              >
+                <feGaussianBlur stdDeviation={12} />
+              </filter>
+            </defs>
+          )}
+
+          {/* Layer 1: Tiled meridians & landmasses */}
           {tiles.map((tile) => (
             <g
-              key={tile}
+              key={`land-${tile}`}
               transform={`translate(${baseOffset + tile * MAP_WIDTH}, 0)`}
             >
-              {/* Subtle 2-hour meridian lines (every 30 deg, seam included once) */}
               {Array.from({ length: 12 }, (_, idx) => {
                 const x = (idx / 12) * MAP_WIDTH;
                 return (
@@ -287,23 +469,45 @@ export function WorldDayNightMap({
                   />
                 );
               })}
-
-              {/* Landmasses */}
               <path d={WORLD_COUNTRIES_PATH} className="wt-world-map-land" />
+            </g>
+          ))}
 
-              {/* Night hemisphere overlay + solar terminator curve */}
-              {nightFillPath && (
-                <path d={nightFillPath} className="wt-world-map-night" />
-              )}
-              {terminatorLinePath && (
-                <path
-                  d={terminatorLinePath}
-                  strokeWidth={1.25 * pxToSvg}
-                  className="wt-world-map-terminator"
-                />
-              )}
+          {/* Layer 2: Night hemisphere & solar terminator */}
+          {softTerminator ? (
+            continuousNightPath && (
+              <path
+                d={continuousNightPath}
+                filter={`url(#${blurFilterId})`}
+                className="wt-world-map-night"
+              />
+            )
+          ) : (
+            tiles.map((tile) => (
+              <g
+                key={`night-${tile}`}
+                transform={`translate(${baseOffset + tile * MAP_WIDTH}, 0)`}
+              >
+                {nightFillPath && (
+                  <path d={nightFillPath} className="wt-world-map-night" />
+                )}
+                {terminatorLinePath && (
+                  <path
+                    d={terminatorLinePath}
+                    strokeWidth={1.25 * pxToSvg}
+                    className="wt-world-map-terminator"
+                  />
+                )}
+              </g>
+            ))
+          )}
 
-              {/* City markers + two-line labels */}
+          {/* Layer 3: Tiled city markers + two-line labels */}
+          {tiles.map((tile) => (
+            <g
+              key={`markers-${tile}`}
+              transform={`translate(${baseOffset + tile * MAP_WIDTH}, 0)`}
+            >
               {markers.map((marker) => (
                 <g
                   key={marker.lane.id}

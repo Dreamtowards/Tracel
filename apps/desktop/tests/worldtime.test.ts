@@ -257,6 +257,7 @@ test("state persistence validates settings and recovers from corrupted storage",
     dayNightContrast: 85,
     showWeekday: false,
     showWorldMap: false,
+    softTerminator: true,
     mapHeight: 360,
     visibleHours: 36,
     infoWidth: 320,
@@ -271,6 +272,7 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.equal(loaded.dayNightContrast, 85);
   assert.equal(loaded.showWeekday, false);
   assert.equal(loaded.showWorldMap, false);
+  assert.equal(loaded.softTerminator, true);
   assert.equal(loaded.mapHeight, 360);
   assert.equal(loaded.visibleHours, 36);
   assert.equal(loaded.infoWidth, 320);
@@ -282,6 +284,7 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.equal(recovered.dayNightContrast, 60);
   assert.equal(recovered.showWeekday, true);
   assert.equal(recovered.showWorldMap, true);
+  assert.equal(recovered.softTerminator, false);
   assert.equal(recovered.mapHeight, 240);
   assert.equal(recovered.visibleHours, 24);
   assert.equal(recovered.infoWidth, 260);
