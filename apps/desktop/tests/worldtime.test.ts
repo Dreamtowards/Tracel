@@ -10,6 +10,7 @@ import {
   clampInfoWidth,
   clampVisibleHours,
   computeColumnOverlap,
+  computeTerminatorPoints,
   computeZoomedViewStartUtc,
   createDefaultState,
   createSelectionFromCols,
@@ -22,6 +23,7 @@ import {
   getNowFraction,
   getOffsetMinutes,
   getSelectionBoundsUtc,
+  getSolarPosition,
   loadWorldTimeState,
   reorderLanes,
   saveWorldTimeState,
@@ -253,6 +255,7 @@ test("state persistence validates settings and recovers from corrupted storage",
     showOverlap: false,
     dayNightContrast: 85,
     showWeekday: false,
+    showWorldMap: false,
     visibleHours: 36,
     infoWidth: 320,
   });
@@ -265,6 +268,7 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.equal(loaded.showOverlap, false);
   assert.equal(loaded.dayNightContrast, 85);
   assert.equal(loaded.showWeekday, false);
+  assert.equal(loaded.showWorldMap, false);
   assert.equal(loaded.visibleHours, 36);
   assert.equal(loaded.infoWidth, 320);
 
@@ -274,6 +278,32 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.ok(recovered.lanes.some((l) => l.timeZone === "Asia/Shanghai"));
   assert.equal(recovered.dayNightContrast, 60);
   assert.equal(recovered.showWeekday, true);
+  assert.equal(recovered.showWorldMap, true);
   assert.equal(recovered.visibleHours, 24);
   assert.equal(recovered.infoWidth, 260);
+});
+
+test("solar position and terminator curve track seasons and equinoxes accurately", () => {
+  const summerNoon = Date.UTC(2026, 5, 21, 12, 0, 0);
+  const summerSolar = getSolarPosition(summerNoon);
+  assert.ok(summerSolar.declinationDeg > 23 && summerSolar.declinationDeg < 23.6);
+  assert.ok(Math.abs(summerSolar.subsolarLonDeg) < 5);
+
+  const summerTerm = computeTerminatorPoints(summerNoon, 2);
+  assert.equal(summerTerm.nightSide, "south");
+  assert.equal(summerTerm.points.length, 181);
+  assert.ok(summerTerm.points.every((p) => Number.isFinite(p.lat) && p.lat >= -90 && p.lat <= 90));
+
+  const winterMidnight = Date.UTC(2026, 11, 21, 0, 0, 0);
+  const winterSolar = getSolarPosition(winterMidnight);
+  assert.ok(winterSolar.declinationDeg < -23 && winterSolar.declinationDeg > -23.6);
+  assert.ok(Math.abs(winterSolar.subsolarLonDeg) > 175);
+
+  const winterTerm = computeTerminatorPoints(winterMidnight, 2);
+  assert.equal(winterTerm.nightSide, "north");
+
+  const equinox = Date.UTC(2026, 2, 20, 14, 46, 0);
+  const eqTerm = computeTerminatorPoints(equinox, 2);
+  assert.equal(eqTerm.points.length, 181);
+  assert.ok(eqTerm.points.every((p) => Number.isFinite(p.lat)));
 });

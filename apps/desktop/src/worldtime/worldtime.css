@@ -938,6 +938,133 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Bottom Day/Night World Map Preview */
+.wt-world-map-section {
+  flex: 1 0 auto;
+  border-top: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
+  background: #0d0e12;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+}
+
+.wt-world-map-frame {
+  position: relative;
+  width: 100%;
+  max-width: 1120px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
+  background: #111318;
+}
+
+.wt-world-map-status {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.wt-world-map-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(14, 15, 19, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-secondary, #b4b4be);
+}
+
+.wt-world-map-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--wt-mint);
+}
+
+.wt-world-map-pill.is-preview i {
+  background: #f59e0b;
+}
+
+.wt-world-map-svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 720 / 340;
+  display: block;
+}
+
+.wt-world-map-meridian {
+  stroke: rgba(255, 255, 255, 0.045);
+  stroke-width: 0.6;
+}
+
+.wt-world-map-land {
+  fill: rgba(255, 255, 255, 0.24);
+  stroke: rgba(14, 16, 21, 0.75);
+  stroke-width: 0.65;
+  stroke-linejoin: round;
+}
+
+.wt-world-map-night {
+  fill: rgba(5, 6, 9, 0.62);
+  pointer-events: none;
+}
+
+.wt-world-map-terminator {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.34);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.wt-world-map-marker {
+  cursor: pointer;
+}
+
+.wt-world-map-dot-halo {
+  fill: rgba(245, 158, 11, 0.24);
+}
+
+.wt-world-map-dot {
+  fill: #f59e0b;
+  stroke: rgba(10, 11, 14, 0.85);
+  stroke-width: 1;
+  transition: r 120ms ease;
+}
+
+.wt-world-map-marker:hover .wt-world-map-dot {
+  r: 4.6;
+}
+
+.wt-world-map-city {
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: #f0f2f5;
+  paint-order: stroke;
+  stroke: rgba(11, 12, 16, 0.88);
+  stroke-width: 2.8px;
+  stroke-linejoin: round;
+}
+
+.wt-world-map-time {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  fill: rgba(220, 224, 232, 0.82);
+  paint-order: stroke;
+  stroke: rgba(11, 12, 16, 0.88);
+  stroke-width: 2.5px;
+  stroke-linejoin: round;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wt-date-trigger,
   .wt-overlap-bar,

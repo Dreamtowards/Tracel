@@ -24,6 +24,7 @@ export interface WorldTimeState {
   showOverlap: boolean;
   dayNightContrast: number;
   showWeekday: boolean;
+  showWorldMap: boolean;
   visibleHours: number;
   infoWidth: number;
 }
@@ -477,6 +478,72 @@ export function makeLaneId(timeZone: string, existingIds: Set<string>): string {
   return `${base}-${suffix}`;
 }
 
+export interface SolarPosition {
+  declinationDeg: number;
+  subsolarLonDeg: number;
+}
+
+export interface TerminatorData {
+  points: Array<{ lon: number; lat: number }>;
+  nightSide: "north" | "south";
+}
+
+export function getSolarPosition(utcMs: number): SolarPosition {
+  const jd = utcMs / 86_400_000 + 2440587.5;
+  const n = jd - 2451545.0;
+  const meanLonDeg = ((280.46 + 0.9856474 * n) % 360 + 360) % 360;
+  const meanAnomalyRad =
+    ((((357.528 + 0.9856003 * n) % 360) + 360) % 360) * (Math.PI / 180);
+  const eclipticLonRad =
+    (meanLonDeg +
+      1.915 * Math.sin(meanAnomalyRad) +
+      0.02 * Math.sin(2 * meanAnomalyRad)) *
+    (Math.PI / 180);
+  const obliquityRad = (23.439 - 0.0000004 * n) * (Math.PI / 180);
+
+  const sinDec = Math.sin(obliquityRad) * Math.sin(eclipticLonRad);
+  const declinationDeg = Math.asin(Math.max(-1, Math.min(1, sinDec))) * (180 / Math.PI);
+
+  const raRad = Math.atan2(
+    Math.cos(obliquityRad) * Math.sin(eclipticLonRad),
+    Math.cos(eclipticLonRad),
+  );
+  const raDeg = ((raRad * 180) / Math.PI + 360) % 360;
+  const gmstDeg = ((280.46061837 + 360.98564736629 * n) % 360 + 360) % 360;
+  const subsolarLonDeg = (((raDeg - gmstDeg) % 360) + 540) % 360 - 180;
+
+  return { declinationDeg, subsolarLonDeg };
+}
+
+export function computeTerminatorPoints(
+  utcMs: number,
+  stepDeg = 2,
+): TerminatorData {
+  const { declinationDeg, subsolarLonDeg } = getSolarPosition(utcMs);
+  const safeDecDeg =
+    Math.abs(declinationDeg) < 0.05
+      ? declinationDeg >= 0
+        ? 0.05
+        : -0.05
+      : declinationDeg;
+  const tanDec = Math.tan((safeDecDeg * Math.PI) / 180);
+  const nightSide: "north" | "south" = declinationDeg >= 0 ? "south" : "north";
+  const points: Array<{ lon: number; lat: number }> = [];
+
+  for (let lon = -180; lon <= 180; lon += stepDeg) {
+    const haRad = ((lon - subsolarLonDeg) * Math.PI) / 180;
+    const lat = Math.atan(-Math.cos(haRad) / tanDec) * (180 / Math.PI);
+    points.push({ lon, lat });
+  }
+  if (points[points.length - 1]?.lon !== 180) {
+    const haRad = ((180 - subsolarLonDeg) * Math.PI) / 180;
+    const lat = Math.atan(-Math.cos(haRad) / tanDec) * (180 / Math.PI);
+    points.push({ lon: 180, lat });
+  }
+
+  return { points, nightSide };
+}
+
 export function createDefaultState(
   systemTimeZone: string = getLocalTimeZone(),
 ): WorldTimeState {
@@ -503,6 +570,7 @@ export function createDefaultState(
     showOverlap: true,
     dayNightContrast: DEFAULT_DAY_NIGHT_CONTRAST,
     showWeekday: true,
+    showWorldMap: true,
     visibleHours: DEFAULT_VISIBLE_HOURS,
     infoWidth: DEFAULT_INFO_WIDTH,
   };
@@ -553,6 +621,8 @@ export function loadWorldTimeState(
         : DEFAULT_DAY_NIGHT_CONTRAST;
     const showWeekday =
       typeof parsed.showWeekday === "boolean" ? parsed.showWeekday : true;
+    const showWorldMap =
+      typeof parsed.showWorldMap === "boolean" ? parsed.showWorldMap : true;
     const visibleHours =
       typeof parsed.visibleHours === "number"
         ? clampVisibleHours(parsed.visibleHours)
@@ -569,6 +639,7 @@ export function loadWorldTimeState(
       showOverlap,
       dayNightContrast,
       showWeekday,
+      showWorldMap,
       visibleHours,
       infoWidth,
     };

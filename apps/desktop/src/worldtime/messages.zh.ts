@@ -35,4 +35,8 @@ export const worldTimeZh: Readonly<Record<string, string>> = {
   "Click to set as home": "点击设为基准时区",
   "Resize header width": "调整左侧栏宽度",
   "Drag to resize · Double-click to reset": "拖动调整宽度 · 双击重置",
+  "Show world map": "显示世界地图",
+  "World day/night map": "世界昼夜地图",
+  "Live": "实时",
+  "Preview": "预览",
 };

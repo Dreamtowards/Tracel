@@ -75,6 +75,7 @@ import {
   type WorldTimeState,
 } from "./model";
 import { TimeZoneAddPopover } from "./TimeZoneAddPopover";
+import { WorldDayNightMap } from "./WorldDayNightMap";
 import "./worldtime.css";
 
 interface DragReorderState {
@@ -204,6 +205,9 @@ export default function WorldTimeView() {
     const bodyEl = bodyRef.current;
     if (!bodyEl) return;
     const onWheel = (event: WheelEvent) => {
+      if ((event.target as HTMLElement | null)?.closest(".wt-world-map-section")) {
+        return;
+      }
       const gridRect = overlapStripRef.current?.getBoundingClientRect();
       if (!gridRect || gridRect.width <= 0) return;
       if (event.clientX < gridRect.left || event.clientX > gridRect.right) {
@@ -702,6 +706,17 @@ export default function WorldTimeView() {
                   checked={state.showWeekday}
                   onCheckedChange={(checked) =>
                     setState((prev) => ({ ...prev, showWeekday: checked }))
+                  }
+                />
+              </div>
+
+              <div className="wt-settings-row">
+                <label htmlFor="wt-setting-worldmap">{t("Show world map")}</label>
+                <Switch
+                  id="wt-setting-worldmap"
+                  checked={state.showWorldMap}
+                  onCheckedChange={(checked) =>
+                    setState((prev) => ({ ...prev, showWorldMap: checked }))
                   }
                 />
               </div>
@@ -1302,6 +1317,24 @@ export default function WorldTimeView() {
             );
           })}
         </div>
+
+        {state.showWorldMap && (
+          <WorldDayNightMap
+            lanes={state.lanes}
+            homeId={homeLane?.id ?? state.homeId}
+            referenceUtcMs={
+              activeHoverCol !== null
+                ? viewStartUtc + activeHoverCol * 3_600_000
+                : selectionBounds
+                  ? selectionBounds.startUtcMs
+                  : nowMs
+            }
+            isPreview={activeHoverCol !== null || selectionBounds !== null}
+            hourFormat={state.hourFormat}
+            getDisplayName={getLaneDisplayName}
+            onSelectHome={handleSetHome}
+          />
+        )}
       </div>
 
       {selection && selectionBounds && (

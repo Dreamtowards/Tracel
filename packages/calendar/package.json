@@ -9,6 +9,7 @@
     "./time": "./src/time.ts",
     "./timezone": "./src/timeZoneCatalog.ts",
     "./timezone-picker": "./src/TimeZonePickerPanel.tsx",
+    "./world-map": "./src/worldMapPath.ts",
     "./recurrence": "./src/recurrence.ts",
     "./layout": "./src/layout.ts",
     "./local-backend": "./src/localBackend.ts",
