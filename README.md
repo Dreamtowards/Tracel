@@ -44,13 +44,13 @@ Tracel 是一款本地优先的 Windows 桌面应用。在时间轴上拖选一�
 - **低额度提醒**：剩余 10% 以下时在灵动岛和页面中提示（仅限新鲜数据）。
 - 额度记录保存在本地的 `quota.sqlite3`。
 
-**AI 工具检测与采集设置**
-
-[![数据源的 AI 工具页，显示安装检测结果、额度读数和自动采集开关](docs/screenshots/quota-data-sources.png)](docs/screenshots/quota-data-sources.png)
-
 **额度历史、自动重置与重置卡到期**
 
 [![Quota 时间轴，显示各账号和各周期的历史额度、未来自动重置时间及重置卡到期标记](docs/screenshots/quota-timeline.png)](docs/screenshots/quota-timeline.png)
+
+**AI 工具检测与采集设置**
+
+[![数据源的 AI 工具页，显示安装检测结果、额度读数和自动采集开关](docs/screenshots/quota-data-sources.png)](docs/screenshots/quota-data-sources.png)
 
 ### Calendar 日历
 
