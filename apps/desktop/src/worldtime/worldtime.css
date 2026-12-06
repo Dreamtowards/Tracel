@@ -221,21 +221,9 @@
 
 .wt-overlap-bar {
   width: 100%;
-  min-height: 3px;
   border-radius: 2px;
+  background: var(--primary, #d4d4d8);
   transition: background-color 120ms ease, height 120ms ease;
-}
-
-.wt-overlap-cell.is-all .wt-overlap-bar {
-  background: var(--wt-mint);
-}
-
-.wt-overlap-cell.is-high .wt-overlap-bar {
-  background: #58a6d8;
-}
-
-.wt-overlap-cell.is-partial .wt-overlap-bar {
-  background: rgba(255, 255, 255, 0.22);
 }
 
 /* Lanes container & global vertical overlays */

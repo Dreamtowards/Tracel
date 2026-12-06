@@ -655,21 +655,6 @@ export default function WorldTimeView() {
             </Button>
             <Button
               variant="ghost"
-              className={`wt-today-btn${isToday ? " is-today" : ""}`}
-              onClick={() =>
-                setViewStartUtc(
-                  buildCenteredNowViewStartUtc(
-                    nowMs,
-                    homeTimeZone,
-                    state.visibleHours,
-                  ),
-                )
-              }
-            >
-              {t("Today")}
-            </Button>
-            <Button
-              variant="ghost"
               className="tx-icon-button"
               aria-label={t("Next day")}
               title={t("Next day")}
@@ -703,6 +688,21 @@ export default function WorldTimeView() {
               </PopoverContent>
             </Popover>
           </div>
+          <Button
+            variant="ghost"
+            className={`wt-today-btn${isToday ? " is-today" : ""}`}
+            onClick={() =>
+              setViewStartUtc(
+                buildCenteredNowViewStartUtc(
+                  nowMs,
+                  homeTimeZone,
+                  state.visibleHours,
+                ),
+              )
+            }
+          >
+            {t("Today")}
+          </Button>
         </div>
 
         <div className="wt-toolbar-right">
@@ -978,15 +978,12 @@ export default function WorldTimeView() {
             onLostPointerCapture={endTimelinePan}
           >
             {columnOverlaps.map((col, idx) => {
-              const overlapClass = state.showOverlap
-                ? ` is-${col.quality}`
-                : "";
               const isHovered = activeHoverCol === idx;
               return (
                 <button
                   key={idx}
                   type="button"
-                  className={`wt-overlap-cell${overlapClass}${isHovered ? " hovered" : ""}`}
+                  className={`wt-overlap-cell${isHovered ? " hovered" : ""}`}
                   title={t("{work}/{total} in working hours (09:00–17:59)")
                     .replace("{work}", String(col.workCount))
                     .replace("{total}", String(col.total))}
@@ -1009,7 +1006,7 @@ export default function WorldTimeView() {
                     <span
                       className="wt-overlap-bar"
                       style={{
-                        height: `${Math.max(3, Math.round(col.workRatio * 14))}px`,
+                        height: `${3 + col.workRatio * 13}px`,
                       }}
                     />
                   )}
