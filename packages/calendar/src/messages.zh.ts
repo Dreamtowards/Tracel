@@ -131,4 +131,7 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Select date": "选择日期",
   "Select time": "选择时间",
   "More options": "更多选项",
+  "Click map to filter by UTC offset": "点击地图按 UTC 时区筛选",
+  "Clear filter": "清除筛选",
+  "Search city, UTC offset, or IANA code...": "搜索城市、UTC 时差或 IANA 代码...",
 };

@@ -7,6 +7,8 @@
     ".": "./src/CalendarView.tsx",
     "./model": "./src/model.ts",
     "./time": "./src/time.ts",
+    "./timezone": "./src/timeZoneCatalog.ts",
+    "./timezone-picker": "./src/TimeZonePickerPanel.tsx",
     "./recurrence": "./src/recurrence.ts",
     "./layout": "./src/layout.ts",
     "./local-backend": "./src/localBackend.ts",

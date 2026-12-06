@@ -214,16 +214,24 @@ test("selection bounds, weekday formatting, and copy text produce expected outpu
 test("catalog search matches English, Chinese, abbreviations, and UTC offsets", () => {
   const now = Date.UTC(2026, 6, 15, 12, 0, 0);
   const zhShenzhen = searchTimeZoneCatalog("深圳", "zh-CN", now);
-  assert.ok(zhShenzhen.some((item) => item.timeZone === "Asia/Shanghai"));
+  const shanghai = zhShenzhen.find((item) => item.timeZone === "Asia/Shanghai");
+  assert.ok(shanghai);
+  assert.equal(shanghai.title, "中国 / 深圳");
+  assert.equal(shanghai.metaLine, "UTC+8 · CST · Asia/Shanghai");
 
   const tokyoJst = searchTimeZoneCatalog("jst", "en-US", now);
   assert.ok(tokyoJst.some((item) => item.timeZone === "Asia/Tokyo"));
 
   const sf = searchTimeZoneCatalog("san francisco", "en-US", now);
   assert.equal(sf[0]?.timeZone, "America/Los_Angeles");
+  assert.match(sf[0]!.metaLine, /^UTC−\d+ · P[SD]T · America\/Los_Angeles$/);
 
   const utc8 = searchTimeZoneCatalog("UTC+8", "en-US", now);
   assert.ok(utc8.some((item) => item.offsetMinutes === 480));
+
+  const filtered = searchTimeZoneCatalog("", "en-US", now, { offsetHourFilter: 9 });
+  assert.ok(filtered.some((item) => item.timeZone === "Asia/Tokyo"));
+  assert.ok(filtered.every((item) => Math.round(item.offsetMinutes / 60) === 9));
 });
 
 test("state persistence validates settings and recovers from corrupted storage", () => {
