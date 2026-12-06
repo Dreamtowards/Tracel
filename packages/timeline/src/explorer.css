@@ -21,8 +21,7 @@
   line-height: 1.5;
   color-scheme: dark;
 }
-.tx-app button,
-.tx-app input {
+:where(.tx-app) :is(button, input) {
   font: inherit;
 }
 .tx-app button {
