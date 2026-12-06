@@ -6,9 +6,9 @@ Tracel 是一款本地优先的 Windows 桌面应用。在时间轴上拖选一�
 
 [下载 Windows 版](https://github.com/Dreamtowards/Tracel/releases) · [灵动岛截图](#island-灵动岛) · [快速开始](#快速开始) · [隐私与数据边界](#隐私与数据边界) · [开发指南](docs/development.md)
 
-![Tracel 时间轴，显示应用活动、系统性能与所选时段的分析](apps/web/public/images/tracel-timeline.webp)
+[![Tracel Activity 时间轴，上方是可拖动的总览，中间是应用活动和系统性能轨道，右侧是范围概览](docs/screenshots/activity-timeline.png)](docs/screenshots/activity-timeline.png)
 
-*时间轴截图使用示例数据。*
+*Activity 时间轴可对照应用活动、系统性能和音频变化，右侧按应用或类别汇总所选时段。*
 
 ## 功能一览
 
