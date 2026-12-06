@@ -1,5 +1,5 @@
 .wt-root {
-  --wt-info-width: 268px;
+  --wt-info-width: 260px;
   --wt-mint: #56c9a8;
   --wt-steel: #6f9fbe;
   display: flex;
@@ -347,7 +347,11 @@
   padding: 4px 12px;
   background: var(--surface-subtle, #131316);
   border-right: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
-  font-size: 11px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
   color: var(--muted, #8b8b96);
 }
 
@@ -357,14 +361,14 @@
   text-overflow: ellipsis;
 }
 
-.wt-header-ref strong {
-  color: var(--text-secondary, #b4b4be);
+.wt-header-ref-name {
+  color: var(--text, #ededf0);
   font-weight: 500;
 }
 
 .wt-header-span {
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   color: var(--muted, #8b8b96);
   flex-shrink: 0;
@@ -381,9 +385,9 @@
   border: 0;
   border-left: 1px solid rgba(255, 255, 255, 0.03);
   background: transparent;
-  padding: 0 3px;
+  padding: 4px 3px;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
   height: 28px;
 }
@@ -398,19 +402,21 @@
 
 .wt-overlap-bar {
   width: 100%;
-  height: 3px;
+  min-height: 3px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.06);
   transition: background-color 120ms ease, height 120ms ease;
 }
 
 .wt-overlap-cell.is-all .wt-overlap-bar {
-  height: 4px;
   background: var(--wt-mint);
 }
 
-.wt-overlap-cell.is-good .wt-overlap-bar {
-  background: rgba(111, 159, 190, 0.55);
+.wt-overlap-cell.is-high .wt-overlap-bar {
+  background: #58a6d8;
+}
+
+.wt-overlap-cell.is-partial .wt-overlap-bar {
+  background: rgba(255, 255, 255, 0.22);
 }
 
 /* Lanes container & global vertical overlays */
@@ -486,6 +492,7 @@
 }
 
 .wt-lane.is-home .wt-lane-info {
+  background: color-mix(in srgb, var(--surface, #161619) 94%, var(--primary, #d4d4d8));
   box-shadow: inset 2px 0 0 var(--primary, #d4d4d8);
 }
 
@@ -528,10 +535,48 @@
   padding: 8px 10px 8px 6px;
   background: var(--surface, #161619);
   border-right: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.wt-lane-info:hover {
+  background: color-mix(in srgb, var(--surface, #161619) 95%, #ffffff);
 }
 
 .wt-lane.is-dragging .wt-lane-info {
   background: var(--surface-elevated, #1c1c20);
+}
+
+.wt-info-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  z-index: 15;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.wt-info-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.wt-info-resizer:hover::after,
+.wt-info-resizer:focus-visible::after,
+.wt-root.is-resizing-info .wt-info-resizer::after {
+  background: var(--primary, #d4d4d8);
+}
+
+.wt-info-resizer:focus-visible {
+  outline: none;
 }
 
 .wt-lane-handle {
@@ -582,37 +627,6 @@
   min-width: 0;
 }
 
-.wt-home-pin {
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted, #8b8b96);
-  opacity: 0.32;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease;
-}
-
-.wt-lane:hover .wt-home-pin,
-.wt-home-pin.active,
-.wt-home-pin:focus-visible {
-  opacity: 1;
-}
-
-.wt-home-pin:hover {
-  background: var(--fill-hover, rgba(255, 255, 255, 0.09));
-  color: var(--text, #ededf0);
-}
-
-.wt-home-pin.active {
-  color: var(--primary, #d4d4d8);
-}
-
 .wt-lane-name {
   font-size: 13px;
   font-weight: 600;
@@ -621,6 +635,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: text;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  border-radius: 4px;
+  transition: background-color 100ms ease;
+}
+
+.wt-lane-name:hover {
+  background: var(--fill-hover, rgba(255, 255, 255, 0.08));
 }
 
 .wt-lane-rename-input {
@@ -646,7 +668,6 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding-left: 23px;
 }
 
 .wt-lane-tz {
@@ -681,7 +702,43 @@
   align-items: flex-end;
   gap: 2px;
   flex-shrink: 0;
-  margin-left: 2px;
+  margin-left: 4px;
+}
+
+.wt-lane-clock-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wt-lane-delete-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #8b8b96);
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.wt-lane:hover .wt-lane-delete-btn:not(:disabled),
+.wt-lane:focus-within .wt-lane-delete-btn:not(:disabled) {
+  opacity: 1;
+}
+
+.wt-lane-delete-btn:hover:not(:disabled) {
+  background: var(--fill-hover, rgba(255, 255, 255, 0.09));
+  color: #e56b60;
+}
+
+.wt-lane-delete-btn:disabled {
+  pointer-events: none;
 }
 
 .wt-lane-clock {
@@ -717,45 +774,6 @@
   color: var(--text-secondary, #b4b4be);
 }
 
-.wt-lane-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  opacity: 0;
-  transition: opacity 120ms ease;
-}
-
-.wt-lane:hover .wt-lane-actions,
-.wt-lane:focus-within .wt-lane-actions {
-  opacity: 1;
-}
-
-.wt-lane-action-btn {
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted, #8b8b96);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.wt-lane-action-btn:hover:not(:disabled) {
-  background: var(--fill-hover, rgba(255, 255, 255, 0.09));
-  color: var(--text, #ededf0);
-}
-
-.wt-lane-action-btn.danger:hover:not(:disabled) {
-  color: #e56b60;
-}
-
-.wt-lane-action-btn:disabled {
-  opacity: 0.25;
-}
-
 /* 24-Hour / Variable-Span Grid */
 .wt-lane-grid {
   flex: 1;
@@ -776,8 +794,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  min-height: 58px;
+  gap: 3px;
+  min-height: 60px;
+  padding: 4px 1px;
   border-left: 1px solid rgba(255, 255, 255, 0.035);
   transition: background-color 80ms ease;
   overflow: hidden;
@@ -789,12 +808,12 @@
 
 .wt-cell.band-night {
   background: rgba(4, 6, 10, calc(0.24 + 0.54 * var(--wt-contrast, 0.6)));
-  color: color-mix(in srgb, var(--muted, #8b8b96) calc(60% + 40% * (1 - var(--wt-contrast, 0.6))), #454856);
+  color: color-mix(in srgb, var(--text-secondary, #b4b4be) calc(74% + 16% * (1 - var(--wt-contrast, 0.6))), var(--muted, #8b8b96));
 }
 
 .wt-cell.band-twilight {
   background: rgba(100, 146, 184, calc(0.035 + 0.095 * var(--wt-contrast, 0.6)));
-  color: var(--text-secondary, #b4b4be);
+  color: color-mix(in srgb, var(--text, #ededf0) 84%, var(--text-secondary, #b4b4be));
 }
 
 .wt-cell.band-work {
@@ -819,12 +838,20 @@
 }
 
 .wt-cell-date {
-  font-size: 8.5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
   font-weight: 600;
-  letter-spacing: 0.01em;
-  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary, #b4b4be);
-  line-height: 1;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.wt-cell-weekday {
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--muted, #8b8b96);
+  line-height: 1.1;
   white-space: nowrap;
   max-width: 100%;
   overflow: hidden;
@@ -836,7 +863,7 @@
   font-size: 11.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 1.1;
 }
 
 .wt-cell-hour small {
@@ -849,8 +876,9 @@
   font-size: 10px;
 }
 
-.wt-density-compact .wt-cell-date {
-  font-size: 7.5px;
+.wt-density-compact .wt-cell-date,
+.wt-density-compact .wt-cell-weekday {
+  font-size: 8px;
 }
 
 .wt-density-dense .wt-cell-hour {
@@ -861,7 +889,8 @@
   display: none;
 }
 
-.wt-density-dense .wt-cell-date {
+.wt-density-dense .wt-cell-date,
+.wt-density-dense .wt-cell-weekday {
   font-size: 7px;
 }
 
@@ -941,6 +970,24 @@
   min-height: 24px;
   padding: 0;
   color: var(--muted, #8b8b96);
+}
+
+.wt-settings-copy-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: var(--radius-control, 6px);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.wt-settings-copy-btn.copied {
+  color: var(--wt-mint);
+  background: rgba(86, 201, 168, 0.14);
 }
 
 .wt-settings-help {
@@ -1078,9 +1125,11 @@
   .wt-add-item,
   .wt-overlap-bar,
   .wt-lane,
+  .wt-lane-info,
+  .wt-lane-name,
   .wt-lane-handle,
-  .wt-home-pin,
-  .wt-lane-actions,
+  .wt-lane-delete-btn,
+  .wt-info-resizer::after,
   .wt-cell {
     transition: none;
   }

@@ -3,15 +3,18 @@ import test from "node:test";
 import { getLaneDefaultTitle, searchTimeZoneCatalog } from "../src/worldtime/catalog";
 import {
   WORLDTIME_STORAGE_KEY,
+  buildCenteredNowViewStartUtc,
   buildHomeDayStartUtc,
   buildLaneCells,
   clampDayNightContrast,
+  clampInfoWidth,
   clampVisibleHours,
   computeColumnOverlap,
   computeZoomedViewStartUtc,
   createDefaultState,
   createSelectionFromCols,
   formatCellHour,
+  formatFullDateLabel,
   formatLaneDateLabel,
   formatRelativeOffset,
   formatSelectionCopyText,
@@ -105,18 +108,47 @@ test("zoom anchoring keeps pointer hour aligned and clamps bounds", () => {
   assert.equal(clampVisibleHours(120), 72);
   assert.equal(clampDayNightContrast(-10), 0);
   assert.equal(clampDayNightContrast(150), 100);
+  assert.equal(clampInfoWidth(100), 190);
+  assert.equal(clampInfoWidth(600), 420);
+  assert.equal(clampInfoWidth(312.6), 313);
 });
 
 test("computeColumnOverlap classifies shared working hours accurately", () => {
   const startUtc = buildHomeDayStartUtc("2026-06-15", "UTC");
-  const london = buildLaneCells("Europe/London", "2026-06-15", startUtc);
-  const berlin = buildLaneCells("Europe/Berlin", "2026-06-15", startUtc);
-  const overlap = computeColumnOverlap([london, berlin]);
+  const shanghai = buildLaneCells("Asia/Shanghai", "2026-06-15", startUtc); // UTC+8 -> 01..09 UTC
+  const london = buildLaneCells("Europe/London", "2026-06-15", startUtc); // UTC+1 -> 08..16 UTC
+  const berlin = buildLaneCells("Europe/Berlin", "2026-06-15", startUtc); // UTC+2 -> 07..15 UTC
+  const overlap2 = computeColumnOverlap([london, berlin]);
 
-  assert.equal(overlap[10].quality, "all");
-  assert.equal(overlap[10].workCount, 2);
-  assert.equal(overlap[2].quality, "none");
-  assert.equal(overlap[2].workCount, 0);
+  assert.equal(overlap2[10].quality, "all");
+  assert.equal(overlap2[10].workCount, 2);
+  assert.equal(overlap2[10].workRatio, 1);
+  assert.equal(overlap2[7].quality, "partial");
+  assert.equal(overlap2[7].workCount, 1);
+  assert.equal(overlap2[2].quality, "none");
+  assert.equal(overlap2[2].workCount, 0);
+
+  const overlap3 = computeColumnOverlap([shanghai, london, berlin]);
+  assert.equal(overlap3[8].quality, "all");
+  assert.equal(overlap3[10].quality, "high");
+  assert.equal(overlap3[10].workCount, 2);
+  assert.equal(overlap3[2].quality, "partial");
+  assert.equal(overlap3[2].workCount, 1);
+  assert.equal(overlap3[18].quality, "none");
+});
+
+test("buildCenteredNowViewStartUtc positions now near 38% and zh date label has space before weekday", () => {
+  const sampleNow = Date.UTC(2026, 11, 6, 5, 25, 0);
+  for (const span of [16, 24, 48]) {
+    const viewStart = buildCenteredNowViewStartUtc(sampleNow, "Asia/Shanghai", span);
+    const frac = getNowFraction(sampleNow, viewStart, span);
+    assert.ok(frac !== null);
+    const ratio = frac / span;
+    assert.ok(ratio >= 0.33 && ratio <= 0.43, `expected ~0.38 ratio for ${span}h, got ${ratio}`);
+  }
+
+  const zhFullDate = formatFullDateLabel("2026-12-06", "zh-CN");
+  assert.match(zhFullDate, /\d+日\s+周/);
 });
 
 test("reorderLanes moves items immutably and handles edge indices", () => {
@@ -214,6 +246,7 @@ test("state persistence validates settings and recovers from corrupted storage",
     dayNightContrast: 85,
     showWeekday: false,
     visibleHours: 36,
+    infoWidth: 320,
   });
 
   const loaded = loadWorldTimeState(storage, "UTC");
@@ -225,6 +258,7 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.equal(loaded.dayNightContrast, 85);
   assert.equal(loaded.showWeekday, false);
   assert.equal(loaded.visibleHours, 36);
+  assert.equal(loaded.infoWidth, 320);
 
   map.set(WORLDTIME_STORAGE_KEY, "{broken json");
   const recovered = loadWorldTimeState(storage, "Europe/London");
@@ -233,4 +267,5 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.equal(recovered.dayNightContrast, 60);
   assert.equal(recovered.showWeekday, true);
   assert.equal(recovered.visibleHours, 24);
+  assert.equal(recovered.infoWidth, 260);
 });

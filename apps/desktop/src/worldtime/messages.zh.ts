@@ -31,4 +31,8 @@ export const worldTimeZh: Readonly<Record<string, string>> = {
   "Day/night contrast": "昼夜明暗对比",
   "Timeline span": "时间轴跨度",
   "Middle-drag to pan · Wheel to zoom": "按住鼠标中键平移 · 滚轮缩放时间轴",
+  "Click to rename": "点击重命名",
+  "Click to set as home": "点击设为基准时区",
+  "Resize header width": "调整左侧栏宽度",
+  "Drag to resize · Double-click to reset": "拖动调整宽度 · 双击重置",
 };

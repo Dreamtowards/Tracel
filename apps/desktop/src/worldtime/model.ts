@@ -25,6 +25,7 @@ export interface WorldTimeState {
   dayNightContrast: number;
   showWeekday: boolean;
   visibleHours: number;
+  infoWidth: number;
 }
 
 export type TimeOfDayBand = "night" | "twilight" | "work";
@@ -51,7 +52,8 @@ export interface ColumnOverlap {
   workCount: number;
   awakeCount: number;
   total: number;
-  quality: "all" | "good" | "none";
+  workRatio: number;
+  quality: "all" | "high" | "partial" | "none";
 }
 
 export const WORLDTIME_STORAGE_KEY = "tracel.worldtime.v1";
@@ -59,6 +61,10 @@ export const MIN_VISIBLE_HOURS = 12;
 export const MAX_VISIBLE_HOURS = 72;
 export const DEFAULT_VISIBLE_HOURS = 24;
 export const DEFAULT_DAY_NIGHT_CONTRAST = 60;
+export const DEFAULT_NOW_ANCHOR_RATIO = 0.38;
+export const MIN_INFO_WIDTH = 190;
+export const MAX_INFO_WIDTH = 420;
+export const DEFAULT_INFO_WIDTH = 260;
 
 const DEFAULT_CANDIDATE_ZONES = [
   "Asia/Shanghai",
@@ -67,6 +73,11 @@ const DEFAULT_CANDIDATE_ZONES = [
   "Asia/Tokyo",
   "UTC",
 ];
+
+export function clampInfoWidth(width: number): number {
+  if (!Number.isFinite(width)) return DEFAULT_INFO_WIDTH;
+  return Math.max(MIN_INFO_WIDTH, Math.min(MAX_INFO_WIDTH, Math.round(width)));
+}
 
 export function clampVisibleHours(hours: number): number {
   if (!Number.isFinite(hours)) return DEFAULT_VISIBLE_HOURS;
@@ -164,6 +175,31 @@ export function buildHomeDayStartUtc(
   );
 }
 
+export function buildCenteredNowViewStartUtc(
+  nowMs: number,
+  homeTimeZone: string,
+  visibleHours: number = DEFAULT_VISIBLE_HOURS,
+  anchorRatio: number = DEFAULT_NOW_ANCHOR_RATIO,
+): number {
+  const nowParts = getZonedParts(nowMs, homeTimeZone);
+  const homeHourStartUtc = zonedPartsToUtcMs(
+    {
+      year: nowParts.year,
+      month: nowParts.month,
+      day: nowParts.day,
+      hour: nowParts.hour,
+      minute: 0,
+      second: 0,
+    },
+    homeTimeZone,
+  );
+  const minuteFrac = (nowMs - homeHourStartUtc) / 3_600_000;
+  const hoursBefore = Math.round(
+    clampVisibleHours(visibleHours) * anchorRatio - minuteFrac,
+  );
+  return homeHourStartUtc - hoursBefore * 3_600_000;
+}
+
 export function buildLaneCells(
   laneTimeZone: string,
   homeDateKey: string,
@@ -216,7 +252,7 @@ export function computeColumnOverlap(
   const cols = lanesCells[0]?.length ?? clampVisibleHours(visibleHours ?? DEFAULT_VISIBLE_HOURS);
   return Array.from({ length: cols }, (_, colIndex) => {
     if (total === 0) {
-      return { workCount: 0, awakeCount: 0, total: 0, quality: "none" };
+      return { workCount: 0, awakeCount: 0, total: 0, workRatio: 0, quality: "none" };
     }
     let workCount = 0;
     let awakeCount = 0;
@@ -226,13 +262,16 @@ export function computeColumnOverlap(
       if (cell.hour >= 9 && cell.hour <= 17) workCount += 1;
       if (cell.hour >= 7 && cell.hour <= 21) awakeCount += 1;
     }
+    const workRatio = total > 0 ? workCount / total : 0;
     const quality: ColumnOverlap["quality"] =
       workCount === total
         ? "all"
-        : workCount >= Math.ceil(total * 0.6) && awakeCount === total
-          ? "good"
-          : "none";
-    return { workCount, awakeCount, total, quality };
+        : workCount >= Math.max(2, Math.ceil(total * 0.5))
+          ? "high"
+          : workCount >= 1
+            ? "partial"
+            : "none";
+    return { workCount, awakeCount, total, workRatio, quality };
   });
 }
 
@@ -344,6 +383,19 @@ export function formatLaneDateLabel(
 export function formatFullDateLabel(dateKey: string, locale: string): string {
   const { year, month, day } = parseDateKey(dateKey);
   const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (locale.startsWith("zh")) {
+    const dateStr = new Intl.DateTimeFormat(locale, {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }).format(dt);
+    const weekdayStr = new Intl.DateTimeFormat(locale, {
+      timeZone: "UTC",
+      weekday: "short",
+    }).format(dt);
+    return `${dateStr} ${weekdayStr}`;
+  }
   return new Intl.DateTimeFormat(locale, {
     timeZone: "UTC",
     weekday: "short",
@@ -452,6 +504,7 @@ export function createDefaultState(
     dayNightContrast: DEFAULT_DAY_NIGHT_CONTRAST,
     showWeekday: true,
     visibleHours: DEFAULT_VISIBLE_HOURS,
+    infoWidth: DEFAULT_INFO_WIDTH,
   };
 }
 
@@ -504,6 +557,10 @@ export function loadWorldTimeState(
       typeof parsed.visibleHours === "number"
         ? clampVisibleHours(parsed.visibleHours)
         : DEFAULT_VISIBLE_HOURS;
+    const infoWidth =
+      typeof parsed.infoWidth === "number"
+        ? clampInfoWidth(parsed.infoWidth)
+        : DEFAULT_INFO_WIDTH;
 
     return {
       lanes,
@@ -513,6 +570,7 @@ export function loadWorldTimeState(
       dayNightContrast,
       showWeekday,
       visibleHours,
+      infoWidth,
     };
   } catch {
     return fallback;
