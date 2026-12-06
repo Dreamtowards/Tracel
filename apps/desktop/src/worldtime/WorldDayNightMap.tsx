@@ -6,6 +6,7 @@ import {
   MAX_LAT,
   MIN_LAT,
   WORLD_COUNTRIES_PATH,
+  WORLD_MARITIME_PATH,
 } from "@tracel/calendar/world-map";
 import { useI18n } from "@tracel/timeline";
 import {
@@ -470,6 +471,7 @@ export function WorldDayNightMap({
                 );
               })}
               <path d={WORLD_COUNTRIES_PATH} className="wt-world-map-land" />
+              <path d={WORLD_MARITIME_PATH} className="wt-world-map-maritime" />
             </g>
           ))}
 

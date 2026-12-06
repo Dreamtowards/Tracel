@@ -6,6 +6,7 @@ import {
   MAX_LAT,
   MIN_LAT,
   WORLD_COUNTRIES_PATH,
+  WORLD_MARITIME_PATH,
 } from "./worldMapPath";
 
 const BAND_WIDTH = MAP_WIDTH / 24;
@@ -187,8 +188,8 @@ export function WorldTimeZoneMap({
           </g>
         ))}
 
-        {/* Natural Earth country silhouettes */}
         <path d={WORLD_COUNTRIES_PATH} className="tzp-map-land" />
+        <path d={WORLD_MARITIME_PATH} className="tzp-map-maritime" />
 
         {/* City marker pin */}
         {pin && (
