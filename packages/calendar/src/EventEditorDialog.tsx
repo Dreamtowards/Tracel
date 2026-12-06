@@ -33,13 +33,13 @@ import {
   DEFAULT_EVENT_SATURATION,
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
-  getLocalTimeZone,
 } from "./time";
 
 export type EventEditorInitial =
   | {
       mode: "create";
       calendarId: string;
+      timezone: string;
       isAllDay: boolean;
       startMs: number;
       endMs: number;
@@ -86,7 +86,6 @@ export function EventEditorDialog({
 }) {
   const { t } = useI18n();
   const { text } = useCalendarPrivacy();
-  const viewerTz = getLocalTimeZone();
 
   const [title, setTitle] = useState("");
   const [calendarId, setCalendarId] = useState("");
@@ -103,6 +102,7 @@ export function EventEditorDialog({
 
   useEffect(() => {
     if (!initial) return;
+    const timezone = initial.mode === "create" ? initial.timezone : initial.event.timezone || initial.calendar.timezone;
     if (initial.mode === "create") {
       const ov = initial.draftOverride;
       setTitle(ov?.title ?? "");
@@ -120,8 +120,8 @@ export function EventEditorDialog({
         setStartTime("09:00");
         setEndTime("10:00");
       } else {
-        const s = msToLocalInputs(initial.startMs, viewerTz);
-        const e = msToLocalInputs(initial.endMs, viewerTz);
+        const s = msToLocalInputs(initial.startMs, timezone);
+        const e = msToLocalInputs(initial.endMs, timezone);
         setStartDate(s.date);
         setStartTime(s.time);
         setEndDate(e.date);
@@ -149,20 +149,19 @@ export function EventEditorDialog({
         setStartTime("09:00");
         setEndTime("10:00");
       } else {
-        const tz = ev.timezone || viewerTz;
-        const s = msToLocalInputs(initial.displayStartMs, tz);
-        const e = msToLocalInputs(initial.displayEndMs, tz);
+        const s = msToLocalInputs(initial.displayStartMs, timezone);
+        const e = msToLocalInputs(initial.displayEndMs, timezone);
         setStartDate(s.date);
         setStartTime(s.time);
         setEndDate(e.date);
         setEndTime(e.time);
       }
       setRepeatPreset(detectRepeatPreset(ev.rrule));
-      setUntilDate(repeatUntilDate(ev.rrule, ev.timezone || viewerTz));
+      setUntilDate(repeatUntilDate(ev.rrule, timezone));
       setLocation(ov ? ov.location : (ev.location ?? ""));
       setDescription(ov ? ov.description : (ev.description ?? ""));
     }
-  }, [initial, viewerTz]);
+  }, [initial]);
 
   useEffect(() => {
     if (!initial) return;
@@ -192,7 +191,7 @@ export function EventEditorDialog({
   const selectableCalendars = selectableEventCalendars(calendars, isEdit
     ? { calendar: initial.calendar, isRecurring: !canMoveCalendar }
     : undefined);
-  const effectiveTz = isEdit ? initial.event.timezone || viewerTz : viewerTz;
+  const effectiveTz = isEdit ? initial.event.timezone || initial.calendar.timezone : initial.timezone;
   const calendarBaseColor = selectedCalendar?.color ?? "#5b9bd5";
 
   const shiftEndByDuration = (nextStartDate: string, nextStartTime: string) => {
@@ -412,6 +411,8 @@ export function EventEditorDialog({
                 )}
               </div>
             </div>
+
+            {!isAllDay && <p className="cal-dialog-note">{t("Event time zone")}: {effectiveTz}</p>}
 
             <div className="cal-form-row">
               <label htmlFor="cal-ev-repeat">{t("Repeat")}</label>

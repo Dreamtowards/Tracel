@@ -23,7 +23,6 @@ import {
   formatMinutesAsClock,
   getContrastTextColor,
   getCreationMinuteRange,
-  getTimeZoneShortOffset,
   getZonedParts,
   layoutAllDayBars,
   localDayEndMs,
@@ -166,6 +165,7 @@ export function TimeGrid({
   renderDateKeys,
   todayKey,
   viewerTz,
+  timeZoneControl,
   instances,
   nowMs,
   initialScrollMinute = null,
@@ -194,6 +194,7 @@ export function TimeGrid({
   renderDateKeys: readonly string[];
   todayKey: string;
   viewerTz: string;
+  timeZoneControl: ReactNode;
   instances: readonly ExpandedEventInstance[];
   nowMs: number;
   initialScrollMinute?: number | null;
@@ -418,11 +419,6 @@ export function TimeGrid({
   const displayedCreationColor = eventStyle === "solid"
     ? adjustHexColor(previewColor, eventSaturation, eventLightness)
     : previewColor;
-
-  const tzOffsetLabel = useMemo(
-    () => getTimeZoneShortOffset(viewerTz, new Date(nowMs)),
-    [viewerTz, nowMs],
-  );
 
   const nowParts = useMemo(() => getZonedParts(nowMs, viewerTz), [nowMs, viewerTz]);
   const nowMinutes = nowParts.hour * 60 + nowParts.minute;
@@ -752,7 +748,7 @@ export function TimeGrid({
             style={{ gridTemplateColumns: `54px minmax(0, 1fr)` }}
           >
             <div className="cal-gutter-head" title={viewerTz}>
-              {tzOffsetLabel}
+              {timeZoneControl}
             </div>
             <div className="cal-pan-viewport">
               <div

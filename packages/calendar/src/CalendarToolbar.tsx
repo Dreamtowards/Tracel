@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/deskto
 import { Slider } from "@tracel/timeline/desktop/components/ui/Slider";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
 import { CalendarMonthGrid } from "./CalendarMonthGrid";
+import { dateKeyToLocalDate } from "./EventFields";
 import {
   AlertTriangle,
   ChevronDown,
@@ -80,6 +81,7 @@ export function CalendarToolbar({
   privacy,
   onPrivacyChange,
   anchorDateKey,
+  todayKey,
   visibleDateKeys,
   sidebarOpen,
   onToggleSidebar,
@@ -112,6 +114,7 @@ export function CalendarToolbar({
   privacy: PrivacyPreferences;
   onPrivacyChange: (next: PrivacyPreferences) => void;
   anchorDateKey: string;
+  todayKey: string;
   visibleDateKeys: readonly string[];
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
@@ -191,6 +194,7 @@ export function CalendarToolbar({
             </PopoverTrigger>
             <PopoverContent className="cal-date-popover" align="start" aria-label={t("Select date")}>
               <CalendarMonthGrid
+                today={dateKeyToLocalDate(todayKey)}
                 showWeekNumber={showWeekNumber}
                 selected={selectedDate}
                 month={pickerMonth}

@@ -52,6 +52,7 @@ export function CalendarMonthGrid({
   onSelectDate,
   showWeekNumber = false,
   minDate,
+  today = new Date(),
 }: {
   selected?: Date;
   month: Date;
@@ -59,11 +60,12 @@ export function CalendarMonthGrid({
   onSelectDate: (day: Date) => void;
   showWeekNumber?: boolean;
   minDate?: Date;
+  today?: Date;
 }) {
   const { locale } = useI18n();
   const [mode, setMode] = useState<"days" | "months" | "years">("days");
   const isZh = locale.startsWith("zh");
-  const now = new Date();
+  const now = today;
   const viewYear = month.getFullYear();
   const viewMonth = month.getMonth();
   const [decadeStart, setDecadeStart] = useState(() => Math.floor(viewYear / 12) * 12);
@@ -190,6 +192,7 @@ export function CalendarMonthGrid({
   return (
     <CalendarCaptionContext.Provider value={captionContextValue}>
       <Calendar
+        today={today}
         locale={isZh ? zhCN : enUS}
         mode="single"
         weekStartsOn={1}

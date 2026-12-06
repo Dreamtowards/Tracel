@@ -641,6 +641,27 @@
   color: var(--muted, #8b8b96);
   border-right: 1px solid var(--border-hairline);
 }
+.cal-timezone-trigger {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  white-space: nowrap;
+}
+.cal-timezone-trigger:hover { color: var(--text); }
+.cal-timezone-popover { width: 340px; display: flex; flex-direction: column; gap: 8px; }
+.cal-timezone-search { width: 100%; padding: 7px 9px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: inherit; }
+.cal-timezone-options { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.cal-timezone-option { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 8px; border: 0; border-radius: var(--radius-item); background: transparent; color: var(--text); text-align: left; font: inherit; }
+.cal-timezone-option:hover, .cal-timezone-option[aria-pressed="true"] { background: var(--fill-hover); }
+.cal-timezone-option > span { min-width: 0; overflow-wrap: anywhere; }
+.cal-timezone-option small { display: block; margin-top: 3px; color: var(--muted); font-size: .85em; }
+.cal-timezone-option > svg { flex-shrink: 0; }
+.cal-timezone-help { margin: 0; color: var(--muted); font-size: .85em; }
 
 .cal-pan-viewport {
   min-width: 0;

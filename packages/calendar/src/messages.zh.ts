@@ -1,5 +1,12 @@
 export const calendarZh: Readonly<Record<string, string>> = {
   "Calendar": "日历",
+  "Display time zone": "显示时区",
+  "Search time zones": "搜索时区",
+  "Follow computer": "跟随电脑",
+  "Time zones": "时区",
+  "No time zones found": "未找到匹配的时区",
+  "Changes the calendar display. Existing events keep their own time zones.": "更改日历的显示时区，已有日程保留各自的时区。",
+  "Event time zone": "日程时区",
   "Today": "今天",
   "Week": "周",
   "Day": "日",

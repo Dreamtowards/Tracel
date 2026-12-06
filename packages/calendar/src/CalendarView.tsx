@@ -32,7 +32,6 @@ import {
   addDaysToDateKey,
   clampHourHeight,
   clampVisibleDays,
-  getLocalTimeZone,
   getVisibleDateKeys,
   getZonedParts,
   localDayEndMs,
@@ -42,6 +41,8 @@ import {
   zonedPartsToUtcMs,
 } from "./time";
 import { TimeGrid } from "./TimeGrid";
+import { TimeZonePicker } from "./TimeZonePicker";
+import { useViewerTimeZone } from "./useViewerTimeZone";
 import { readCalendarPosition, saveCalendarPosition, type CalendarViewPosition } from "./viewPosition";
 import "./calendar.css";
 
@@ -111,7 +112,8 @@ function readPrivacy(): PrivacyPreferences {
 
 export default function CalendarView({ backend }: { backend: CalendarBackend }) {
   const { t } = useI18n();
-  const viewerTz = useMemo(() => getLocalTimeZone(), []);
+  const displayTimeZone = useViewerTimeZone();
+  const { viewerTz } = displayTimeZone;
   const [nowMs, setNowMs] = useState(() => Date.now());
   const todayKey = useMemo(() => todayDateKey(nowMs, viewerTz), [nowMs, viewerTz]);
 
@@ -453,6 +455,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     setEditorInitial({
       mode: "create",
       calendarId: defaultWritableCalendarId,
+      timezone: viewerTz,
       isAllDay: false,
       startMs,
       endMs,
@@ -866,6 +869,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     <CalendarPrivacy preferences={privacy}>
     <div className="cal-root">
       <CalendarToolbar
+        todayKey={todayKey}
         visibleDays={visibleDays}
         onVisibleDaysChange={setVisibleDaysAndPersist}
         showWeekNumber={showWeekNumber}
@@ -917,6 +921,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       <div className="cal-workspace">
         {sidebarOpen && (
           <CalendarSidebar
+            todayKey={todayKey}
             anchorDateKey={anchorDateKey}
             showWeekNumber={showWeekNumber}
             onSelectDateKey={(key) => {
@@ -951,6 +956,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           renderDateKeys={renderDateKeys}
           todayKey={todayKey}
           viewerTz={viewerTz}
+          timeZoneControl={<TimeZonePicker value={displayTimeZone.preference} systemTimeZone={displayTimeZone.systemTimeZone} nowMs={nowMs} onChange={displayTimeZone.change} />}
           instances={instances}
           nowMs={nowMs}
           initialScrollMinute={initialPosition?.scrollMinute}
@@ -1047,6 +1053,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
             setEditorInitial({
               mode: "create",
               calendarId: creation.initial.calendarId,
+              timezone: creation.initial.timezone,
               isAllDay: creation.initial.isAllDay,
               startMs: creation.initial.startMs,
               endMs: creation.initial.endMs,

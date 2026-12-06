@@ -5,6 +5,7 @@ import {
   AlignLeft,
   Calendar as CalendarIcon,
   Clock,
+  Globe2,
   MapPin,
   Maximize2,
   Repeat,
@@ -32,7 +33,6 @@ import {
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
   formatClock,
-  getLocalTimeZone,
 } from "./time";
 
 export interface QuickDraftOverride {
@@ -85,7 +85,6 @@ export function EventQuickPopover({
   const { t, locale } = useI18n();
   const { text } = useCalendarPrivacy();
   const popoverRef = useRef<HTMLDivElement>(null);
-  const viewerTz = getLocalTimeZone();
   const isCreate = initial.mode === "create";
   const ev = initial.mode === "edit" ? initial.instance.event : initial.draft;
   const display = initial.mode === "edit" ? initial.instance : initial.draft;
@@ -96,7 +95,7 @@ export function EventQuickPopover({
   const selectableCalendars = selectableEventCalendars(calendars, initial.mode === "edit"
     ? { calendar: originalCalendar, isRecurring: Boolean(ev.rrule) || initial.instance.isRecurringInstance }
     : undefined);
-  const effectiveTz = ev.timezone || viewerTz;
+  const effectiveTz = ev.timezone || originalCalendar.timezone;
 
   const initialInputs = (() => {
     if (ev.isAllDay && display.startDate && display.endDate) {
@@ -456,6 +455,11 @@ export function EventQuickPopover({
               </div>
             )}
           </div>
+
+          {!ev.isAllDay && <div className="cal-quick-row">
+            <Globe2 size={13} className="cal-quick-icon" />
+            <span className="cal-quick-muted" title={t("Event time zone")}>{effectiveTz}</span>
+          </div>}
 
           {ev.rrule && (
             <div className="cal-quick-row">

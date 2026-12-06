@@ -146,6 +146,7 @@ function CalendarSourceRow({
 
 export function CalendarSidebar({
   anchorDateKey,
+  todayKey,
   showWeekNumber,
   onSelectDateKey,
   accounts,
@@ -157,6 +158,7 @@ export function CalendarSidebar({
   onDisconnectGoogle,
 }: {
   anchorDateKey: string;
+  todayKey: string;
   showWeekNumber: boolean;
   onSelectDateKey: (dateKey: string) => void;
   accounts: readonly CalendarAccount[];
@@ -200,6 +202,7 @@ export function CalendarSidebar({
     <aside className="cal-sidebar" aria-label={t("Calendar")}>
       <div className="cal-mini-wrap">
         <CalendarMonthGrid
+          today={dateKeyToLocalDate(todayKey)}
           showWeekNumber={showWeekNumber}
           selected={selectedDate}
           month={month}
