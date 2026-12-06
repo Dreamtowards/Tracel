@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useI18n } from "@tracel/timeline";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
 import { Check } from "lucide-react";
@@ -13,7 +13,6 @@ export function TimeZonePicker({ value, systemTimeZone, nowMs, onChange }: {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<SelectionMode>(() => value && !fixedTimeZone(value) ? "city" : "offset");
-  const modeId = useId();
   const timeZone = value ?? systemTimeZone;
   const offset = getTimeZoneShortOffset(timeZone, new Date(nowMs));
   return <Popover open={open} onOpenChange={setOpen}>
@@ -27,11 +26,8 @@ export function TimeZonePicker({ value, systemTimeZone, nowMs, onChange }: {
       <button type="button" className="cal-timezone-option" aria-pressed={value === null} onClick={() => { onChange(null); setOpen(false); }}>
         <span>{t("Follow computer")}<small>{timeZoneLabel(systemTimeZone)}</small></span>{value === null && <Check size={14} />}
       </button>
-      <div className="cal-timezone-modes" role="radiogroup" aria-label={t("Time zone selection mode")}>
-        {([ ["offset", "By UTC offset"], ["city", "By city"] ] as const).map(([choice, label]) => <label key={choice}>
-          <input type="radio" name={modeId} value={choice} checked={mode === choice} onChange={() => setMode(choice)} />
-          <span>{t(label)}</span>
-        </label>)}
+      <div className="cal-settings-segmented cal-timezone-modes" role="group" aria-label={t("Time zone selection mode")}>
+        {([ ["offset", "By UTC offset"], ["city", "By city"] ] as const).map(([choice, label]) => <button key={choice} type="button" className={mode === choice ? "active" : undefined} aria-pressed={mode === choice} onClick={() => setMode(choice)}>{t(label)}</button>)}
       </div>
       {open && (mode === "offset"
         ? <div className="cal-timezone-offsets" role="group" aria-label={t("UTC offsets")}>
