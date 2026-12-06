@@ -195,6 +195,7 @@ a { color: inherit; text-decoration: none; }
 .desktop-ui .tx-icon-button {
   width: var(--control-height);
   height: var(--control-height);
+  padding: 0;
   border-radius: var(--radius-control);
   color: var(--text-secondary) !important;
   background: transparent;

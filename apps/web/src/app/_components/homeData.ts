@@ -32,7 +32,7 @@ export const SCREENSHOTS = {
     name: "island-dynamic",
     width: 1108,
     height: 101,
-    alt: "使用蓝绿色动态极光背景的灵动岛",
+    alt: "使用蓝绿色动态背景的灵动岛",
   },
   islandMusicGlass: {
     name: "island-music-glass",
@@ -81,7 +81,6 @@ export const SCREENSHOTS = {
 export type IslandCompactVariant = {
   id: string;
   label: string;
-  caption: string;
   tone: "black" | "glass" | "dynamic";
   shot: Screenshot;
 };
@@ -90,87 +89,80 @@ export const ISLAND_COMPACT_VARIANTS: IslandCompactVariant[] = [
   {
     id: "black",
     label: "纯黑",
-    caption: "深邃高对比胶囊，几乎隐入屏幕顶栏，音乐频谱与资源环一目了然。",
     tone: "black",
     shot: SCREENSHOTS.islandBlack,
   },
   {
     id: "glass",
     label: "磨砂玻璃",
-    caption: "原生 Windows Composition 裁切磨砂材质，通透贴合桌面壁纸。",
     tone: "glass",
     shot: SCREENSHOTS.islandGlass,
   },
   {
     id: "dynamic",
-    label: "动态极光",
-    caption: "流光动态渐变背景，兼顾视觉呼吸感与克制的可读性。",
+    label: "动态背景",
     tone: "dynamic",
     shot: SCREENSHOTS.islandDynamic,
   },
 ];
 
-export type IslandExpandedPanel = {
-  id: "music-glass" | "music-dark" | "quota" | "status";
+export type IslandPanelShot = {
+  id: string;
   label: string;
-  title: string;
-  description: string;
+  hint: string;
   shot: Screenshot;
 };
 
-export const ISLAND_EXPANDED_PANELS: IslandExpandedPanel[] = [
+export const ISLAND_LEFT_PANELS: IslandPanelShot[] = [
   {
     id: "music-glass",
-    label: "音乐 · 玻璃",
-    title: "播放控制与实时双语歌词",
-    description: "自动接管系统媒体会话，左侧切歌与调音，右侧同步滚动歌词。",
+    label: "音乐 · 磨砂玻璃",
+    hint: "播放控制与同步歌词",
     shot: SCREENSHOTS.islandMusicGlass,
   },
   {
     id: "music-dark",
     label: "音乐 · 深色",
-    title: "沉浸式暗色播放器",
-    description: "不透明深色表面聚焦专辑封面与歌词排版，适配任意桌面背景。",
+    hint: "深色播放器与歌词",
     shot: SCREENSHOTS.islandMusicDark,
   },
+];
+
+export const ISLAND_RIGHT_PANELS: IslandPanelShot[] = [
   {
     id: "quota",
     label: "AI 额度",
-    title: "多工具额度环形总览",
-    description: "同屏掌握 ChatGPT、Cursor、Antigravity 与 Claude 的 5 小时及周额度余量。",
+    hint: "多款 AI 工具余量环",
     shot: SCREENSHOTS.islandQuota,
   },
   {
     id: "status",
     label: "系统资源",
-    title: "实时负载与占用排行",
-    description: "查看 CPU 逻辑核心、显卡显存、内存分配、磁盘网络速率及最高占用进程。",
+    hint: "CPU / 显卡 / 内存与进程排行",
     shot: SCREENSHOTS.islandStatus,
   },
 ];
 
 export const TRUST_PILLARS = [
   {
-    title: "本地 SQLite 存储",
-    detail: "所有时间轴与日程数据只留在你自己的硬盘，无账号体系，不上传云端。",
+    title: "数据只存本机",
+    detail: "保存在本地 SQLite，不上传云端。",
   },
   {
     title: "采集默认关闭",
-    detail: "每一个监控数据源都需你手动开启，退出软件即彻底停止采集。",
+    detail: "每一项数据源都由你手动开启。",
   },
   {
-    title: "仅 9 MB · 绿色单文件",
-    detail: "解压即用，不常驻多余系统服务，不往系统目录注入冗余组件。",
+    title: "9 MB 单文件",
+    detail: "解压即用，关掉软件就停止采集。",
   },
 ];
 
 export type CoreModule = {
-  id: string;
-  index: string;
+  id: "quota" | "world" | "calendar";
   title: string;
   description: string;
   points: string[];
-  accent: "quota" | "world" | "calendar";
   demoHref?: string;
   demoLabel?: string;
   shot: Screenshot;
@@ -179,31 +171,30 @@ export type CoreModule = {
 export const CORE_MODULES: CoreModule[] = [
   {
     id: "quota",
-    index: "02",
-    title: "AI 额度时间轴",
-    accent: "quota",
+    title: "AI 额度",
     demoHref: "/quota",
-    demoLabel: "试用额度演示",
-    description: "自动识别本机 AI 编程工具，在一张时间轴上追踪额度消耗节奏、自动重置时刻与重置卡到期日。",
-    points: ["支持 Codex / Cursor / Antigravity / Claude", "历史余量曲线回溯", "自动重置与到期标记"],
+    demoLabel: "在线试用演示",
+    description:
+      "自动识别本机的 Codex、Cursor、Antigravity 等工具，在一个时间轴里看余量曲线、下次自动重置时间和重置卡到期日。",
+    points: ["自动检测本机工具", "历史余量曲线", "重置与到期标记"],
     shot: SCREENSHOTS.quota,
   },
   {
     id: "world",
-    index: "03",
-    title: "世界时间与昼夜地图",
-    accent: "world",
-    description: "将跨国团队所在城市的小时刻度对齐排列，配合可拖动的实时昼夜地图，一眼找到共同工作时段。",
-    points: ["多城市时刻度对齐", "实时太阳晨昏线", "工作时段高亮对照"],
+    title: "世界时间",
+    demoHref: "/timezone",
+    demoLabel: "在线试用演示",
+    description:
+      "把多个城市的小时刻度上下对齐，拖动底部的昼夜地图，快速找出大家都在上班的时段。",
+    points: ["多城市刻度对齐", "可拖动昼夜地图", "渐变晨昏分界线"],
     shot: SCREENSHOTS.worldTime,
   },
   {
     id: "calendar",
-    index: "04",
-    title: "本地优先日历",
-    accent: "calendar",
-    description: "支持按日、按周或自定义多日视图管理日程，离线可用也可双向同步 Google Calendar，并内置录屏隐私一键星号遮罩。",
-    points: ["离线优先 / Google 双向同步", "跨时区与复杂重复日程", "录屏隐私一键星号遮罩"],
+    title: "日历",
+    description:
+      "按日、按周或并排看多天日程，支持跨时区和重复日程，可离线使用也可同步 Google Calendar。录屏或投屏时，能一键把标题遮成星号。",
+    points: ["离线可用 · 同步 Google", "1–9 天自由视图", "录屏隐私星号遮罩"],
     shot: SCREENSHOTS.calendar,
   },
 ];
@@ -217,27 +208,27 @@ export type UtilityItem = {
 export const UTILITIES: UtilityItem[] = [
   {
     id: "lock",
-    title: "文件占用排查",
-    description: "文件删不掉或无法移动？立刻定位是哪个进程锁住了它。",
+    title: "文件占用",
+    description: "文件删不掉？查出哪个进程正在占用它。",
   },
   {
     id: "update",
-    title: "Windows 更新策略",
-    description: "查看当前自动更新策略，在受支持的系统上手动暂停或恢复更新。",
+    title: "Windows 更新",
+    description: "查看更新策略，在受支持的系统上手动关闭或恢复自动更新。",
   },
   {
     id: "audio",
-    title: "音频流与电平检测",
-    description: "实时看清哪些应用正在发声、走哪个输出设备，以及各自的即时电平。",
+    title: "音频检测",
+    description: "看哪些应用正在发声、走哪个输出设备，以及实时电平。",
   },
   {
     id: "awake",
     title: "防止自动休眠",
-    description: "跑长任务、构建或远程桌面连接时，一键保持屏幕与系统唤醒。",
+    description: "跑长任务或远程控制时，让电脑保持唤醒。",
   },
   {
     id: "dev",
     title: "开发环境检测",
-    description: "自动扫描本机已安装的语言、CLI 工具、版本号与实际安装路径。",
+    description: "列出本机已安装的开发工具、版本号和安装路径。",
   },
 ];
