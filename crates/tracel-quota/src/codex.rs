@@ -90,21 +90,25 @@ pub fn parse(account: &Value, rates: &Value) -> Result<Reading, String> {
     if windows.is_empty() {
         return Err("Codex 已连接，但没有返回有效额度窗口".into());
     }
+    let count = rates["rateLimitResetCredits"]["availableCount"]
+        .as_u64()
+        .filter(|n| *n <= 10000)
+        .map(|n| n as usize);
     let reset_credits = if let Some(cards) = rates["rateLimitResetCredits"]["credits"].as_array() {
-        Some(
-            cards
-                .iter()
-                .filter(|c| c["status"].as_str() == Some("available"))
-                .map(|c| ResetCredit {
-                    expires_at: c["expiresAt"].as_u64().and_then(|v| v.checked_mul(1000)),
-                })
-                .collect(),
-        )
+        let mut credits: Vec<_> = cards
+            .iter()
+            .filter(|c| c["status"].as_str() == Some("available"))
+            .map(|c| ResetCredit {
+                expires_at: c["expiresAt"].as_u64().and_then(|v| v.checked_mul(1000)),
+            })
+            .collect();
+        // Detail rows can be capped; the service's availableCount is authoritative.
+        if let Some(count) = count {
+            credits.resize(count, ResetCredit { expires_at: None });
+        }
+        Some(credits)
     } else {
-        rates["rateLimitResetCredits"]["availableCount"]
-            .as_u64()
-            .filter(|n| *n <= 10000)
-            .map(|n| (0..n).map(|_| ResetCredit { expires_at: None }).collect())
+        count.map(|n| (0..n).map(|_| ResetCredit { expires_at: None }).collect())
     };
     Ok(Reading {
         account_id: id.into(),
@@ -118,6 +122,23 @@ pub fn parse(account: &Value, rates: &Value) -> Result<Reading, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn available_count_is_preserved_when_credit_details_are_missing_or_capped() {
+        let account = json!({"account":{"type":"chatgpt","email":"test@example.invalid"}});
+        let mut rates = json!({"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":300}}});
+        for summary in [
+            json!({"availableCount":2,"credits":null}),
+            json!({"availableCount":2,"credits":[]}),
+            json!({"availableCount":2,"credits":[{"status":"available","expiresAt":123}]}),
+        ] {
+            rates["rateLimitResetCredits"] = summary;
+            let credits = parse(&account, &rates).unwrap().reset_credits.unwrap();
+            assert_eq!(credits.len(), 2);
+            assert_eq!(credits[1].expires_at, None);
+        }
+        rates["rateLimitResetCredits"] = json!({"availableCount":0,"credits":[{"status":"available","expiresAt":123}]});
+        assert!(parse(&account, &rates).unwrap().reset_credits.unwrap().is_empty());
+    }
     #[test]
     fn parses_independent_windows_zero_and_reset_expirations_without_tokens() {
         let a = json!({"account":{"type":"chatgpt","email":"a@test.invalid","planType":"pro"}});

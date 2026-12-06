@@ -100,10 +100,13 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
       active.set(snapshot.provider, id);
       latestSuccessMs = snapshot.at;
       const expiries = reading.resetCredits?.every(c=>c.expiresAt !== null) ? reading.resetCredits.map(c=>c.expiresAt!) : undefined;
+      const lastKnownResetCredits = expiries?.length
+        ? { at: snapshot.at, count: expiries.length, expiriesMs: expiries }
+        : reading.resetCredits?.length === 0 ? undefined : accounts.get(id)?.lastKnownResetCredits;
       accounts.set(id, {id, name: quotaProviderName(snapshot.provider), identity: reading.accountName, provider: snapshot.provider, plan: reading.plan, status: "enabled",
         lastSuccessfulAtMs: snapshot.at,
         resetExpiriesMs: reading.resetCredits?.flatMap(c=>c.expiresAt === null ? [] : [c.expiresAt]),
-        resetsRemaining: reading.resetCredits?.length, resetExpiresAtMs: expiries?.length ? Math.min(...expiries) : undefined});
+        resetsRemaining: reading.resetCredits?.length, resetExpiresAtMs: expiries?.length ? Math.min(...expiries) : undefined, lastKnownResetCredits});
       for (const window of reading.windows) {
         const key = `${id}:${window.id}`;
         // Older Codex snapshots already encode the exact cycle in the window ID.

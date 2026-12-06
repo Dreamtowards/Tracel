@@ -7,10 +7,43 @@ import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewM
 import {metricSamples} from "../../../packages/timeline/src/metricIndex";
 import {quotaCsv, quotaDiagnostic} from "../src/quotaExport";
 import {quotaStatistics} from "@tracel/quota/statistics";
-import {quotaAccountNotice} from "@tracel/quota/time";
+import {quotaAccountNotice, quotaResetCreditDescription} from "@tracel/quota/time";
 
 const at=Date.UTC(2026,10,29,10);
 const reading=(accountId:string,remaining:number):QuotaSnapshot=>({provider:"codex",at,durationMs:1,executable:"codex.exe",error:null,errorCode:null,reading:{accountId,accountName:accountId,plan:"pro",windows:[{id:"weekly",name:"每周",remaining,resetsAt:at+86400000}],resetCredits:[{expiresAt:at+172800000}]}});
+
+test("missing reset detail retains a dated reference without treating old expirations as current", () => {
+  const complete = reading("a", 50);
+  complete.reading!.resetCredits = [{ expiresAt: at + 2 * 86400000 }, { expiresAt: at + 4 * 86400000 }];
+  const missing = reading("a", 45);
+  missing.at = at + 300000;
+  missing.reading!.resetCredits = [{ expiresAt: null }, { expiresAt: null }];
+  const dataset = localQuotaDataset([complete, missing], missing.at + 1);
+  const account = dataset.accounts[0];
+  assert.equal(account.resetsRemaining, 2);
+  assert.equal(account.resetExpiresAtMs, undefined);
+  assert.deepEqual(account.resetExpiriesMs, []);
+  assert.deepEqual(account.lastKnownResetCredits, { at, count: 2, expiriesMs: [at + 2 * 86400000, at + 4 * 86400000] });
+  const description = quotaResetCreditDescription(account, value => `date:${value}`);
+  assert.match(description, /本次采集未返回完整到期明细/);
+  assert.match(description, /上次完整记录.*仅供参考/);
+  assert.ok(description.includes(`date:${at}`));
+  for (const expiry of account.lastKnownResetCredits!.expiriesMs) assert.ok(description.includes(`date:${expiry}`));
+  const fresh = localQuotaDataset([complete], complete.at + 1).accounts[0];
+  assert.doesNotMatch(quotaResetCreditDescription(fresh, String), /仅供参考/);
+  assert.ok(quotaResetCreditDescription(fresh, String).includes(String(at + 4 * 86400000)));
+});
+
+test("reset-card references stay within their account and clear after a confirmed empty inventory", () => {
+  const complete = reading("a", 50);
+  const empty = reading("a", 45); empty.at = at + 300000; empty.reading!.resetCredits = [];
+  const missing = reading("a", 40); missing.at = at + 600000; missing.reading!.resetCredits = [{ expiresAt: null }];
+  const changedAccount = reading("b", 40); changedAccount.at = at + 900000; changedAccount.reading!.resetCredits = [{ expiresAt: null }];
+  const data = localQuotaDataset([complete, empty, missing, changedAccount], at + 900001);
+  for (const account of data.accounts) assert.equal(account.lastKnownResetCredits, undefined);
+  const changedOnly = localQuotaDataset([complete, changedAccount], at + 900001).accounts.find(account => account.id.endsWith(":b"))!;
+  assert.equal(changedOnly.lastKnownResetCredits, undefined);
+});
 
 test("estimated five-hour slots extend the known reset without appearing in the overview or export", () => {
   const row = reading("account", 60);

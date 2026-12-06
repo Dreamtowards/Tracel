@@ -11,6 +11,8 @@ export type QuotaAccount = {
   resetExpiresAtMs?: number;
   /** Individually reported expirations; unknown dates are omitted, never inferred. */
   resetExpiriesMs?: number[];
+  /** Last complete dated inventory; reference only when the latest read omits details. */
+  lastKnownResetCredits?: { at: number; count: number; expiriesMs: number[] };
 };
 export type QuotaCadence = "fiveHours" | "daily" | "weekly" | "monthly" | "thirtyDays";
 export type QuotaBalance = { unit: "credits"; remaining: number; limit: number };

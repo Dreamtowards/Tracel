@@ -1,6 +1,21 @@
 import { clampRange, type Range } from "@tracel/timeline/model";
 import type { QuotaAccount } from "./model";
 
+export function quotaResetCreditDescription(account: QuotaAccount, formatDate: (at: number) => string): string {
+  const lines = [`当前可用 Reset ${account.resetsRemaining} 次`];
+  if (!account.resetsRemaining) return lines[0];
+  const known = account.resetExpiriesMs ?? (account.resetExpiresAtMs === undefined ? [] : [account.resetExpiresAtMs]);
+  if (account.resetExpiresAtMs !== undefined) {
+    lines.push(`到期时间：${known.map(formatDate).join("、")}`);
+  } else {
+    lines.push("本次采集未返回完整到期明细");
+    if (known.length) lines.push(`本次已返回的到期时间：${known.map(formatDate).join("、")}`);
+    const previous = account.lastKnownResetCredits;
+    if (previous) lines.push(`上次完整记录（采集于 ${formatDate(previous.at)}，${previous.count} 张，仅供参考）：${previous.expiriesMs.map(formatDate).join("、")}`);
+  }
+  return lines.join("\n");
+}
+
 export function quotaSampleAge(at: number, now: number) {
   const seconds = Math.max(0, Math.floor((now - at) / 1000));
   if (seconds < 60) return `${seconds}秒前`;

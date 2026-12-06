@@ -8,7 +8,7 @@ import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuIt
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
 import { accountStatus, quotaBalanceLabel, quotaCapture, quotaCreditExpiryHue, quotaKey, quotaPlanName, quotaResetUrgency, quotaTimeLeft, quotaTrackName, quotaTrackTitle, quotaValue, type QuotaAccount, type QuotaDataset, type QuotaTrack } from "./model";
 import { quotaStatistics } from "./statistics";
-import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel } from "./time";
+import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel, quotaResetCreditDescription } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
 import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
 import "@tracel/timeline/styles.css";
@@ -203,7 +203,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     if (item.resetsRemaining === undefined) return null;
     const expiresAt = item.resetsRemaining > 0 ? item.resetExpiresAtMs : undefined;
     const remaining = expiresAt === undefined ? null : expiresAt > now ? quotaTimeLeft(expiresAt, now) : "已过期";
-    const description = `当前可用 Reset ${item.resetsRemaining} 次${expiresAt !== undefined ? ` · 最早过期 ${date((expiresAt - dataset.startMs) / 1000)} · ${remaining}` : item.resetsRemaining > 0 ? " · 未提供过期时间" : ""}`;
+    const description = quotaResetCreditDescription(item, at => date((at - dataset.startMs) / 1000));
     return <span className={`quota-badge quota-reset-count ${expiresAt === undefined ? "quota-deadline-muted" : "quota-credit-expiring"}`}
       style={expiresAt === undefined ? undefined : { "--quota-credit-hue": quotaCreditExpiryHue(expiresAt, now) } as CSSProperties}
       title={description} aria-label={description}><CreditCard size={10} />{item.resetsRemaining}{remaining && <span className="quota-expiry-time">· {remaining}</span>}</span>;

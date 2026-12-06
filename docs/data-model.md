@@ -58,6 +58,8 @@ Optional `MetricSample.interpolation` contains a display curve kind, endpoint ti
 
 ## Quota view projection (0.2.28)
 
+`QuotaAccount.lastKnownResetCredits` retains the last complete dated reset-card inventory and its sample time for tooltip reference when a later read lacks dates. It is derived from the loaded account-specific history, clears after a confirmed empty inventory, and never supplies current countdowns or future expiration markers. Current known dates remain in `resetExpiriesMs`; native snapshots and the database schema are unchanged.
+
 `QuotaAccount.resetExpiriesMs` carries every known current reset-card expiration, including known dates when other cards have unknown expiration. The earliest-expiration badge stays unknown in that mixed case. Native persisted snapshots already retain individual nullable expirations; no database migration is required. `breakInterpolation` is transient projection metadata for account-switch boundaries. Future navigation and optional linear gap estimates are derived render data, never archived readings. Unknown-identity agy reports use an explicitly unidentified local-source key; they cannot be attributed to a verified subscription account or safely interpolated.
 
 ## Local quota archive, schema 1
