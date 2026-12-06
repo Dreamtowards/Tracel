@@ -25,6 +25,7 @@ export interface WorldTimeState {
   dayNightContrast: number;
   showWeekday: boolean;
   showWorldMap: boolean;
+  mapHeight: number;
   visibleHours: number;
   infoWidth: number;
 }
@@ -66,6 +67,9 @@ export const DEFAULT_NOW_ANCHOR_RATIO = 0.38;
 export const MIN_INFO_WIDTH = 190;
 export const MAX_INFO_WIDTH = 420;
 export const DEFAULT_INFO_WIDTH = 260;
+export const MIN_MAP_HEIGHT = 120;
+export const MAX_MAP_HEIGHT = 560;
+export const DEFAULT_MAP_HEIGHT = 240;
 
 const DEFAULT_CANDIDATE_ZONES = [
   "Asia/Shanghai",
@@ -78,6 +82,11 @@ const DEFAULT_CANDIDATE_ZONES = [
 export function clampInfoWidth(width: number): number {
   if (!Number.isFinite(width)) return DEFAULT_INFO_WIDTH;
   return Math.max(MIN_INFO_WIDTH, Math.min(MAX_INFO_WIDTH, Math.round(width)));
+}
+
+export function clampMapHeight(height: number): number {
+  if (!Number.isFinite(height)) return DEFAULT_MAP_HEIGHT;
+  return Math.max(MIN_MAP_HEIGHT, Math.min(MAX_MAP_HEIGHT, Math.round(height)));
 }
 
 export function clampVisibleHours(hours: number): number {
@@ -571,6 +580,7 @@ export function createDefaultState(
     dayNightContrast: DEFAULT_DAY_NIGHT_CONTRAST,
     showWeekday: true,
     showWorldMap: true,
+    mapHeight: DEFAULT_MAP_HEIGHT,
     visibleHours: DEFAULT_VISIBLE_HOURS,
     infoWidth: DEFAULT_INFO_WIDTH,
   };
@@ -623,6 +633,10 @@ export function loadWorldTimeState(
       typeof parsed.showWeekday === "boolean" ? parsed.showWeekday : true;
     const showWorldMap =
       typeof parsed.showWorldMap === "boolean" ? parsed.showWorldMap : true;
+    const mapHeight =
+      typeof parsed.mapHeight === "number"
+        ? clampMapHeight(parsed.mapHeight)
+        : DEFAULT_MAP_HEIGHT;
     const visibleHours =
       typeof parsed.visibleHours === "number"
         ? clampVisibleHours(parsed.visibleHours)
@@ -640,6 +654,7 @@ export function loadWorldTimeState(
       dayNightContrast,
       showWeekday,
       showWorldMap,
+      mapHeight,
       visibleHours,
       infoWidth,
     };

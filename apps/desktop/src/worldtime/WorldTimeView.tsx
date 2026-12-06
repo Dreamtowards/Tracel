@@ -39,16 +39,20 @@ import { getLaneDefaultTitle } from "./catalog";
 import {
   DEFAULT_DAY_NIGHT_CONTRAST,
   DEFAULT_INFO_WIDTH,
+  DEFAULT_MAP_HEIGHT,
   DEFAULT_VISIBLE_HOURS,
   MAX_INFO_WIDTH,
+  MAX_MAP_HEIGHT,
   MAX_VISIBLE_HOURS,
   MIN_INFO_WIDTH,
+  MIN_MAP_HEIGHT,
   MIN_VISIBLE_HOURS,
   WORLDTIME_STORAGE_KEY,
   buildCenteredNowViewStartUtc,
   buildHomeDayStartUtc,
   buildLaneCells,
   clampInfoWidth,
+  clampMapHeight,
   clampVisibleHours,
   computeColumnOverlap,
   computeZoomedViewStartUtc,
@@ -127,6 +131,7 @@ export default function WorldTimeView() {
   const [copied, setCopied] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [isResizingInfo, setIsResizingInfo] = useState(false);
+  const [isResizingMap, setIsResizingMap] = useState(false);
 
   const bodyRef = useRef<HTMLDivElement>(null);
   const overlapStripRef = useRef<HTMLDivElement>(null);
@@ -138,6 +143,12 @@ export default function WorldTimeView() {
     pointerId: number;
     startX: number;
     startWidth: number;
+    scale: number;
+  } | null>(null);
+  const mapResizeRef = useRef<{
+    pointerId: number;
+    startY: number;
+    startHeight: number;
     scale: number;
   } | null>(null);
   const zoomSnapshotRef = useRef({
@@ -466,6 +477,47 @@ export default function WorldTimeView() {
     setIsResizingInfo(false);
   };
 
+  // Resizable bottom world map height (zoom-aware)
+  const startMapResize = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const bodyEl = bodyRef.current;
+    const scale =
+      bodyEl && bodyEl.offsetHeight > 0
+        ? bodyEl.getBoundingClientRect().height / bodyEl.offsetHeight
+        : 1;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    mapResizeRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: state.mapHeight,
+      scale: scale || 1,
+    };
+    setIsResizingMap(true);
+  };
+
+  const moveMapResize = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = mapResizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const nextHeight = clampMapHeight(
+      drag.startHeight - (event.clientY - drag.startY) / drag.scale,
+    );
+    setState((prev) =>
+      prev.mapHeight === nextHeight ? prev : { ...prev, mapHeight: nextHeight },
+    );
+  };
+
+  const endMapResize = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = mapResizeRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    mapResizeRef.current = null;
+    setIsResizingMap(false);
+  };
+
   // Pointer-based vertical lane reordering (zoom-aware)
   const computeTargetIndex = useCallback(
     (
@@ -579,7 +631,7 @@ export default function WorldTimeView() {
 
   return (
     <section
-      className={`wt-root${densityClass}${isPanning ? " is-panning" : ""}${isResizingInfo ? " is-resizing-info" : ""}`}
+      className={`wt-root${densityClass}${isPanning ? " is-panning" : ""}${isResizingInfo ? " is-resizing-info" : ""}${isResizingMap ? " is-resizing-map" : ""}`}
       style={rootStyle}
       aria-label={t("World time")}
     >
@@ -1317,8 +1369,47 @@ export default function WorldTimeView() {
             );
           })}
         </div>
+      </div>
 
-        {state.showWorldMap && (
+      {state.showWorldMap && (
+        <>
+          <div
+            className="wt-map-resizer"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label={t("Resize map height")}
+            aria-valuemin={MIN_MAP_HEIGHT}
+            aria-valuemax={MAX_MAP_HEIGHT}
+            aria-valuenow={state.mapHeight}
+            tabIndex={0}
+            title={t("Drag to resize · Double-click to reset")}
+            onPointerDown={startMapResize}
+            onPointerMove={moveMapResize}
+            onPointerUp={endMapResize}
+            onPointerCancel={endMapResize}
+            onLostPointerCapture={() => {
+              mapResizeRef.current = null;
+              setIsResizingMap(false);
+            }}
+            onDoubleClick={() =>
+              setState((prev) => ({ ...prev, mapHeight: DEFAULT_MAP_HEIGHT }))
+            }
+            onKeyDown={(event) => {
+              if (event.key === "ArrowUp") {
+                event.preventDefault();
+                setState((prev) => ({
+                  ...prev,
+                  mapHeight: clampMapHeight(prev.mapHeight + 16),
+                }));
+              } else if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setState((prev) => ({
+                  ...prev,
+                  mapHeight: clampMapHeight(prev.mapHeight - 16),
+                }));
+              }
+            }}
+          />
           <WorldDayNightMap
             lanes={state.lanes}
             homeId={homeLane?.id ?? state.homeId}
@@ -1331,11 +1422,12 @@ export default function WorldTimeView() {
             }
             isPreview={activeHoverCol !== null || selectionBounds !== null}
             hourFormat={state.hourFormat}
+            height={state.mapHeight}
             getDisplayName={getLaneDisplayName}
             onSelectHome={handleSetHome}
           />
-        )}
-      </div>
+        </>
+      )}
 
       {selection && selectionBounds && (
         <footer
