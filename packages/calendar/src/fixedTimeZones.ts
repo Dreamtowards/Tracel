@@ -11,7 +11,3 @@ export const fixedTimeZones = Array.from({ length: 27 }, (_, index) => {
 export function fixedTimeZone(timeZone: string | null) {
   return fixedTimeZones.find(option => option.timeZone === timeZone);
 }
-
-export function timeZoneLabel(timeZone: string): string {
-  return fixedTimeZone(timeZone)?.label ?? timeZone.replaceAll("_", " ");
-}

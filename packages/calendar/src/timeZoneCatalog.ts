@@ -17,6 +17,8 @@ export interface CuratedCityEntry {
   lat: number;
   fallbackAbbr: string;
   aliases: string[];
+  useCityNameForLabel?: boolean;
+  legacyTimeZone?: string;
 }
 
 export interface TimeZoneCatalogItem {
@@ -36,8 +38,18 @@ export const FIXED_UTC_OFFSETS: FixedUtcOffsetEntry[] = fixedTimeZones;
 
 const CURATED_CITIES: CuratedCityEntry[] = [
   { timeZone: "Asia/Shanghai", cityEn: "China / Shenzhen", cityZh: "中国 / 深圳", regionEn: "China", regionZh: "中国", lon: 114.06, lat: 22.54, fallbackAbbr: "CST", aliases: ["beijing", "shanghai", "shenzhen", "asia/shenzhen", "hangzhou", "guangzhou", "chengdu", "china", "cst", "北京", "上海", "深圳", "广州", "杭州", "中国"] },
-  { timeZone: "Asia/Hong_Kong", cityEn: "Hong Kong", cityZh: "香港", regionEn: "China", regionZh: "中国香港", lon: 114.17, lat: 22.32, fallbackAbbr: "HKT", aliases: ["hk", "hkt", "hong kong", "香港"] },
-  { timeZone: "Asia/Taipei", cityEn: "Taipei", cityZh: "台北", regionEn: "Taiwan", regionZh: "中国台湾", lon: 121.56, lat: 25.03, fallbackAbbr: "CST", aliases: ["taipei", "taiwan", "台北", "台湾"] },
+  {
+    timeZone: "Asia/Hong_Kong", legacyTimeZone: "Hongkong",
+    cityEn: "Hong Kong, China", cityZh: "中国香港", regionEn: "Hong Kong, China", regionZh: "中国香港",
+    lon: 114.17, lat: 22.32, fallbackAbbr: "HKT", useCityNameForLabel: true,
+    aliases: ["hk", "hkt", "hong kong", "hong kong china", "香港"],
+  },
+  {
+    timeZone: "Asia/Taipei", legacyTimeZone: "ROC",
+    cityEn: "Taipei, China", cityZh: "中国台北", regionEn: "Taiwan, China", regionZh: "中国台湾",
+    lon: 121.56, lat: 25.03, fallbackAbbr: "CST", useCityNameForLabel: true,
+    aliases: ["taipei", "taipei china", "taiwan", "台北", "臺北", "台湾", "臺灣"],
+  },
   { timeZone: "Asia/Tokyo", cityEn: "Tokyo", cityZh: "东京", regionEn: "Japan", regionZh: "日本", lon: 139.69, lat: 35.69, fallbackAbbr: "JST", aliases: ["tokyo", "osaka", "japan", "jst", "东京", "大阪", "日本"] },
   { timeZone: "Asia/Seoul", cityEn: "Seoul", cityZh: "首尔", regionEn: "South Korea", regionZh: "韩国", lon: 126.98, lat: 37.57, fallbackAbbr: "KST", aliases: ["seoul", "korea", "kst", "首尔", "韩国"] },
   { timeZone: "Asia/Singapore", cityEn: "Singapore", cityZh: "新加坡", regionEn: "Singapore", regionZh: "新加坡", lon: 103.82, lat: 1.35, fallbackAbbr: "SGT", aliases: ["singapore", "sg", "sgt", "新加坡"] },
@@ -84,8 +96,15 @@ const CURATED_CITIES: CuratedCityEntry[] = [
 ];
 
 const curatedByZone = new Map<string, CuratedCityEntry>(
-  CURATED_CITIES.map((entry) => [entry.timeZone, entry]),
+  CURATED_CITIES.map((entry) => [entry.timeZone.toLowerCase(), entry]),
 );
+for (const entry of CURATED_CITIES) {
+  if (entry.legacyTimeZone) curatedByZone.set(entry.legacyTimeZone.toLowerCase(), entry);
+}
+
+function getCuratedCity(timeZone: string) {
+  return curatedByZone.get(timeZone.toLowerCase());
+}
 
 let cachedAllZones: string[] | null = null;
 
@@ -147,7 +166,7 @@ export function getTimeZoneCode(timeZone: string, utcMs: number): string | null 
   } catch {
     // Fall back to curated abbreviation below.
   }
-  return curatedByZone.get(timeZone)?.fallbackAbbr ?? null;
+  return getCuratedCity(timeZone)?.fallbackAbbr ?? null;
 }
 
 export function formatTimeZoneMetaLine(timeZone: string, utcMs: number): string {
@@ -160,14 +179,20 @@ export function formatTimeZoneMetaLine(timeZone: string, utcMs: number): string 
 }
 
 export function getCityCoordinates(timeZone: string): { lon: number; lat: number } | null {
-  const curated = curatedByZone.get(timeZone);
+  const curated = getCuratedCity(timeZone);
   return curated ? { lon: curated.lon, lat: curated.lat } : null;
+}
+
+export function timeZoneLabel(timeZone: string, locale: string): string {
+  const city = getCuratedCity(timeZone);
+  if (city?.useCityNameForLabel) return locale.startsWith("zh") ? city.cityZh : city.cityEn;
+  return fixedTimeZone(timeZone)?.label ?? timeZone.replaceAll("_", " ");
 }
 
 export function getLaneDefaultTitle(timeZone: string, locale: string): string {
   const fixed = findFixedOffsetEntry(timeZone);
   if (fixed && timeZone !== "UTC") return fixed.label;
-  const curated = curatedByZone.get(timeZone);
+  const curated = getCuratedCity(timeZone);
   const isZh = locale.startsWith("zh");
   if (curated) return isZh ? curated.cityZh : curated.cityEn;
   const segments = timeZone.split("/");
@@ -179,7 +204,7 @@ export function getLaneSubtitle(timeZone: string, locale: string): string {
   if (fixed && timeZone !== "UTC") {
     return locale.startsWith("zh") ? "固定时差" : "Fixed offset";
   }
-  const curated = curatedByZone.get(timeZone);
+  const curated = getCuratedCity(timeZone);
   const isZh = locale.startsWith("zh");
   if (curated) return isZh ? curated.regionZh : curated.regionEn;
   const segments = timeZone.split("/");
@@ -215,7 +240,6 @@ export function searchTimeZoneCatalog(
     priorityZones = [],
   } = options;
   const normalizedQuery = query.trim().replace(/[_/]/g, " ").toLowerCase();
-  const isZh = locale.startsWith("zh");
   const allZones = Array.from(new Set([...priorityZones, ...getAllSupportedZones()]));
   const results: Array<{ score: number; item: TimeZoneCatalogItem }> = [];
 
@@ -236,7 +260,7 @@ export function searchTimeZoneCatalog(
       if (bandHour !== offsetHourFilter) continue;
     }
 
-    const curated = curatedByZone.get(timeZone);
+    const curated = getCuratedCity(timeZone);
     const title = getLaneDefaultTitle(timeZone, locale);
     const subtitle = getLaneSubtitle(timeZone, locale);
     const offsetText = formatUtcOffsetLabel(offsetMinutes);
@@ -289,7 +313,7 @@ export function searchTimeZoneCatalog(
       score,
       item: {
         timeZone,
-        title: isZh && curated ? curated.cityZh : title,
+        title,
         subtitle,
         metaLine,
         offsetText,

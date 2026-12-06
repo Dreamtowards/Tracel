@@ -69,7 +69,6 @@ export const MIN_INFO_WIDTH = 190;
 export const MAX_INFO_WIDTH = 420;
 export const DEFAULT_INFO_WIDTH = 260;
 export const MIN_MAP_HEIGHT = 120;
-export const MAX_MAP_HEIGHT = 560;
 export const DEFAULT_MAP_HEIGHT = 240;
 
 const DEFAULT_CANDIDATE_ZONES = [
@@ -87,7 +86,7 @@ export function clampInfoWidth(width: number): number {
 
 export function clampMapHeight(height: number): number {
   if (!Number.isFinite(height)) return DEFAULT_MAP_HEIGHT;
-  return Math.max(MIN_MAP_HEIGHT, Math.min(MAX_MAP_HEIGHT, Math.round(height)));
+  return Math.max(MIN_MAP_HEIGHT, Math.round(height));
 }
 
 export function clampVisibleHours(hours: number): number {

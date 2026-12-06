@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseTimeZonePreference, readTimeZonePreference, saveTimeZonePreference, TIME_ZONE_PREF_KEY } from "../src/timeZonePreference";
 import { getTimeZoneShortOffset, getZonedParts, localDayStartMs, todayDateKey, zonedPartsToUtcMs } from "../src/time";
-import { fixedTimeZone, fixedTimeZones, timeZoneLabel } from "../src/fixedTimeZones";
+import { fixedTimeZone, fixedTimeZones } from "../src/fixedTimeZones";
+import { timeZoneLabel } from "../src/timeZoneCatalog";
 import { createBrowserCalendarBackend } from "../src/localBackend";
 
 test("numeric choices are unique, ordered fixed IANA offsets and retain their sign in every season", () => {
@@ -12,7 +13,7 @@ test("numeric choices are unique, ordered fixed IANA offsets and retain their si
   for (const option of fixedTimeZones) {
     assert.equal(parseTimeZonePreference(option.timeZone), option.timeZone);
     assert.equal(fixedTimeZone(option.timeZone), option);
-    assert.equal(timeZoneLabel(option.timeZone), option.label);
+    assert.equal(timeZoneLabel(option.timeZone, "en"), option.label);
     for (const month of [1, 7]) {
       const timestamp = zonedPartsToUtcMs({ year: 2026, month, day: 15, hour: 9, minute: 30, second: 0 }, option.timeZone);
       assert.equal(timestamp, Date.UTC(2026, month - 1, 15, 9 - option.hours, 30));
@@ -20,7 +21,7 @@ test("numeric choices are unique, ordered fixed IANA offsets and retain their si
     }
   }
   assert.equal(fixedTimeZone("America/Halifax"), undefined);
-  assert.equal(timeZoneLabel("America/New_York"), "America/New York");
+  assert.equal(timeZoneLabel("America/New_York", "en"), "America/New York");
 });
 
 test("new numeric-zone events retain fixed time zone identity and recurrence when saved", async () => {

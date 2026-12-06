@@ -3,8 +3,10 @@ import test from "node:test";
 import {
   formatTimeZoneMetaLine,
   getCityCoordinates,
+  getLaneDefaultTitle,
   getTimeZoneCode,
   searchTimeZoneCatalog,
+  timeZoneLabel,
 } from "../src/timeZoneCatalog";
 
 test("formatTimeZoneMetaLine starts with UTC, includes code, and includes IANA identifier", () => {
@@ -61,4 +63,23 @@ test("searchTimeZoneCatalog filters by UTC offset band and provides coordinates"
       `expected non-decreasing UTC offset at index ${i}`,
     );
   }
+});
+
+test("qualified city labels are shared across pickers, calendar labels and world time lanes", () => {
+  const now = Date.UTC(2026, 0, 15, 12);
+  for (const [query, zone, legacyZone, chinese, english] of [
+    ["香港", "Asia/Hong_Kong", "Hongkong", "中国香港", "Hong Kong, China"],
+    ["臺灣", "Asia/Taipei", "ROC", "中国台北", "Taipei, China"],
+  ]) {
+    const [city] = searchTimeZoneCatalog(query, "zh-CN", now);
+    assert.equal(city?.timeZone, zone);
+    assert.equal(city?.title, chinese);
+    assert.ok(city?.metaLine.endsWith(zone));
+    assert.equal(getLaneDefaultTitle(zone, "zh-CN"), chinese);
+    assert.equal(getLaneDefaultTitle(legacyZone, "zh-CN"), chinese);
+    assert.equal(timeZoneLabel(zone, "en-US"), english);
+    assert.equal(timeZoneLabel(legacyZone, "zh-CN"), chinese);
+  }
+  assert.equal(timeZoneLabel("Asia/Shanghai", "zh-CN"), "Asia/Shanghai");
+  assert.equal(timeZoneLabel("Etc/GMT-8", "zh-CN"), "UTC+8");
 });

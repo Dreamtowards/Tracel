@@ -27,6 +27,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -42,7 +43,6 @@ import {
   DEFAULT_MAP_HEIGHT,
   DEFAULT_VISIBLE_HOURS,
   MAX_INFO_WIDTH,
-  MAX_MAP_HEIGHT,
   MAX_VISIBLE_HOURS,
   MIN_INFO_WIDTH,
   MIN_MAP_HEIGHT,
@@ -132,7 +132,12 @@ export default function WorldTimeView() {
   const [isPanning, setIsPanning] = useState(false);
   const [isResizingInfo, setIsResizingInfo] = useState(false);
   const [isResizingMap, setIsResizingMap] = useState(false);
+  const [availableMapHeight, setAvailableMapHeight] = useState<number | null>(null);
+  const mapHeight = Math.min(state.mapHeight, availableMapHeight ?? Infinity);
 
+  const rootRef = useRef<HTMLElement>(null);
+  const toolbarRef = useRef<HTMLElement>(null);
+  const selectionBarRef = useRef<HTMLElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const overlapStripRef = useRef<HTMLDivElement>(null);
   const laneRefs = useRef<Array<HTMLDivElement | null>>([]);
@@ -478,20 +483,24 @@ export default function WorldTimeView() {
   };
 
   // Resizable bottom world map height (zoom-aware)
+  const resizeMap = (height: number) => {
+    const nextHeight = clampMapHeight(Math.min(height, availableMapHeight ?? Infinity));
+    setState((prev) =>
+      prev.mapHeight === nextHeight ? prev : { ...prev, mapHeight: nextHeight },
+    );
+  };
+
   const startMapResize = (event: React.PointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    const bodyEl = bodyRef.current;
-    const scale =
-      bodyEl && bodyEl.offsetHeight > 0
-        ? bodyEl.getBoundingClientRect().height / bodyEl.offsetHeight
-        : 1;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const handle = event.currentTarget;
+    const scale = handle.getBoundingClientRect().height / handle.offsetHeight;
+    handle.setPointerCapture(event.pointerId);
     mapResizeRef.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
-      startHeight: state.mapHeight,
+      startHeight: mapHeight,
       scale: scale || 1,
     };
     setIsResizingMap(true);
@@ -500,12 +509,7 @@ export default function WorldTimeView() {
   const moveMapResize = (event: React.PointerEvent<HTMLElement>) => {
     const drag = mapResizeRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
-    const nextHeight = clampMapHeight(
-      drag.startHeight - (event.clientY - drag.startY) / drag.scale,
-    );
-    setState((prev) =>
-      prev.mapHeight === nextHeight ? prev : { ...prev, mapHeight: nextHeight },
-    );
+    resizeMap(drag.startHeight - (event.clientY - drag.startY) / drag.scale);
   };
 
   const endMapResize = (event: React.PointerEvent<HTMLElement>) => {
@@ -543,6 +547,26 @@ export default function WorldTimeView() {
     if (!selection) return null;
     return getSelectionBoundsUtc(selection);
   }, [selection]);
+  const hasSelectionBar = selectionBounds !== null;
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const toolbar = toolbarRef.current;
+    const selectionBar = selectionBarRef.current;
+    if (!root || !toolbar) return;
+
+    const updateAvailableHeight = () => {
+      const occupiedHeight = toolbar.offsetHeight + (selectionBar?.offsetHeight ?? 0);
+      setAvailableMapHeight(Math.max(0, root.clientHeight - occupiedHeight));
+    };
+    updateAvailableHeight();
+
+    const observer = new ResizeObserver(updateAvailableHeight);
+    observer.observe(root);
+    observer.observe(toolbar);
+    if (selectionBar) observer.observe(selectionBar);
+    return () => observer.disconnect();
+  }, [hasSelectionBar]);
 
   const copySummary = useCallback(async () => {
     const bounds = selectionBounds ?? {
@@ -631,11 +655,12 @@ export default function WorldTimeView() {
 
   return (
     <section
+      ref={rootRef}
       className={`wt-root${densityClass}${isPanning ? " is-panning" : ""}${isResizingInfo ? " is-resizing-info" : ""}${isResizingMap ? " is-resizing-map" : ""}`}
       style={rootStyle}
       aria-label={t("World time")}
     >
-      <header className="wt-toolbar" data-tauri-drag-region>
+      <header ref={toolbarRef} className="wt-toolbar" data-tauri-drag-region>
         <div className="wt-toolbar-left">
           <TimeZoneAddPopover
             existingZones={existingZoneSet}
@@ -1388,9 +1413,9 @@ export default function WorldTimeView() {
             role="separator"
             aria-orientation="horizontal"
             aria-label={t("Resize map height")}
-            aria-valuemin={MIN_MAP_HEIGHT}
-            aria-valuemax={MAX_MAP_HEIGHT}
-            aria-valuenow={state.mapHeight}
+            aria-valuemin={Math.min(MIN_MAP_HEIGHT, availableMapHeight ?? Infinity)}
+            aria-valuemax={availableMapHeight ?? undefined}
+            aria-valuenow={mapHeight}
             tabIndex={0}
             title={t("Drag to resize · Double-click to reset")}
             onPointerDown={startMapResize}
@@ -1407,16 +1432,10 @@ export default function WorldTimeView() {
             onKeyDown={(event) => {
               if (event.key === "ArrowUp") {
                 event.preventDefault();
-                setState((prev) => ({
-                  ...prev,
-                  mapHeight: clampMapHeight(prev.mapHeight + 16),
-                }));
+                resizeMap(mapHeight + 16);
               } else if (event.key === "ArrowDown") {
                 event.preventDefault();
-                setState((prev) => ({
-                  ...prev,
-                  mapHeight: clampMapHeight(prev.mapHeight - 16),
-                }));
+                resizeMap(mapHeight - 16);
               }
             }}
           />
@@ -1433,7 +1452,7 @@ export default function WorldTimeView() {
             isPreview={activeHoverCol !== null || selectionBounds !== null}
             hourFormat={state.hourFormat}
             softTerminator={state.softTerminator}
-            height={state.mapHeight}
+            height={mapHeight}
             getDisplayName={getLaneDisplayName}
             onSelectHome={handleSetHome}
           />
@@ -1442,6 +1461,7 @@ export default function WorldTimeView() {
 
       {selection && selectionBounds && (
         <footer
+          ref={selectionBarRef}
           className="wt-selection-bar"
           aria-label={t("Selected time range")}
         >

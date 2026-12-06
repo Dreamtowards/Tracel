@@ -15,7 +15,7 @@ import {
 } from "./EventFields";
 import type { QuickDraftOverride } from "./EventQuickPopover";
 import { selectableEventCalendars } from "./editorCalendars";
-import { timeZoneLabel } from "./fixedTimeZones";
+import { timeZoneLabel } from "./timeZoneCatalog";
 import { useCalendarPrivacy } from "./CalendarPrivacy";
 import type {
   CalendarEvent,
@@ -85,7 +85,7 @@ export function EventEditorDialog({
   onClose: () => void;
   saving?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { text } = useCalendarPrivacy();
 
   const [title, setTitle] = useState("");
@@ -413,7 +413,7 @@ export function EventEditorDialog({
               </div>
             </div>
 
-            {!isAllDay && <p className="cal-dialog-note">{t("Event time zone")}: {timeZoneLabel(effectiveTz)}</p>}
+            {!isAllDay && <p className="cal-dialog-note">{t("Event time zone")}: {timeZoneLabel(effectiveTz, locale)}</p>}
 
             <div className="cal-form-row">
               <label htmlFor="cal-ev-repeat">{t("Repeat")}</label>

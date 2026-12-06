@@ -345,16 +345,14 @@ export function TimeZonePickerPanel({
         </p>
       </div>
 
-      <div className="tzp-map-pane">
-        <WorldTimeZoneMap
-          activeOffsetMinutes={mapOffsetMinutes}
-          activeCoords={mapCoords}
-          activeLabel={mapLabel}
-          filterOffsetHour={mode === "city" ? offsetHourFilter : null}
-          hintText={t("Click map to filter by UTC offset")}
-          onSelectOffsetHour={handleMapSelectHour}
-        />
-      </div>
+      <WorldTimeZoneMap
+        activeOffsetMinutes={mapOffsetMinutes}
+        activeCoords={mapCoords}
+        activeLabel={mapLabel}
+        filterOffsetHour={mode === "city" ? offsetHourFilter : null}
+        hintText={t("Click map to filter by UTC offset")}
+        onSelectOffsetHour={handleMapSelectHour}
+      />
     </div>
   );
 }

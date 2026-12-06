@@ -1,5 +1,5 @@
 .tzp-popover {
-  width: min(960px, calc(100vw - 24px));
+  width: min(1120px, calc(100vw - 24px));
   max-height: var(--radix-popover-content-available-height);
   overflow-y: auto;
   padding: 12px !important;
@@ -9,19 +9,14 @@
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
 }
 
 .tzp-sidebar {
+  /* Let the proportional map set the shared row height. */
+  contain: size;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 0;
-}
-
-.tzp-map-pane {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
 }
 
@@ -64,7 +59,6 @@
 .tzp-map-wrap {
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
   gap: 6px;
   padding: 8px;
   border-radius: var(--radius-control, 6px);
@@ -102,13 +96,9 @@
   flex-shrink: 0;
 }
 
-.desktop-overlay .tzp-map-svg,
 .tzp-map-wrap .tzp-map-svg {
   width: 100%;
   height: auto;
-  aspect-ratio: 720 / 340;
-  min-height: 220px;
-  flex-shrink: 0;
   display: block;
   border-radius: 4px;
   background: rgba(8, 10, 14, 0.72);
@@ -290,7 +280,8 @@
 
 /* Two-line city list */
 .tzp-list {
-  max-height: 268px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
@@ -378,10 +369,11 @@
 
 /* UTC Offset grid */
 .tzp-offset-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
-  max-height: 268px;
   overflow-y: auto;
 }
 
@@ -421,7 +413,7 @@
   line-height: 1.4;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 760px) {
   .tzp-popover {
     width: min(440px, calc(100vw - 24px));
   }
@@ -430,13 +422,13 @@
     grid-template-columns: 1fr;
   }
 
-  .desktop-overlay .tzp-map-svg,
-  .tzp-map-wrap .tzp-map-svg {
-    min-height: 160px;
+  .tzp-sidebar {
+    contain: none;
   }
 
   .tzp-list,
   .tzp-offset-grid {
+    flex: auto;
     max-height: 210px;
   }
 }

@@ -258,7 +258,7 @@ test("state persistence validates settings and recovers from corrupted storage",
     showWeekday: false,
     showWorldMap: false,
     softTerminator: true,
-    mapHeight: 360,
+    mapHeight: 960,
     visibleHours: 36,
     infoWidth: 320,
   });
@@ -273,7 +273,7 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.equal(loaded.showWeekday, false);
   assert.equal(loaded.showWorldMap, false);
   assert.equal(loaded.softTerminator, true);
-  assert.equal(loaded.mapHeight, 360);
+  assert.equal(loaded.mapHeight, 960);
   assert.equal(loaded.visibleHours, 36);
   assert.equal(loaded.infoWidth, 320);
 
@@ -289,7 +289,7 @@ test("state persistence validates settings and recovers from corrupted storage",
   assert.equal(recovered.visibleHours, 24);
   assert.equal(recovered.infoWidth, 260);
   assert.equal(clampMapHeight(40), 120);
-  assert.equal(clampMapHeight(900), 560);
+  assert.equal(clampMapHeight(900), 900);
   assert.equal(clampMapHeight(Number.NaN), 240);
 });
 
