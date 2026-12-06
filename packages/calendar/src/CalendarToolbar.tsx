@@ -173,6 +173,15 @@ export function CalendarToolbar({
           >
             <ChevronLeft size={15} />
           </Button>
+          <Button
+            variant="ghost"
+            className="cal-icon-btn"
+            title={t("Next period")}
+            aria-label={t("Next period")}
+            onClick={onNext}
+          >
+            <ChevronRight size={15} />
+          </Button>
           <Popover open={datePickerOpen} onOpenChange={setDatePickerOpen}>
             <PopoverTrigger asChild>
               <button
@@ -206,15 +215,6 @@ export function CalendarToolbar({
               />
             </PopoverContent>
           </Popover>
-          <Button
-            variant="ghost"
-            className="cal-icon-btn"
-            title={t("Next period")}
-            aria-label={t("Next period")}
-            onClick={onNext}
-          >
-            <ChevronRight size={15} />
-          </Button>
         </div>
 
         <Button variant="secondary" className="cal-today-btn" onClick={onToday}>

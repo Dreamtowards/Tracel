@@ -656,7 +656,6 @@
 .cal-timezone-popover { width: 340px; max-height: var(--radix-popover-content-available-height); overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 .cal-timezone-search { width: 100%; padding: 7px 9px; border: 1px solid var(--border-subtle); border-radius: var(--radius-control); background: var(--surface); color: var(--text); font: inherit; }
 .cal-timezone-options { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
-.cal-timezone-modes > button { flex: 1; }
 .cal-timezone-offsets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
 .cal-timezone-option { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 8px; border: 0; border-radius: var(--radius-item); background: transparent; color: var(--text); text-align: left; font: inherit; }
 .cal-timezone-option:hover, .cal-timezone-option[aria-pressed="true"] { background: var(--fill-hover); }
@@ -1843,6 +1842,11 @@
   color: var(--muted, #8b8b96);
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
+}
+.cal-timezone-modes > button {
+  flex: 1;
+  min-height: 32px;
+  font-size: 12px;
 }
 .cal-settings-segmented button:hover:not(.active) {
   background: var(--fill-hover, rgba(255, 255, 255, 0.06));
