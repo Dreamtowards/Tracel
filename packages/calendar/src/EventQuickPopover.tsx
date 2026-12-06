@@ -15,6 +15,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { selectableEventCalendars } from "./editorCalendars";
+import { timeZoneLabel } from "./fixedTimeZones";
 import { useCalendarPrivacy } from "./CalendarPrivacy";
 import {
   EditorColorPicker,
@@ -458,7 +459,7 @@ export function EventQuickPopover({
 
           {!ev.isAllDay && <div className="cal-quick-row">
             <Globe2 size={13} className="cal-quick-icon" />
-            <span className="cal-quick-muted" title={t("Event time zone")}>{effectiveTz}</span>
+            <span className="cal-quick-muted" title={t("Event time zone")}>{timeZoneLabel(effectiveTz)}</span>
           </div>}
 
           {ev.rrule && (

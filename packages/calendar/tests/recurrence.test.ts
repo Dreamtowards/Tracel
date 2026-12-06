@@ -62,6 +62,15 @@ test("parseRRule and serializeRRule handle weekdays, positional monthly, count a
   assert.equal(serializeRRule(parsed), "FREQ=MONTHLY;INTERVAL=2;BYDAY=-1FR;COUNT=6");
 });
 
+test("fixed-offset weekdays use their local date across UTC midnight and daylight-saving boundaries", () => {
+  const startMs = zonedPartsToUtcMs({ year: 2026, month: 3, day: 6, hour: 0, minute: 30, second: 0 }, "Etc/GMT-8");
+  const master = baseEvent({ startMs, endMs: startMs + 900_000, timezone: "Etc/GMT-8", rrule: "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=3" });
+  const instances = expandEventsForRange([master], calendarsById, startMs - 1, startMs + 6 * 86_400_000, getWeekDateKeys("2026-03-09"));
+  assert.deepEqual(instances.map(instance => instance.startMs), [
+    Date.UTC(2026, 2, 5, 16, 30), Date.UTC(2026, 2, 8, 16, 30), Date.UTC(2026, 2, 9, 16, 30),
+  ]);
+});
+
 test("expandEventsForRange preserves wall-clock time across DST and respects exdates & exceptions", () => {
   const startMs = zonedPartsToUtcMs(
     { year: 2026, month: 3, day: 6, hour: 9, minute: 0, second: 0 },
