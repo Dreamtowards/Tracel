@@ -32,15 +32,15 @@ const utilities = [
   { icon: FileSearch, title: "文件占用", description: "文件删不掉？查出哪个进程正在使用它。" },
   { icon: RefreshCw, title: "Windows 更新", description: "查看自动更新策略，在受支持的 Windows 版本上可手动关闭或恢复自动更新。" },
   { icon: AudioLines, title: "音频检测", description: "查看哪些应用正在发声、声音走哪个输出设备，以及各自的电平。" },
-  { icon: Moon, title: "防止自动休眠", description: "下载文件或跑长任务时，可临时阻止电脑因空闲而睡眠。" },
-  { icon: Terminal, title: "开发环境检测", description: "查找本机已安装的 Python、Java 和 .NET，查看版本与安装位置。" },
+  { icon: Moon, title: "防止自动休眠", description: "跑长任务，或让电脑保持唤醒，方便远程控制。" },
+  { icon: Terminal, title: "开发环境检测", description: "查看本机已安装的开发工具，以及版本和安装位置。" },
 ];
 
-function Download({ showSource = false }: { showSource?: boolean }) {
+function Download({ size }: { size?: string }) {
   return (
     <a className={s.downloadButton} href={releases}>
       <ArrowDownToLine size={17} aria-hidden="true" />
-      <span>下载 Windows 版{showSource && "（GitHub）"}</span>
+      <span>下载 Windows 版{size ? `（${size}）` : ""}</span>
     </a>
   );
 }
@@ -95,7 +95,7 @@ export default function Home() {
             <h1 id="hero-title">回看电脑活动，<br /><span>对照系统性能。</span></h1>
             <p className={s.intro}>用一条时间轴查看当时在用哪些应用，以及 CPU、显卡和网络的变化。Tracel 还提供 AI 额度、世界时间、日历和灵动岛。</p>
             <div className={s.actions}>
-              <Download showSource />
+              <Download size="9 MB" />
               <a className={s.secondaryButton} href="/timeline">试用时间轴演示<ArrowRight size={16} aria-hidden="true" /></a>
             </div>
           </div>

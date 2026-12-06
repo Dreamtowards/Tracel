@@ -227,6 +227,10 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 18px;
 }
+.islandShots { justify-items: start; }
+.islandShots .captionedShot { width: min(100%, 640px); }
+.islandShots .shot,
+.islandShots .shot img { width: 100%; height: auto; }
 .islandGallery { gap: 26px; }
 .islandGallery h4 {
   margin: 0 0 10px;
