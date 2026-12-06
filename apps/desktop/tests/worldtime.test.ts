@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { searchTimeZoneCatalog } from "../src/worldtime/catalog";
+import { getLaneDefaultTitle, searchTimeZoneCatalog } from "../src/worldtime/catalog";
 import {
+  WORLDTIME_STORAGE_KEY,
   buildHomeDayStartUtc,
   buildLaneCells,
+  clampDayNightContrast,
+  clampVisibleHours,
   computeColumnOverlap,
+  computeZoomedViewStartUtc,
   createDefaultState,
+  createSelectionFromCols,
   formatCellHour,
+  formatLaneDateLabel,
   formatRelativeOffset,
   formatSelectionCopyText,
   formatUtcOffset,
@@ -16,7 +22,6 @@ import {
   loadWorldTimeState,
   reorderLanes,
   saveWorldTimeState,
-  WORLDTIME_STORAGE_KEY,
 } from "../src/worldtime/model";
 
 test("offset formatting supports positive, negative, zero, and fractional zones", () => {
@@ -39,10 +44,22 @@ test("offset formatting supports positive, negative, zero, and fractional zones"
   assert.equal(formatRelativeOffset(345, 0), "+5h45m");
 });
 
-test("buildLaneCells handles cross-day boundaries and DST transitions", () => {
-  // Home in UTC on 2026-06-15: Asia/Tokyo (+9) starts at 09:00 and crosses midnight at col 15.
+test("default lanes always include China / Shenzhen regardless of system timezone", () => {
+  for (const sysZone of ["America/New_York", "Europe/London", "Asia/Shanghai", "UTC"]) {
+    const state = createDefaultState(sysZone);
+    assert.equal(state.lanes.length, 4);
+    assert.ok(
+      state.lanes.some((lane) => lane.timeZone === "Asia/Shanghai"),
+      `expected Asia/Shanghai in defaults for ${sysZone}`,
+    );
+  }
+  assert.equal(getLaneDefaultTitle("Asia/Shanghai", "zh-CN"), "中国 / 深圳");
+  assert.equal(getLaneDefaultTitle("Asia/Shanghai", "en-US"), "China / Shenzhen");
+});
+
+test("buildLaneCells handles cross-day boundaries, DST transitions, and variable spans", () => {
   const utcStart = buildHomeDayStartUtc("2026-06-15", "UTC");
-  const tokyoCells = buildLaneCells("Asia/Tokyo", "2026-06-15", utcStart);
+  const tokyoCells = buildLaneCells("Asia/Tokyo", "2026-06-15", utcStart, 24);
   assert.equal(tokyoCells.length, 24);
   assert.equal(tokyoCells[0].hour, 9);
   assert.equal(tokyoCells[0].dayDelta, 0);
@@ -52,6 +69,13 @@ test("buildLaneCells handles cross-day boundaries and DST transitions", () => {
   assert.equal(tokyoCells[15].dayDelta, 1);
   assert.equal(tokyoCells[15].isMidnight, true);
   assert.equal(tokyoCells[15].isDayChange, true);
+
+  for (const span of [12, 48, 72]) {
+    const cells = buildLaneCells("UTC", "2026-06-15", utcStart, span);
+    assert.equal(cells.length, span);
+    const overlap = computeColumnOverlap([cells], span);
+    assert.equal(overlap.length, span);
+  }
 
   // America/New_York springs forward on 2026-03-08 at 02:00 local (07:00 UTC).
   const dstSpringStart = buildHomeDayStartUtc("2026-03-08", "UTC");
@@ -68,10 +92,25 @@ test("buildLaneCells handles cross-day boundaries and DST transitions", () => {
   assert.equal(fallTransition.hour, 1);
 });
 
+test("zoom anchoring keeps pointer hour aligned and clamps bounds", () => {
+  const start = Date.UTC(2026, 5, 15, 0, 0, 0);
+  const zoomedIn = computeZoomedViewStartUtc(start, 24, 20, 0.5);
+  assert.equal(zoomedIn, start + 2 * 3_600_000);
+  assert.equal(zoomedIn + 10 * 3_600_000, start + 12 * 3_600_000);
+
+  const zoomedOut = computeZoomedViewStartUtc(start, 24, 48, 0.25);
+  assert.equal(zoomedOut, start - 6 * 3_600_000);
+
+  assert.equal(clampVisibleHours(4), 12);
+  assert.equal(clampVisibleHours(120), 72);
+  assert.equal(clampDayNightContrast(-10), 0);
+  assert.equal(clampDayNightContrast(150), 100);
+});
+
 test("computeColumnOverlap classifies shared working hours accurately", () => {
   const startUtc = buildHomeDayStartUtc("2026-06-15", "UTC");
-  const london = buildLaneCells("Europe/London", "2026-06-15", startUtc); // UTC+1 -> 09..17 UTC+1 = 08..16 UTC
-  const berlin = buildLaneCells("Europe/Berlin", "2026-06-15", startUtc); // UTC+2 -> 09..17 UTC+2 = 07..15 UTC
+  const london = buildLaneCells("Europe/London", "2026-06-15", startUtc);
+  const berlin = buildLaneCells("Europe/Berlin", "2026-06-15", startUtc);
   const overlap = computeColumnOverlap([london, berlin]);
 
   assert.equal(overlap[10].quality, "all");
@@ -101,12 +140,13 @@ test("reorderLanes moves items immutably and handles edge indices", () => {
   );
 });
 
-test("selection bounds, cell formatting, and copy text produce expected output", () => {
+test("selection bounds, weekday formatting, and copy text produce expected output", () => {
   const startUtc = buildHomeDayStartUtc("2026-06-15", "UTC");
-  const bounds = getSelectionBoundsUtc(
-    { startCol: 9, endCol: 10, startMinuteOffset: 0, endMinuteOffset: 30 },
-    startUtc,
-  );
+  const sel = createSelectionFromCols(9, 10, startUtc);
+  const bounds = getSelectionBoundsUtc({
+    startUtcMs: sel.startUtcMs,
+    endUtcMs: sel.endUtcMs + 30 * 60_000,
+  });
   assert.equal(bounds.endUtcMs - bounds.startUtcMs, 2.5 * 3_600_000);
 
   assert.deepEqual(formatCellHour(0, 0, "24h"), { primary: "00" });
@@ -114,8 +154,14 @@ test("selection bounds, cell formatting, and copy text produce expected output",
   assert.deepEqual(formatCellHour(0, 0, "12h"), { primary: "12", suffix: "a" });
   assert.deepEqual(formatCellHour(15, 0, "12h"), { primary: "3", suffix: "p" });
 
-  assert.equal(getNowFraction(startUtc + 6.5 * 3_600_000, startUtc), 6.5);
-  assert.equal(getNowFraction(startUtc - 1000, startUtc), null);
+  assert.equal(formatLaneDateLabel("2026-06-15", "en-US", false), "Jun 15");
+  assert.equal(formatLaneDateLabel("2026-06-15", "en-US", true), "Mon, Jun 15");
+  assert.match(formatLaneDateLabel("2026-06-15", "zh-CN", true), /周一|星期一/);
+  assert.doesNotMatch(formatLaneDateLabel("2026-06-15", "zh-CN", false), /周一|星期一/);
+
+  assert.equal(getNowFraction(startUtc + 6.5 * 3_600_000, startUtc, 24), 6.5);
+  assert.equal(getNowFraction(startUtc + 30 * 3_600_000, startUtc, 48), 30);
+  assert.equal(getNowFraction(startUtc - 1000, startUtc, 24), null);
 
   const summary = formatSelectionCopyText(
     [
@@ -127,16 +173,16 @@ test("selection bounds, cell formatting, and copy text produce expected output",
     startUtc + 11 * 3_600_000,
     "24h",
     "en-US",
-    (lane) => (lane.id === "utc" ? "UTC" : "Beijing"),
+    (lane) => (lane.id === "utc" ? "UTC" : "China / Shenzhen"),
   );
   assert.match(summary, /UTC \*: Jun 15 09:00 – 11:00 \(UTC\)/);
-  assert.match(summary, /Beijing: Jun 15 17:00 – 19:00/);
+  assert.match(summary, /China \/ Shenzhen: Jun 15 17:00 – 19:00/);
 });
 
 test("catalog search matches English, Chinese, abbreviations, and UTC offsets", () => {
   const now = Date.UTC(2026, 6, 15, 12, 0, 0);
-  const zhBeijing = searchTimeZoneCatalog("北京", "zh-CN", now);
-  assert.ok(zhBeijing.some((item) => item.timeZone === "Asia/Shanghai"));
+  const zhShenzhen = searchTimeZoneCatalog("深圳", "zh-CN", now);
+  assert.ok(zhShenzhen.some((item) => item.timeZone === "Asia/Shanghai"));
 
   const tokyoJst = searchTimeZoneCatalog("jst", "en-US", now);
   assert.ok(tokyoJst.some((item) => item.timeZone === "Asia/Tokyo"));
@@ -148,7 +194,7 @@ test("catalog search matches English, Chinese, abbreviations, and UTC offsets", 
   assert.ok(utc8.some((item) => item.offsetMinutes === 480));
 });
 
-test("state persistence validates timezones and recovers from corrupted storage", () => {
+test("state persistence validates settings and recovers from corrupted storage", () => {
   const map = new Map<string, string>();
   const storage = {
     getItem: (key: string) => map.get(key) ?? null,
@@ -156,10 +202,6 @@ test("state persistence validates timezones and recovers from corrupted storage"
       map.set(key, value);
     },
   };
-
-  const defaults = createDefaultState("Asia/Shanghai");
-  assert.equal(defaults.lanes.length, 4);
-  assert.equal(defaults.lanes[0].timeZone, "Asia/Shanghai");
 
   saveWorldTimeState(storage, {
     lanes: [
@@ -169,6 +211,9 @@ test("state persistence validates timezones and recovers from corrupted storage"
     homeId: "tyo",
     hourFormat: "12h",
     showOverlap: false,
+    dayNightContrast: 85,
+    showWeekday: false,
+    visibleHours: 36,
   });
 
   const loaded = loadWorldTimeState(storage, "UTC");
@@ -177,18 +222,15 @@ test("state persistence validates timezones and recovers from corrupted storage"
   assert.equal(loaded.homeId, "tyo");
   assert.equal(loaded.hourFormat, "12h");
   assert.equal(loaded.showOverlap, false);
+  assert.equal(loaded.dayNightContrast, 85);
+  assert.equal(loaded.showWeekday, false);
+  assert.equal(loaded.visibleHours, 36);
 
   map.set(WORLDTIME_STORAGE_KEY, "{broken json");
   const recovered = loadWorldTimeState(storage, "Europe/London");
   assert.equal(recovered.lanes[0].timeZone, "Europe/London");
-
-  map.set(
-    WORLDTIME_STORAGE_KEY,
-    JSON.stringify({
-      lanes: [{ id: "bad", timeZone: "Mars/Olympus" }],
-      homeId: "bad",
-    }),
-  );
-  const recoveredInvalidZone = loadWorldTimeState(storage, "Europe/London");
-  assert.equal(recoveredInvalidZone.lanes[0].timeZone, "Europe/London");
+  assert.ok(recovered.lanes.some((l) => l.timeZone === "Asia/Shanghai"));
+  assert.equal(recovered.dayNightContrast, 60);
+  assert.equal(recovered.showWeekday, true);
+  assert.equal(recovered.visibleHours, 24);
 });

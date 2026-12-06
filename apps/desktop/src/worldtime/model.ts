@@ -22,6 +22,9 @@ export interface WorldTimeState {
   homeId: string;
   hourFormat: HourFormat;
   showOverlap: boolean;
+  dayNightContrast: number;
+  showWeekday: boolean;
+  visibleHours: number;
 }
 
 export type TimeOfDayBand = "night" | "twilight" | "work";
@@ -40,10 +43,8 @@ export interface LaneHourCell {
 }
 
 export interface TimeSelection {
-  startCol: number;
-  endCol: number;
-  startMinuteOffset: number;
-  endMinuteOffset: number;
+  startUtcMs: number;
+  endUtcMs: number;
 }
 
 export interface ColumnOverlap {
@@ -54,14 +55,31 @@ export interface ColumnOverlap {
 }
 
 export const WORLDTIME_STORAGE_KEY = "tracel.worldtime.v1";
+export const MIN_VISIBLE_HOURS = 12;
+export const MAX_VISIBLE_HOURS = 72;
+export const DEFAULT_VISIBLE_HOURS = 24;
+export const DEFAULT_DAY_NIGHT_CONTRAST = 60;
 
 const DEFAULT_CANDIDATE_ZONES = [
+  "Asia/Shanghai",
   "America/New_York",
   "Europe/London",
   "Asia/Tokyo",
-  "Asia/Shanghai",
   "UTC",
 ];
+
+export function clampVisibleHours(hours: number): number {
+  if (!Number.isFinite(hours)) return DEFAULT_VISIBLE_HOURS;
+  return Math.max(
+    MIN_VISIBLE_HOURS,
+    Math.min(MAX_VISIBLE_HOURS, Math.round(hours)),
+  );
+}
+
+export function clampDayNightContrast(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_DAY_NIGHT_CONTRAST;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
 
 export function isValidTimeZone(timeZone: string): boolean {
   if (!timeZone || typeof timeZone !== "string") return false;
@@ -99,7 +117,10 @@ export function formatUtcOffset(offsetMinutes: number): string {
     : `UTC${sign}${hours}:${String(mins).padStart(2, "0")}`;
 }
 
-export function formatRelativeOffset(laneOffsetMin: number, homeOffsetMin: number): string {
+export function formatRelativeOffset(
+  laneOffsetMin: number,
+  homeOffsetMin: number,
+): string {
   const diff = laneOffsetMin - homeOffsetMin;
   if (diff === 0) return "±0h";
   const sign = diff > 0 ? "+" : "−";
@@ -132,7 +153,10 @@ export function classifyTimeBand(hour: number): TimeOfDayBand {
   return "night";
 }
 
-export function buildHomeDayStartUtc(dateKey: string, homeTimeZone: string): number {
+export function buildHomeDayStartUtc(
+  dateKey: string,
+  homeTimeZone: string,
+): number {
   const { year, month, day } = parseDateKey(dateKey);
   return zonedPartsToUtcMs(
     { year, month, day, hour: 0, minute: 0, second: 0 },
@@ -143,14 +167,16 @@ export function buildHomeDayStartUtc(dateKey: string, homeTimeZone: string): num
 export function buildLaneCells(
   laneTimeZone: string,
   homeDateKey: string,
-  homeStartUtc: number,
+  viewStartUtc: number,
+  visibleHours: number = DEFAULT_VISIBLE_HOURS,
 ): LaneHourCell[] {
+  const count = clampVisibleHours(visibleHours);
   const cells: LaneHourCell[] = [];
   let prevOffset: number | null = null;
   let prevDateKey: string | null = null;
 
-  for (let colIndex = 0; colIndex < 24; colIndex += 1) {
-    const utcMs = homeStartUtc + colIndex * 3_600_000;
+  for (let colIndex = 0; colIndex < count; colIndex += 1) {
+    const utcMs = viewStartUtc + colIndex * 3_600_000;
     const parts = getZonedParts(utcMs, laneTimeZone);
     const dateKey = formatDateKey(parts.year, parts.month, parts.day);
     const dayDelta = diffDateKeys(dateKey, homeDateKey);
@@ -182,9 +208,13 @@ export function buildLaneCells(
   return cells;
 }
 
-export function computeColumnOverlap(lanesCells: LaneHourCell[][]): ColumnOverlap[] {
+export function computeColumnOverlap(
+  lanesCells: LaneHourCell[][],
+  visibleHours?: number,
+): ColumnOverlap[] {
   const total = lanesCells.length;
-  return Array.from({ length: 24 }, (_, colIndex) => {
+  const cols = lanesCells[0]?.length ?? clampVisibleHours(visibleHours ?? DEFAULT_VISIBLE_HOURS);
+  return Array.from({ length: cols }, (_, colIndex) => {
     if (total === 0) {
       return { workCount: 0, awakeCount: 0, total: 0, quality: "none" };
     }
@@ -206,10 +236,26 @@ export function computeColumnOverlap(lanesCells: LaneHourCell[][]): ColumnOverla
   });
 }
 
-export function getNowFraction(nowMs: number, homeStartUtc: number): number | null {
-  const elapsedHours = (nowMs - homeStartUtc) / 3_600_000;
-  if (elapsedHours < 0 || elapsedHours >= 24) return null;
+export function getNowFraction(
+  nowMs: number,
+  viewStartUtc: number,
+  visibleHours: number = DEFAULT_VISIBLE_HOURS,
+): number | null {
+  const hours = clampVisibleHours(visibleHours);
+  const elapsedHours = (nowMs - viewStartUtc) / 3_600_000;
+  if (elapsedHours < 0 || elapsedHours >= hours) return null;
   return elapsedHours;
+}
+
+export function computeZoomedViewStartUtc(
+  viewStartUtc: number,
+  oldHours: number,
+  newHours: number,
+  anchorRatio: number,
+): number {
+  const clampedRatio = Math.max(0, Math.min(1, anchorRatio));
+  const deltaHours = Math.round(clampedRatio * (oldHours - newHours));
+  return viewStartUtc + deltaHours * 3_600_000;
 }
 
 export function reorderLanes(
@@ -273,6 +319,28 @@ export function formatShortMonthDay(dateKey: string, locale: string): string {
   }).format(dt);
 }
 
+export function formatWeekdayShort(dateKey: string, locale: string): string {
+  const { year, month, day } = parseDateKey(dateKey);
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: "UTC",
+    weekday: "short",
+  }).format(dt);
+}
+
+export function formatLaneDateLabel(
+  dateKey: string,
+  locale: string,
+  showWeekday: boolean,
+): string {
+  const datePart = formatShortMonthDay(dateKey, locale);
+  if (!showWeekday) return datePart;
+  const weekday = formatWeekdayShort(dateKey, locale);
+  return locale.startsWith("zh")
+    ? `${datePart} ${weekday}`
+    : `${weekday}, ${datePart}`;
+}
+
 export function formatFullDateLabel(dateKey: string, locale: string): string {
   const { year, month, day } = parseDateKey(dateKey);
   const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
@@ -285,20 +353,25 @@ export function formatFullDateLabel(dateKey: string, locale: string): string {
   }).format(dt);
 }
 
+export function createSelectionFromCols(
+  anchorCol: number,
+  currentCol: number,
+  viewStartUtc: number,
+): TimeSelection {
+  const minCol = Math.min(anchorCol, currentCol);
+  const maxCol = Math.max(anchorCol, currentCol);
+  return {
+    startUtcMs: viewStartUtc + minCol * 3_600_000,
+    endUtcMs: viewStartUtc + (maxCol + 1) * 3_600_000,
+  };
+}
+
 export function getSelectionBoundsUtc(
   selection: TimeSelection,
-  homeStartUtc: number,
 ): { startUtcMs: number; endUtcMs: number } {
-  const minCol = Math.min(selection.startCol, selection.endCol);
-  const maxCol = Math.max(selection.startCol, selection.endCol);
-  const startUtcMs =
-    homeStartUtc + minCol * 3_600_000 + selection.startMinuteOffset * 60_000;
-  const endUtcMs =
-    homeStartUtc + (maxCol + 1) * 3_600_000 + selection.endMinuteOffset * 60_000;
-  return {
-    startUtcMs,
-    endUtcMs: Math.max(startUtcMs + 15 * 60_000, endUtcMs),
-  };
+  const startUtcMs = selection.startUtcMs;
+  const endUtcMs = Math.max(startUtcMs + 15 * 60_000, selection.endUtcMs);
+  return { startUtcMs, endUtcMs };
 }
 
 export function formatDurationMinutes(minutes: number, locale: string): string {
@@ -376,6 +449,9 @@ export function createDefaultState(
     homeId,
     hourFormat: "24h",
     showOverlap: true,
+    dayNightContrast: DEFAULT_DAY_NIGHT_CONTRAST,
+    showWeekday: true,
+    visibleHours: DEFAULT_VISIBLE_HOURS,
   };
 }
 
@@ -418,7 +494,26 @@ export function loadWorldTimeState(
       parsed.hourFormat === "12h" ? "12h" : "24h";
     const showOverlap =
       typeof parsed.showOverlap === "boolean" ? parsed.showOverlap : true;
-    return { lanes, homeId, hourFormat, showOverlap };
+    const dayNightContrast =
+      typeof parsed.dayNightContrast === "number"
+        ? clampDayNightContrast(parsed.dayNightContrast)
+        : DEFAULT_DAY_NIGHT_CONTRAST;
+    const showWeekday =
+      typeof parsed.showWeekday === "boolean" ? parsed.showWeekday : true;
+    const visibleHours =
+      typeof parsed.visibleHours === "number"
+        ? clampVisibleHours(parsed.visibleHours)
+        : DEFAULT_VISIBLE_HOURS;
+
+    return {
+      lanes,
+      homeId,
+      hourFormat,
+      showOverlap,
+      dayNightContrast,
+      showWeekday,
+      visibleHours,
+    };
   } catch {
     return fallback;
   }

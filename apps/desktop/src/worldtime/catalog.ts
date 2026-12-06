@@ -48,7 +48,7 @@ export const FIXED_UTC_OFFSETS: FixedUtcOffsetEntry[] = Array.from(
 );
 
 const CURATED_CITIES: CuratedCityEntry[] = [
-  { timeZone: "Asia/Shanghai", cityEn: "Beijing / Shanghai", cityZh: "北京 / 上海", regionEn: "China", regionZh: "中国", aliases: ["beijing", "shanghai", "shenzhen", "hangzhou", "guangzhou", "chengdu", "china", "cst", "北京", "上海", "深圳", "广州", "杭州", "中国"] },
+  { timeZone: "Asia/Shanghai", cityEn: "China / Shenzhen", cityZh: "中国 / 深圳", regionEn: "China", regionZh: "中国", aliases: ["beijing", "shanghai", "shenzhen", "hangzhou", "guangzhou", "chengdu", "china", "cst", "北京", "上海", "深圳", "广州", "杭州", "中国"] },
   { timeZone: "Asia/Hong_Kong", cityEn: "Hong Kong", cityZh: "香港", regionEn: "China", regionZh: "中国香港", aliases: ["hk", "hkt", "hong kong", "香港"] },
   { timeZone: "Asia/Taipei", cityEn: "Taipei", cityZh: "台北", regionEn: "Taiwan", regionZh: "中国台湾", aliases: ["taipei", "taiwan", "台北", "台湾"] },
   { timeZone: "Asia/Tokyo", cityEn: "Tokyo", cityZh: "东京", regionEn: "Japan", regionZh: "日本", aliases: ["tokyo", "osaka", "japan", "jst", "东京", "大阪", "日本"] },

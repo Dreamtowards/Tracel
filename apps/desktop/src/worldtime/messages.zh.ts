@@ -1,5 +1,6 @@
 export const worldTimeZh: Readonly<Record<string, string>> = {
   "World time": "世界时间",
+  "World time settings": "世界时间设置",
   "Add time zone": "添加时区",
   "Previous day": "前一天",
   "Next day": "后一天",
@@ -26,4 +27,8 @@ export const worldTimeZh: Readonly<Record<string, string>> = {
   "Selected time range": "已选对比时段",
   "Copy times": "复制时间",
   "Clear selection": "清除选择",
+  "Show weekday": "显示星期",
+  "Day/night contrast": "昼夜明暗对比",
+  "Timeline span": "时间轴跨度",
+  "Middle-drag to pan · Wheel to zoom": "按住鼠标中键平移 · 滚轮缩放时间轴",
 };

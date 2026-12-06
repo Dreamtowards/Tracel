@@ -1,4 +1,9 @@
-import { getLocalTimeZone, getZonedParts, parseDateKey, formatDateKey } from "@tracel/calendar/time";
+import {
+  formatDateKey,
+  getLocalTimeZone,
+  getZonedParts,
+  parseDateKey,
+} from "@tracel/calendar/time";
 import { useI18n } from "@tracel/timeline";
 import { Calendar } from "@tracel/timeline/desktop/components/ui/Calendar";
 import {
@@ -16,6 +21,8 @@ import {
   GripVertical,
   Home,
   Pencil,
+  RotateCcw,
+  Settings,
   Trash2,
   X,
 } from "lucide-react";
@@ -28,21 +35,31 @@ import {
   type CSSProperties,
 } from "react";
 import { Button } from "../components/ui/Button";
+import { Slider } from "../components/ui/Slider";
+import { Switch } from "../components/ui/Switch";
 import { getLaneDefaultTitle } from "./catalog";
 import {
+  DEFAULT_DAY_NIGHT_CONTRAST,
+  DEFAULT_VISIBLE_HOURS,
+  MAX_VISIBLE_HOURS,
+  MIN_VISIBLE_HOURS,
   WORLDTIME_STORAGE_KEY,
-  addDaysToDateKey,
   buildHomeDayStartUtc,
   buildLaneCells,
+  clampVisibleHours,
   computeColumnOverlap,
+  computeZoomedViewStartUtc,
+  createSelectionFromCols,
   formatCellHour,
   formatDurationMinutes,
   formatFullDateLabel,
+  formatLaneDateLabel,
   formatRelativeOffset,
   formatSelectionCopyText,
   formatShortMonthDay,
   formatTimeClock,
   formatUtcOffset,
+  formatWeekdayShort,
   getNowFraction,
   getOffsetMinutes,
   getSelectionBoundsUtc,
@@ -74,6 +91,13 @@ interface RangeDragState {
   wasSameSingleCell: boolean;
 }
 
+interface PanState {
+  pointerId: number;
+  startX: number;
+  startViewStartUtc: number;
+  pxPerHour: number;
+}
+
 export default function WorldTimeView() {
   const { t, locale } = useI18n();
   const [systemTimeZone, setSystemTimeZone] = useState(() => getLocalTimeZone());
@@ -84,10 +108,10 @@ export default function WorldTimeView() {
     ),
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [selectedDateKey, setSelectedDateKey] = useState(() => {
+  const [viewStartUtc, setViewStartUtc] = useState(() => {
     const homeZone =
       state.lanes.find((l) => l.id === state.homeId)?.timeZone ?? systemTimeZone;
-    return todayDateKey(Date.now(), homeZone);
+    return buildHomeDayStartUtc(todayDateKey(Date.now(), homeZone), homeZone);
   });
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [hoverCol, setHoverCol] = useState<number | null>(null);
@@ -95,11 +119,19 @@ export default function WorldTimeView() {
   const [editingLaneId, setEditingLaneId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState("");
   const [copied, setCopied] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
 
-  const lanesWrapRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const overlapStripRef = useRef<HTMLDivElement>(null);
   const laneRefs = useRef<Array<HTMLDivElement | null>>([]);
   const [dragReorder, setDragReorder] = useState<DragReorderState | null>(null);
   const rangeDragRef = useRef<RangeDragState | null>(null);
+  const panRef = useRef<PanState | null>(null);
+  const zoomSnapshotRef = useRef({
+    visibleHours: state.visibleHours,
+    viewStartUtc,
+  });
+  zoomSnapshotRef.current = { visibleHours: state.visibleHours, viewStartUtc };
 
   // Sync system timezone on window focus & tick live clock cleanly.
   useEffect(() => {
@@ -155,6 +187,52 @@ export default function WorldTimeView() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [editingLaneId, selection]);
 
+  // Wheel zoom over the timeline grid area.
+  useEffect(() => {
+    const bodyEl = bodyRef.current;
+    if (!bodyEl) return;
+    const onWheel = (event: WheelEvent) => {
+      const gridRect = overlapStripRef.current?.getBoundingClientRect();
+      if (!gridRect || gridRect.width <= 0) return;
+      if (event.clientX < gridRect.left || event.clientX > gridRect.right) {
+        return;
+      }
+      const direction = event.deltaY > 0 ? 1 : event.deltaY < 0 ? -1 : 0;
+      if (direction === 0) return;
+
+      event.preventDefault();
+      const { visibleHours: oldHours, viewStartUtc: oldStart } =
+        zoomSnapshotRef.current;
+      const step = Math.abs(event.deltaY) >= 120 ? 4 : 2;
+      const newHours = clampVisibleHours(oldHours + direction * step);
+      if (newHours === oldHours) return;
+
+      const anchorRatio = Math.max(
+        0,
+        Math.min(1, (event.clientX - gridRect.left) / gridRect.width),
+      );
+      const nextStart = computeZoomedViewStartUtc(
+        oldStart,
+        oldHours,
+        newHours,
+        anchorRatio,
+      );
+      zoomSnapshotRef.current = {
+        visibleHours: newHours,
+        viewStartUtc: nextStart,
+      };
+      setState((prev) =>
+        prev.visibleHours === newHours
+          ? prev
+          : { ...prev, visibleHours: newHours },
+      );
+      setViewStartUtc(nextStart);
+    };
+
+    bodyEl.addEventListener("wheel", onWheel, { passive: false });
+    return () => bodyEl.removeEventListener("wheel", onWheel);
+  }, []);
+
   const homeLane = useMemo(
     () => state.lanes.find((l) => l.id === state.homeId) ?? state.lanes[0],
     [state.lanes, state.homeId],
@@ -164,34 +242,45 @@ export default function WorldTimeView() {
     () => todayDateKey(nowMs, homeTimeZone),
     [nowMs, homeTimeZone],
   );
-  const isToday = selectedDateKey === homeTodayKey;
 
-  const homeStartUtc = useMemo(
-    () => buildHomeDayStartUtc(selectedDateKey, homeTimeZone),
-    [selectedDateKey, homeTimeZone],
+  const viewMidUtc = viewStartUtc + Math.floor(state.visibleHours / 2) * 3_600_000;
+  const anchorDateKey = useMemo(() => {
+    const p = getZonedParts(viewMidUtc, homeTimeZone);
+    return formatDateKey(p.year, p.month, p.day);
+  }, [viewMidUtc, homeTimeZone]);
+
+  const homeTodayStartUtc = useMemo(
+    () => buildHomeDayStartUtc(homeTodayKey, homeTimeZone),
+    [homeTodayKey, homeTimeZone],
   );
+  const isToday = anchorDateKey === homeTodayKey;
 
   const homeOffsetAtRef = useMemo(
-    () => getOffsetMinutes(homeTimeZone, homeStartUtc + 12 * 3_600_000),
-    [homeTimeZone, homeStartUtc],
+    () => getOffsetMinutes(homeTimeZone, viewMidUtc),
+    [homeTimeZone, viewMidUtc],
   );
 
   const lanesCells = useMemo(
     () =>
       state.lanes.map((lane) =>
-        buildLaneCells(lane.timeZone, selectedDateKey, homeStartUtc),
+        buildLaneCells(
+          lane.timeZone,
+          anchorDateKey,
+          viewStartUtc,
+          state.visibleHours,
+        ),
       ),
-    [state.lanes, selectedDateKey, homeStartUtc],
+    [state.lanes, anchorDateKey, viewStartUtc, state.visibleHours],
   );
 
   const columnOverlaps = useMemo(
-    () => computeColumnOverlap(lanesCells),
-    [lanesCells],
+    () => computeColumnOverlap(lanesCells, state.visibleHours),
+    [lanesCells, state.visibleHours],
   );
 
   const nowFraction = useMemo(
-    () => getNowFraction(nowMs, homeStartUtc),
-    [nowMs, homeStartUtc],
+    () => getNowFraction(nowMs, viewStartUtc, state.visibleHours),
+    [nowMs, viewStartUtc, state.visibleHours],
   );
 
   const existingZoneSet = useMemo(
@@ -250,7 +339,7 @@ export default function WorldTimeView() {
     }));
   }, []);
 
-  // Pointer-based range selection across 24h grid cells
+  // Pointer-based range selection across grid cells
   useEffect(() => {
     const handlePointerUp = () => {
       if (!rangeDragRef.current) return;
@@ -269,23 +358,17 @@ export default function WorldTimeView() {
   }, []);
 
   const startCellRange = (colIndex: number) => {
+    const colStart = viewStartUtc + colIndex * 3_600_000;
     const wasSameSingleCell =
       selection !== null &&
-      selection.startCol === colIndex &&
-      selection.endCol === colIndex &&
-      selection.startMinuteOffset === 0 &&
-      selection.endMinuteOffset === 0;
+      selection.startUtcMs === colStart &&
+      selection.endUtcMs === colStart + 3_600_000;
     rangeDragRef.current = {
       anchorCol: colIndex,
       moved: false,
       wasSameSingleCell,
     };
-    setSelection({
-      startCol: colIndex,
-      endCol: colIndex,
-      startMinuteOffset: 0,
-      endMinuteOffset: 0,
-    });
+    setSelection(createSelectionFromCols(colIndex, colIndex, viewStartUtc));
   };
 
   const enterCellRange = (colIndex: number) => {
@@ -295,17 +378,51 @@ export default function WorldTimeView() {
     if (colIndex !== drag.anchorCol) {
       drag.moved = true;
     }
-    setSelection({
-      startCol: Math.min(drag.anchorCol, colIndex),
-      endCol: Math.max(drag.anchorCol, colIndex),
-      startMinuteOffset: 0,
-      endMinuteOffset: 0,
-    });
+    setSelection(createSelectionFromCols(drag.anchorCol, colIndex, viewStartUtc));
+  };
+
+  // Middle-mouse button timeline panning
+  const startTimelinePan = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 1) return;
+    const gridRect = overlapStripRef.current?.getBoundingClientRect();
+    if (!gridRect || gridRect.width <= 0 || event.clientX < gridRect.left) return;
+    event.preventDefault();
+    const pxPerHour = gridRect.width / state.visibleHours;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    panRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startViewStartUtc: viewStartUtc,
+      pxPerHour,
+    };
+    setIsPanning(true);
+  };
+
+  const moveTimelinePan = (event: React.PointerEvent<HTMLElement>) => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    const deltaHours = Math.round(-(event.clientX - pan.startX) / pan.pxPerHour);
+    setViewStartUtc(pan.startViewStartUtc + deltaHours * 3_600_000);
+  };
+
+  const endTimelinePan = (event: React.PointerEvent<HTMLElement>) => {
+    const pan = panRef.current;
+    if (!pan || pan.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    panRef.current = null;
+    setIsPanning(false);
   };
 
   // Pointer-based vertical lane reordering (zoom-aware)
   const computeTargetIndex = useCallback(
-    (dragIndex: number, offsetY: number, scale: number, rowMids: number[]): number => {
+    (
+      dragIndex: number,
+      offsetY: number,
+      scale: number,
+      rowMids: number[],
+    ): number => {
       const originMid = rowMids[dragIndex];
       if (originMid === undefined) return dragIndex;
       const draggedCenterY = originMid + offsetY * scale;
@@ -321,18 +438,18 @@ export default function WorldTimeView() {
 
   const selectionBounds = useMemo(() => {
     if (!selection) return null;
-    return getSelectionBoundsUtc(selection, homeStartUtc);
-  }, [selection, homeStartUtc]);
+    return getSelectionBoundsUtc(selection);
+  }, [selection]);
 
   const copySummary = useCallback(async () => {
     const bounds = selectionBounds ?? {
       startUtcMs:
         hoverCol !== null
-          ? homeStartUtc + hoverCol * 3_600_000
+          ? viewStartUtc + hoverCol * 3_600_000
           : Math.floor(nowMs / 60_000) * 60_000,
       endUtcMs:
         (hoverCol !== null
-          ? homeStartUtc + hoverCol * 3_600_000
+          ? viewStartUtc + hoverCol * 3_600_000
           : Math.floor(nowMs / 60_000) * 60_000) + 3_600_000,
     };
     const text = formatSelectionCopyText(
@@ -354,7 +471,7 @@ export default function WorldTimeView() {
   }, [
     selectionBounds,
     hoverCol,
-    homeStartUtc,
+    viewStartUtc,
     nowMs,
     state.lanes,
     state.homeId,
@@ -368,41 +485,52 @@ export default function WorldTimeView() {
     setSelection((prev) => {
       if (!prev) return prev;
       if (edge === "start") {
-        const nextOffset = Math.max(-30, Math.min(45, prev.startMinuteOffset + delta));
-        const next = { ...prev, startMinuteOffset: nextOffset };
-        const bounds = getSelectionBoundsUtc(next, homeStartUtc);
-        if (bounds.endUtcMs - bounds.startUtcMs < 15 * 60_000) return prev;
-        return next;
+        const nextStart = prev.startUtcMs + delta * 60_000;
+        if (prev.endUtcMs - nextStart < 15 * 60_000) return prev;
+        return { ...prev, startUtcMs: nextStart };
       }
-      const nextOffset = Math.max(-45, Math.min(30, prev.endMinuteOffset + delta));
-      const next = { ...prev, endMinuteOffset: nextOffset };
-      const bounds = getSelectionBoundsUtc(next, homeStartUtc);
-      if (bounds.endUtcMs - bounds.startUtcMs < 15 * 60_000) return prev;
-      return next;
+      const nextEnd = prev.endUtcMs + delta * 60_000;
+      if (nextEnd - prev.startUtcMs < 15 * 60_000) return prev;
+      return { ...prev, endUtcMs: nextEnd };
     });
   };
 
   const selectedCalendarDate = useMemo(() => {
-    const { year, month, day } = parseDateKey(selectedDateKey);
+    const { year, month, day } = parseDateKey(anchorDateKey);
     return new Date(year, month - 1, day);
-  }, [selectedDateKey]);
+  }, [anchorDateKey]);
 
   const selectionOverlayStyle = useMemo<CSSProperties | undefined>(() => {
-    if (!selection) return undefined;
-    const minCol = Math.min(selection.startCol, selection.endCol);
-    const maxCol = Math.max(selection.startCol, selection.endCol);
-    const startColFrac = minCol + selection.startMinuteOffset / 60;
-    const endColFrac = maxCol + 1 + selection.endMinuteOffset / 60;
+    if (!selectionBounds) return undefined;
+    const startColFrac = (selectionBounds.startUtcMs - viewStartUtc) / 3_600_000;
+    const endColFrac = (selectionBounds.endUtcMs - viewStartUtc) / 3_600_000;
     const clampedStart = Math.max(0, startColFrac);
-    const clampedEnd = Math.min(24, endColFrac);
+    const clampedEnd = Math.min(state.visibleHours, endColFrac);
+    if (clampedEnd <= clampedStart) return undefined;
     return {
-      left: `${(clampedStart / 24) * 100}%`,
-      width: `${Math.max(0.5, ((clampedEnd - clampedStart) / 24) * 100)}%`,
+      left: `${(clampedStart / state.visibleHours) * 100}%`,
+      width: `${((clampedEnd - clampedStart) / state.visibleHours) * 100}%`,
     };
-  }, [selection]);
+  }, [selectionBounds, viewStartUtc, state.visibleHours]);
+
+  const densityClass =
+    state.visibleHours >= 52
+      ? " wt-density-dense"
+      : state.visibleHours >= 36
+        ? " wt-density-compact"
+        : "";
+
+  const rootStyle = {
+    "--wt-contrast": state.dayNightContrast / 100,
+    "--wt-cols": state.visibleHours,
+  } as CSSProperties;
 
   return (
-    <section className="wt-root" aria-label={t("World time")}>
+    <section
+      className={`wt-root${densityClass}${isPanning ? " is-panning" : ""}`}
+      style={rootStyle}
+      aria-label={t("World time")}
+    >
       <header className="wt-toolbar" data-tauri-drag-region>
         <div className="wt-toolbar-left">
           <TimeZoneAddPopover
@@ -417,16 +545,14 @@ export default function WorldTimeView() {
               className="tx-icon-button"
               aria-label={t("Previous day")}
               title={t("Previous day")}
-              onClick={() =>
-                setSelectedDateKey((prev) => addDaysToDateKey(prev, -1))
-              }
+              onClick={() => setViewStartUtc((prev) => prev - 24 * 3_600_000)}
             >
               <ChevronLeft size={15} />
             </Button>
             <Button
               variant="ghost"
               className={`wt-today-btn${isToday ? " is-today" : ""}`}
-              onClick={() => setSelectedDateKey(homeTodayKey)}
+              onClick={() => setViewStartUtc(homeTodayStartUtc)}
             >
               {t("Today")}
             </Button>
@@ -435,9 +561,7 @@ export default function WorldTimeView() {
               className="tx-icon-button"
               aria-label={t("Next day")}
               title={t("Next day")}
-              onClick={() =>
-                setSelectedDateKey((prev) => addDaysToDateKey(prev, 1))
-              }
+              onClick={() => setViewStartUtc((prev) => prev + 24 * 3_600_000)}
             >
               <ChevronRight size={15} />
             </Button>
@@ -445,7 +569,7 @@ export default function WorldTimeView() {
               <PopoverTrigger asChild>
                 <button type="button" className="wt-date-trigger">
                   <CalendarDays size={14} />
-                  <span>{formatFullDateLabel(selectedDateKey, locale)}</span>
+                  <span>{formatFullDateLabel(anchorDateKey, locale)}</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent className="wt-date-popover" align="start">
@@ -455,13 +579,12 @@ export default function WorldTimeView() {
                   defaultMonth={selectedCalendarDate}
                   onSelect={(date) => {
                     if (!date) return;
-                    setSelectedDateKey(
-                      formatDateKey(
-                        date.getFullYear(),
-                        date.getMonth() + 1,
-                        date.getDate(),
-                      ),
+                    const pickedKey = formatDateKey(
+                      date.getFullYear(),
+                      date.getMonth() + 1,
+                      date.getDate(),
                     );
+                    setViewStartUtc(buildHomeDayStartUtc(pickedKey, homeTimeZone));
                     setDatePickerOpen(false);
                   }}
                 />
@@ -517,21 +640,165 @@ export default function WorldTimeView() {
             {copied ? <Check size={13} /> : <Copy size={13} />}
             <span>{copied ? t("Copied") : t("Copy")}</span>
           </Button>
+
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="ghost"
+                className="tx-icon-button wt-settings-btn"
+                title={t("World time settings")}
+                aria-label={t("World time settings")}
+              >
+                <Settings size={14} />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="wt-settings-popover" align="end">
+              <div className="wt-settings-row">
+                <label htmlFor="wt-setting-weekday">{t("Show weekday")}</label>
+                <Switch
+                  id="wt-setting-weekday"
+                  checked={state.showWeekday}
+                  onCheckedChange={(checked) =>
+                    setState((prev) => ({ ...prev, showWeekday: checked }))
+                  }
+                />
+              </div>
+
+              <div className="wt-settings-block">
+                <div className="wt-settings-head">
+                  <label htmlFor="wt-setting-contrast">
+                    {t("Day/night contrast")}
+                  </label>
+                  <span className="wt-settings-val">
+                    {state.dayNightContrast}%
+                  </span>
+                </div>
+                <div className="wt-settings-slider-row">
+                  <Slider
+                    id="wt-setting-contrast"
+                    aria-label={t("Day/night contrast")}
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={[state.dayNightContrast]}
+                    onValueChange={([val]) => {
+                      if (typeof val === "number") {
+                        setState((prev) => ({ ...prev, dayNightContrast: val }));
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="ghost"
+                    className="wt-settings-reset"
+                    disabled={
+                      state.dayNightContrast === DEFAULT_DAY_NIGHT_CONTRAST
+                    }
+                    title={t("Reset")}
+                    aria-label={t("Reset")}
+                    onClick={() =>
+                      setState((prev) => ({
+                        ...prev,
+                        dayNightContrast: DEFAULT_DAY_NIGHT_CONTRAST,
+                      }))
+                    }
+                  >
+                    <RotateCcw size={12} />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="wt-settings-block">
+                <div className="wt-settings-head">
+                  <label htmlFor="wt-setting-span">{t("Timeline span")}</label>
+                  <span className="wt-settings-val">
+                    {state.visibleHours}h
+                  </span>
+                </div>
+                <div className="wt-settings-slider-row">
+                  <Slider
+                    id="wt-setting-span"
+                    aria-label={t("Timeline span")}
+                    min={MIN_VISIBLE_HOURS}
+                    max={MAX_VISIBLE_HOURS}
+                    step={2}
+                    value={[state.visibleHours]}
+                    onValueChange={([val]) => {
+                      if (typeof val === "number") {
+                        const newHours = clampVisibleHours(val);
+                        setViewStartUtc((prevStart) =>
+                          computeZoomedViewStartUtc(
+                            prevStart,
+                            state.visibleHours,
+                            newHours,
+                            0.5,
+                          ),
+                        );
+                        setState((prev) => ({
+                          ...prev,
+                          visibleHours: newHours,
+                        }));
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="ghost"
+                    className="wt-settings-reset"
+                    disabled={state.visibleHours === DEFAULT_VISIBLE_HOURS}
+                    title={t("Reset")}
+                    aria-label={t("Reset")}
+                    onClick={() => {
+                      setViewStartUtc((prevStart) =>
+                        computeZoomedViewStartUtc(
+                          prevStart,
+                          state.visibleHours,
+                          DEFAULT_VISIBLE_HOURS,
+                          0.5,
+                        ),
+                      );
+                      setState((prev) => ({
+                        ...prev,
+                        visibleHours: DEFAULT_VISIBLE_HOURS,
+                      }));
+                    }}
+                  >
+                    <RotateCcw size={12} />
+                  </Button>
+                </div>
+              </div>
+
+              <p className="wt-settings-help">
+                {t("Middle-drag to pan · Wheel to zoom")}
+              </p>
+            </PopoverContent>
+          </Popover>
         </div>
       </header>
 
-      <div className="wt-body">
+      <div ref={bodyRef} className="wt-body">
         <div className="wt-header-row">
           <div className="wt-header-meta">
             <span className="wt-header-ref">
               {t("Home")}:{" "}
               <strong>{homeLane ? getLaneDisplayName(homeLane) : "—"}</strong>
             </span>
-            <span className="wt-header-hint">
-              {t("Drag handle to reorder · Drag cells to compare")}
-            </span>
+            <span className="wt-header-span">{state.visibleHours}h</span>
           </div>
-          <div className="wt-overlap-strip" aria-label={t("Working hours overlap")}>
+          <div
+            ref={overlapStripRef}
+            className="wt-overlap-strip"
+            aria-label={t("Working hours overlap")}
+            onMouseDown={(event) => {
+              if (event.button === 1) event.preventDefault();
+            }}
+            onAuxClick={(event) => {
+              if (event.button === 1) event.preventDefault();
+            }}
+            onPointerDown={startTimelinePan}
+            onPointerMove={moveTimelinePan}
+            onPointerUp={endTimelinePan}
+            onPointerCancel={endTimelinePan}
+            onLostPointerCapture={endTimelinePan}
+          >
             {columnOverlaps.map((col, idx) => {
               const overlapClass = state.showOverlap
                 ? ` is-${col.quality}`
@@ -547,22 +814,16 @@ export default function WorldTimeView() {
                     .replace("{total}", String(col.total))}
                   onMouseEnter={() => setHoverCol(idx)}
                   onMouseLeave={() => setHoverCol(null)}
-                  onClick={() =>
+                  onClick={() => {
+                    const colStart = viewStartUtc + idx * 3_600_000;
                     setSelection((prev) =>
                       prev &&
-                      prev.startCol === idx &&
-                      prev.endCol === idx &&
-                      prev.startMinuteOffset === 0 &&
-                      prev.endMinuteOffset === 0
+                      prev.startUtcMs === colStart &&
+                      prev.endUtcMs === colStart + 3_600_000
                         ? null
-                        : {
-                            startCol: idx,
-                            endCol: idx,
-                            startMinuteOffset: 0,
-                            endMinuteOffset: 0,
-                          },
-                    )
-                  }
+                        : createSelectionFromCols(idx, idx, viewStartUtc),
+                    );
+                  }}
                 >
                   {state.showOverlap && <span className="wt-overlap-bar" />}
                 </button>
@@ -572,8 +833,18 @@ export default function WorldTimeView() {
         </div>
 
         <div
-          ref={lanesWrapRef}
           className={`wt-lanes${dragReorder ? " is-reordering" : ""}`}
+          onMouseDown={(event) => {
+            if (event.button === 1) event.preventDefault();
+          }}
+          onAuxClick={(event) => {
+            if (event.button === 1) event.preventDefault();
+          }}
+          onPointerDown={startTimelinePan}
+          onPointerMove={moveTimelinePan}
+          onPointerUp={endTimelinePan}
+          onPointerCancel={endTimelinePan}
+          onLostPointerCapture={endTimelinePan}
           onMouseLeave={() => {
             if (!rangeDragRef.current) setHoverCol(null);
           }}
@@ -582,17 +853,19 @@ export default function WorldTimeView() {
             {nowFraction !== null && (
               <div
                 className="wt-now-line"
-                style={{ left: `${(nowFraction / 24) * 100}%` }}
+                style={{
+                  left: `${(nowFraction / state.visibleHours) * 100}%`,
+                }}
               >
                 <span className="wt-now-dot" />
               </div>
             )}
-            {hoverCol !== null && (
+            {hoverCol !== null && hoverCol < state.visibleHours && (
               <div
                 className="wt-hover-col"
                 style={{
-                  left: `${(hoverCol / 24) * 100}%`,
-                  width: `${100 / 24}%`,
+                  left: `${(hoverCol / state.visibleHours) * 100}%`,
+                  width: `${100 / state.visibleHours}%`,
                 }}
               />
             )}
@@ -607,7 +880,7 @@ export default function WorldTimeView() {
             const displayName = getLaneDisplayName(lane);
             const refUtcMs =
               hoverCol !== null
-                ? homeStartUtc + hoverCol * 3_600_000
+                ? viewStartUtc + hoverCol * 3_600_000
                 : nowMs;
             const laneParts = getZonedParts(refUtcMs, lane.timeZone);
             const laneDateKey = formatDateKey(
@@ -620,15 +893,9 @@ export default function WorldTimeView() {
               laneParts.minute,
               state.hourFormat,
             );
-            const laneOffset = getOffsetMinutes(
-              lane.timeZone,
-              homeStartUtc + 12 * 3_600_000,
-            );
+            const laneOffset = getOffsetMinutes(lane.timeZone, viewMidUtc);
             const utcOffsetLabel = formatUtcOffset(laneOffset);
-            const abbr = getTimeZoneAbbr(
-              lane.timeZone,
-              homeStartUtc + 12 * 3_600_000,
-            );
+            const abbr = getTimeZoneAbbr(lane.timeZone, viewMidUtc);
             const relOffset = formatRelativeOffset(laneOffset, homeOffsetAtRef);
             const homeRefDateKey =
               hoverCol !== null
@@ -637,10 +904,14 @@ export default function WorldTimeView() {
                     getZonedParts(refUtcMs, homeTimeZone).month,
                     getZonedParts(refUtcMs, homeTimeZone).day,
                   )
-                : selectedDateKey;
+                : anchorDateKey;
             const clockDayDelta =
               cells.find((c) => c.dateKey === laneDateKey)?.dayDelta ?? 0;
-            const dateBadge = formatShortMonthDay(laneDateKey, locale);
+            const dateBadge = formatLaneDateLabel(
+              laneDateKey,
+              locale,
+              state.showWeekday,
+            );
             const isDraggingThis = dragReorder?.dragIndex === index;
             const dropGap =
               dragReorder && dragReorder.targetIndex !== dragReorder.dragIndex
@@ -697,7 +968,8 @@ export default function WorldTimeView() {
                       });
                     }}
                     onPointerMove={(event) => {
-                      if (!dragReorder || dragReorder.dragIndex !== index) return;
+                      if (!dragReorder || dragReorder.dragIndex !== index)
+                        return;
                       const offsetY =
                         (event.clientY - dragReorder.startY) / dragReorder.scale;
                       const targetIndex = computeTargetIndex(
@@ -711,8 +983,11 @@ export default function WorldTimeView() {
                       );
                     }}
                     onPointerUp={(event) => {
-                      if (!dragReorder || dragReorder.dragIndex !== index) return;
-                      event.currentTarget.releasePointerCapture(event.pointerId);
+                      if (!dragReorder || dragReorder.dragIndex !== index)
+                        return;
+                      event.currentTarget.releasePointerCapture(
+                        event.pointerId,
+                      );
                       const { dragIndex, targetIndex } = dragReorder;
                       setDragReorder(null);
                       if (targetIndex !== dragIndex) {
@@ -759,8 +1034,12 @@ export default function WorldTimeView() {
                           value={editingDraft}
                           autoFocus
                           aria-label={t("Rename time zone")}
-                          onChange={(event) => setEditingDraft(event.target.value)}
-                          onBlur={() => handleCommitLabel(lane.id, editingDraft)}
+                          onChange={(event) =>
+                            setEditingDraft(event.target.value)
+                          }
+                          onBlur={() =>
+                            handleCommitLabel(lane.id, editingDraft)
+                          }
                           onKeyDown={(event) => {
                             if (event.key === "Enter") {
                               event.preventDefault();
@@ -853,14 +1132,14 @@ export default function WorldTimeView() {
                       cell.minute,
                       state.hourFormat,
                     );
+                    const cellEndUtc = cell.utcMs + 3_600_000;
                     const isSelected =
-                      selection !== null &&
-                      cell.colIndex >=
-                        Math.min(selection.startCol, selection.endCol) &&
-                      cell.colIndex <=
-                        Math.max(selection.startCol, selection.endCol);
+                      selectionBounds !== null &&
+                      cell.utcMs < selectionBounds.endUtcMs &&
+                      cellEndUtc > selectionBounds.startUtcMs;
                     const showDateTag =
-                      cell.isDayChange || (cell.colIndex === 0 && cell.isMidnight);
+                      cell.isDayChange ||
+                      (cell.colIndex === 0 && cell.isMidnight);
 
                     return (
                       <div
@@ -882,7 +1161,9 @@ export default function WorldTimeView() {
                       >
                         {showDateTag && (
                           <span className="wt-cell-date">
-                            {formatShortMonthDay(cell.dateKey, locale)}
+                            {state.showWeekday
+                              ? `${formatWeekdayShort(cell.dateKey, locale)} ${formatShortMonthDay(cell.dateKey, locale)}`
+                              : formatShortMonthDay(cell.dateKey, locale)}
                           </span>
                         )}
                         <span className="wt-cell-hour">
@@ -1011,9 +1292,9 @@ export default function WorldTimeView() {
                     {startStr} – {endStr}
                   </span>
                   <span className="wt-chip-date">
-                    {formatShortMonthDay(startDk, locale)}
+                    {formatLaneDateLabel(startDk, locale, state.showWeekday)}
                     {endDk !== startDk
-                      ? ` → ${formatShortMonthDay(endDk, locale)}`
+                      ? ` → ${formatLaneDateLabel(endDk, locale, state.showWeekday)}`
                       : ""}
                   </span>
                 </div>
