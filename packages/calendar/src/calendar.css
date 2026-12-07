@@ -1,4 +1,5 @@
 .cal-root {
+  container: calendar / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -9,16 +10,20 @@
   user-select: none;
 }
 
+.cal-toolbar-frame {
+  padding-inline-end: max(0px, calc(var(--page-controls-width, 0px) - 12px));
+  border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
+  background: var(--surface, #161619);
+  flex-shrink: 0;
+}
+
 .cal-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 42px;
+  min-height: 41px;
   padding: 6px 12px;
-  border-bottom: 1px solid var(--border-hairline, rgba(255, 255, 255, 0.07));
-  background: var(--surface, #161619);
-  flex-shrink: 0;
 }
 
 .cal-toolbar button,
@@ -38,6 +43,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  min-width: 0;
 }
 
 .cal-icon-btn {
@@ -54,6 +60,7 @@
 .cal-today-btn {
   padding: 4px 10px;
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .cal-period-trigger {
@@ -61,6 +68,7 @@
   align-items: center;
   gap: 5px;
   height: 28px;
+  min-width: 0;
   padding: 0 8px;
   border: 0;
   border-radius: 6px;
@@ -85,6 +93,9 @@
   font-weight: 600;
   letter-spacing: -0.2px;
   line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cal-period-caret {
   color: var(--muted, #8b8b96);
@@ -108,12 +119,18 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+}
+
+.cal-view-switch {
+  flex-shrink: 0;
 }
 
 .cal-status-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   max-width: 210px;
   padding: 3px 8px;
   border: 0;
@@ -122,6 +139,12 @@
   color: var(--text-secondary, #b4b4be);
   background: var(--fill-subtle, rgba(255, 255, 255, 0.05));
   white-space: nowrap;
+  overflow: hidden;
+}
+.cal-status-chip > svg {
+  flex-shrink: 0;
+}
+.cal-status-chip > span {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -136,13 +159,6 @@
 .cal-status-chip.conflict:hover,
 .cal-status-chip.warning:hover {
   background: rgba(201, 152, 78, 0.22);
-}
-
-.cal-new-btn {
-  padding: 4px 10px;
-  font-size: 12px;
-  background: var(--fill-selected, rgba(212, 212, 216, 0.13));
-  color: var(--text, #ededf0);
 }
 
 .cal-error-bar {
@@ -163,6 +179,9 @@
   color: inherit;
   font-size: 11px;
   text-decoration: underline;
+}
+.cal-error-bar span {
+  overflow-wrap: anywhere;
 }
 
 .cal-workspace {
@@ -605,6 +624,7 @@
 
 /* Main TimeGrid */
 .cal-grid-shell {
+  container: calendar-grid / inline-size;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -938,7 +958,6 @@
   box-shadow: 0 0 0 1px var(--surface, #161619);
 }
 .cal-event:hover {
-  z-index: 18 !important;
   filter: brightness(1.06);
 }
 [data-event-style="tinted"] .cal-event {
@@ -1778,14 +1797,63 @@
   animation: cal-spin 1s linear infinite;
 }
 
-@media (max-width: 860px) {
-  .cal-sidebar {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 30;
-    box-shadow: 12px 0 32px rgba(0, 0, 0, 0.45);
+.cal-root[data-sidebar-overlay] .cal-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 31;
+  max-width: 100%;
+  box-shadow: 12px 0 32px rgba(0, 0, 0, 0.45);
+}
+
+.cal-sidebar-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  border: 0;
+  background: rgba(0, 0, 0, 0.25);
+}
+
+@container calendar (max-width: 580px) {
+  .cal-toolbar {
+    gap: 4px;
+    padding-inline: 6px;
+    overflow-x: auto;
+  }
+  .cal-toolbar-left,
+  .cal-toolbar-right {
+    flex-shrink: 0;
+    gap: 4px;
+  }
+  .cal-nav-group {
+    gap: 0;
+  }
+  .cal-toolbar .cal-icon-btn,
+  .cal-period-trigger {
+    width: 24px;
+    min-width: 24px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .cal-period-heading {
+    display: none;
+  }
+  .cal-toolbar .cal-today-btn,
+  .cal-toolbar .cal-view-switch button {
+    padding-inline: 6px;
+  }
+  .cal-toolbar .cal-status-chip {
+    max-width: 90px;
+  }
+}
+
+@container calendar-grid (max-width: 580px) {
+  .cal-scroll-area[data-multiple-days] .cal-day-head {
+    flex-direction: column;
+    gap: 0;
+    height: 42px;
+    min-width: 0;
+    padding-inline: 0;
+    line-height: 1;
   }
 }
 

@@ -89,7 +89,6 @@ export function CalendarToolbar({
   onNext,
   onToday,
   onSelectDateKey,
-  onNewEvent,
   onSyncNow,
   onOpenConflicts,
   onOpenGoogleConnect,
@@ -122,7 +121,6 @@ export function CalendarToolbar({
   onNext: () => void;
   onToday: () => void;
   onSelectDateKey: (dateKey: string) => void;
-  onNewEvent: () => void;
   onSyncNow: () => void;
   onOpenConflicts: () => void;
   onOpenGoogleConnect: () => void;
@@ -310,11 +308,6 @@ export function CalendarToolbar({
             {t("Day")}
           </button>
         </div>
-
-        <Button variant="secondary" className="cal-new-btn" onClick={onNewEvent}>
-          <Plus size={14} />
-          <span>{t("New event")}</span>
-        </Button>
 
         <Popover>
           <PopoverTrigger asChild>

@@ -14,3 +14,13 @@ export function selectableEventCalendars(
           calendar.accountId === existing.calendar.accountId)),
   );
 }
+
+export function defaultEventCalendar(
+  calendars: readonly CalendarSource[],
+  preferredCalendarId: string | null,
+): CalendarSource | undefined {
+  const writable = selectableEventCalendars(calendars);
+  return writable.find((calendar) => calendar.id === preferredCalendarId) ??
+    writable.find((calendar) => calendar.visible) ??
+    writable[0];
+}

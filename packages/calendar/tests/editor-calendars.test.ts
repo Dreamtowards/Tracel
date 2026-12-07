@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { selectableEventCalendars } from "../src/editorCalendars";
+import { defaultEventCalendar, selectableEventCalendars } from "../src/editorCalendars";
 import type { CalendarSource } from "../src/model";
 
 const source: CalendarSource = {
@@ -21,6 +21,22 @@ const otherAccount = { ...source, id: "other-account", accountId: "google-b" };
 const local = { ...source, id: "local", accountId: "local", provider: "local" };
 const readOnly = { ...source, id: "readonly", readOnly: true };
 const calendars = [source, destination, otherAccount, local, readOnly];
+
+test("new events prefer the last-used calendar as long as it is writable", () => {
+  assert.equal(defaultEventCalendar(calendars, destination.id), destination);
+  const hidden = { ...destination, visible: false };
+  assert.equal(defaultEventCalendar([source, hidden], hidden.id), hidden);
+});
+
+test("new events fall back to a visible writable calendar when the preference is unavailable", () => {
+  const hidden = { ...destination, visible: false };
+  const available = [hidden, readOnly, source];
+  assert.equal(defaultEventCalendar(available, null), source);
+  assert.equal(defaultEventCalendar(available, "removed"), source);
+  assert.equal(defaultEventCalendar(available, readOnly.id), source);
+  assert.equal(defaultEventCalendar([readOnly, hidden], null), hidden);
+  assert.equal(defaultEventCalendar([readOnly], null), undefined);
+});
 
 test("new events can choose any writable calendar; existing events keep supported move destinations", () => {
   assert.deepEqual(selectableEventCalendars(calendars), [

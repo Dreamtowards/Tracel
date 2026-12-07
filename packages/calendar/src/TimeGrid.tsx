@@ -670,6 +670,7 @@ export function TimeGrid({
       <div
         ref={scrollRef}
         onScroll={(e) => onScrollPositionChange?.(e.currentTarget.scrollTop / hourHeight * 60)}
+        data-multiple-days={visibleDays > 1 || undefined}
         className={`cal-scroll-area${isPanning ? " is-panning" : ""}${isPanSettling ? " is-pan-settling" : ""}${drag?.mode === "create" || drag?.mode === "move-creation" ? " is-creating" : drag ? " is-adjusting-event" : ""}`}
         style={
           {

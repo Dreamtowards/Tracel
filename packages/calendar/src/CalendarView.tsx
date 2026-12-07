@@ -1,5 +1,5 @@
 import { useI18n } from "@tracel/timeline";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CalendarSidebar } from "./CalendarSidebar";
 import { CalendarToolbar } from "./CalendarToolbar";
 import { ConflictDialog } from "./ConflictDialog";
@@ -7,6 +7,7 @@ import { EventEditorDialog, type EventEditorInitial } from "./EventEditorDialog"
 import type { EventAnchorRect } from "./EventFields";
 import { EventQuickPopover, type QuickDraftOverride } from "./EventQuickPopover";
 import { GoogleConnectDialog } from "./GoogleConnectDialog";
+import { defaultEventCalendar } from "./editorCalendars";
 import type {
   BootstrapPayload,
   CalendarBackend,
@@ -49,6 +50,7 @@ import "./calendar.css";
 const VIEW_PREF_KEY = "tracel.calendar.view";
 const DAYS_PREF_KEY = "tracel.calendar.days";
 const SIDEBAR_PREF_KEY = "tracel.calendar.sidebar";
+const SIDEBAR_OVERLAY_WIDTH = 800;
 const WEEKNUM_PREF_KEY = "tracel.calendar.showWeekNumber";
 const HOUR_HEIGHT_PREF_KEY = "tracel.calendar.hourHeight";
 const TIME_FORMAT_PREF_KEY = "tracel.calendar.use24Hour";
@@ -56,6 +58,7 @@ const EVENT_STYLE_PREF_KEY = "tracel.calendar.eventStyle";
 const EVENT_SATURATION_PREF_KEY = "tracel.calendar.eventSaturation";
 const EVENT_LIGHTNESS_PREF_KEY = "tracel.calendar.eventLightness";
 const PRIVACY_PREF_KEY = "tracel.calendar.privacy";
+const LAST_EVENT_CALENDAR_PREF_KEY = "tracel.calendar.lastEventCalendarId";
 const EVENT_CACHE_PAD_MS = 28 * 86_400_000;
 const EVENT_CACHE_MARGIN_MS = 3 * 86_400_000;
 
@@ -108,6 +111,10 @@ function readPrivacy(): PrivacyPreferences {
       preserveLeading: [0, 1, 2].includes(saved.preserveLeading) ? saved.preserveLeading : 1,
     };
   });
+}
+
+function readLastEventCalendarId(): string | null {
+  return readPref<string | null>(LAST_EVENT_CALENDAR_PREF_KEY, null, (id) => id);
 }
 
 export default function CalendarView({ backend }: { backend: CalendarBackend }) {
@@ -163,6 +170,25 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
   );
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [sidebarAsOverlay, setSidebarAsOverlay] = useState(false);
+  const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
+  const sidebarVisible = sidebarAsOverlay ? sidebarOverlayOpen : sidebarOpen;
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const updateSidebarLayout = (width: number) => {
+      const overlay = width < SIDEBAR_OVERLAY_WIDTH;
+      setSidebarAsOverlay(overlay);
+      if (!overlay) setSidebarOverlayOpen(false);
+    };
+    updateSidebarLayout(root.clientWidth);
+    const observer = new ResizeObserver(([entry]) => updateSidebarLayout(entry.contentRect.width));
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, []);
+
   const [privacy, setPrivacy] = useState(readPrivacy);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
@@ -198,6 +224,16 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   }, []);
 
   const [bootstrap, setBootstrap] = useState<BootstrapPayload>(EMPTY_BOOTSTRAP);
+  const [lastEventCalendarId, setLastEventCalendarId] = useState(readLastEventCalendarId);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && (event.key === LAST_EVENT_CALENDAR_PREF_KEY || event.key === null)) {
+        setLastEventCalendarId(readLastEventCalendarId());
+      }
+    };
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [conflicts, setConflicts] = useState<CalendarEvent[]>([]);
   const [errorBanner, setErrorBanner] = useState<string>("");
@@ -415,6 +451,10 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   }, []);
 
   const toggleSidebar = () => {
+    if (sidebarAsOverlay) {
+      setSidebarOverlayOpen((prev) => !prev);
+      return;
+    }
     setSidebarOpen((prev) => {
       const next = !prev;
       try {
@@ -434,14 +474,13 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     setAnchorDateKey(todayDateKey(Date.now(), viewerTz));
   };
 
-  const defaultWritableCalendarId = useMemo(() => {
-    const visibleWritable = bootstrap.calendars.find((c) => c.visible && !c.readOnly);
-    const anyWritable = bootstrap.calendars.find((c) => !c.readOnly);
-    return visibleWritable?.id ?? anyWritable?.id ?? bootstrap.calendars[0]?.id ?? "local-default";
-  }, [bootstrap.calendars]);
+  const defaultCalendar = useMemo(
+    () => defaultEventCalendar(bootstrap.calendars, lastEventCalendarId),
+    [bootstrap.calendars, lastEventCalendarId],
+  );
 
   const openNewEventModal = useCallback(() => {
-    if (savingCreation) return;
+    if (savingCreation || !defaultCalendar) return;
     setCreation(null);
     setQuickPopover(null);
     const p = getZonedParts(Date.now(), viewerTz);
@@ -454,7 +493,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     const endMs = startMs + 3_600_000;
     setEditorInitial({
       mode: "create",
-      calendarId: defaultWritableCalendarId,
+      calendarId: defaultCalendar.id,
       timezone: viewerTz,
       isAllDay: false,
       startMs,
@@ -462,11 +501,16 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       startDate: anchorDateKey,
       endDate: addDaysToDateKey(anchorDateKey, 1),
     });
-  }, [anchorDateKey, defaultWritableCalendarId, viewerTz, savingCreation]);
+  }, [anchorDateKey, defaultCalendar, viewerTz, savingCreation]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (editorInitial || quickPopover || creation || pendingScoped || connectOpen || conflictsOpen) return;
+      if (e.defaultPrevented) return;
+      if (e.key === "Escape" && sidebarOverlayOpen) {
+        setSidebarOverlayOpen(false);
+        return;
+      }
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -497,7 +541,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [editorInitial, quickPopover, creation, pendingScoped, connectOpen, conflictsOpen, openNewEventModal, setVisibleDaysAndPersist, stepDays, viewerTz]);
+  }, [editorInitial, quickPopover, creation, pendingScoped, connectOpen, conflictsOpen, sidebarOverlayOpen, openNewEventModal, setVisibleDaysAndPersist, stepDays, viewerTz]);
 
   const calendarsById = useMemo(
     () => new Map(bootstrap.calendars.map((c) => [c.id, c])),
@@ -637,6 +681,12 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       setErrorBanner("");
       try {
         const created = await backend.createEvent(draft);
+        setLastEventCalendarId(created.calendarId);
+        try {
+          localStorage.setItem(LAST_EVENT_CALENDAR_PREF_KEY, created.calendarId);
+        } catch {
+          // Keep the last selection in memory if browser storage is unavailable.
+        }
         setEvents((prev) => [...prev.filter((ev) => ev.id !== created.id), created]);
         setCreation(null);
         setEditorInitial(null);
@@ -867,47 +917,48 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
 
   return (
     <CalendarPrivacy preferences={privacy}>
-    <div className="cal-root">
-      <CalendarToolbar
-        todayKey={todayKey}
-        visibleDays={visibleDays}
-        onVisibleDaysChange={setVisibleDaysAndPersist}
-        showWeekNumber={showWeekNumber}
-        onShowWeekNumberChange={setShowWeekNumberAndPersist}
-        hourHeight={hourHeight}
-        onHourHeightChange={setHourHeightAndPersist}
-        use24Hour={use24Hour}
-        onUse24HourChange={setUse24HourAndPersist}
-        eventStyle={eventStyle}
-        onEventStyleChange={setEventStyleAndPersist}
-        eventSaturation={eventSaturation}
-        onEventSaturationChange={setEventSaturationAndPersist}
-        eventLightness={eventLightness}
-        onEventLightnessChange={setEventLightnessAndPersist}
-        privacy={privacy}
-        onPrivacyChange={setPrivacyAndPersist}
-        anchorDateKey={anchorDateKey}
-        visibleDateKeys={visibleDateKeys}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={toggleSidebar}
-        onPrev={goPrev}
-        onNext={goNext}
-        onToday={goToday}
-        onSelectDateKey={(key) => {
-          setAlignWeek(true);
-          setAnchorDateKey(key);
-        }}
-        onNewEvent={openNewEventModal}
-        onSyncNow={() => void backend.syncNow()}
-        onOpenConflicts={() => {
-          void backend.listConflicts().then(setConflicts);
-          setConflictsOpen(true);
-        }}
-        onOpenGoogleConnect={() => setConnectOpen(true)}
-        accounts={bootstrap.accounts}
-        sync={bootstrap.sync}
-        isOnline={isOnline}
-      />
+    <div ref={rootRef} className="cal-root" data-sidebar-overlay={sidebarAsOverlay || undefined}>
+      <div className="cal-toolbar-frame" data-tauri-drag-region>
+        <CalendarToolbar
+          todayKey={todayKey}
+          visibleDays={visibleDays}
+          onVisibleDaysChange={setVisibleDaysAndPersist}
+          showWeekNumber={showWeekNumber}
+          onShowWeekNumberChange={setShowWeekNumberAndPersist}
+          hourHeight={hourHeight}
+          onHourHeightChange={setHourHeightAndPersist}
+          use24Hour={use24Hour}
+          onUse24HourChange={setUse24HourAndPersist}
+          eventStyle={eventStyle}
+          onEventStyleChange={setEventStyleAndPersist}
+          eventSaturation={eventSaturation}
+          onEventSaturationChange={setEventSaturationAndPersist}
+          eventLightness={eventLightness}
+          onEventLightnessChange={setEventLightnessAndPersist}
+          privacy={privacy}
+          onPrivacyChange={setPrivacyAndPersist}
+          anchorDateKey={anchorDateKey}
+          visibleDateKeys={visibleDateKeys}
+          sidebarOpen={sidebarVisible}
+          onToggleSidebar={toggleSidebar}
+          onPrev={goPrev}
+          onNext={goNext}
+          onToday={goToday}
+          onSelectDateKey={(key) => {
+            setAlignWeek(true);
+            setAnchorDateKey(key);
+          }}
+          onSyncNow={() => void backend.syncNow()}
+          onOpenConflicts={() => {
+            void backend.listConflicts().then(setConflicts);
+            setConflictsOpen(true);
+          }}
+          onOpenGoogleConnect={() => setConnectOpen(true)}
+          accounts={bootstrap.accounts}
+          sync={bootstrap.sync}
+          isOnline={isOnline}
+        />
+      </div>
 
       {errorBanner && (
         <div className="cal-error-bar" role="alert">
@@ -919,7 +970,16 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       )}
 
       <div className="cal-workspace">
-        {sidebarOpen && (
+        {sidebarAsOverlay && sidebarOverlayOpen && (
+          <button
+            type="button"
+            className="cal-sidebar-scrim"
+            aria-label={t("Close")}
+            tabIndex={-1}
+            onClick={() => setSidebarOverlayOpen(false)}
+          />
+        )}
+        {sidebarVisible && (
           <CalendarSidebar
             todayKey={todayKey}
             anchorDateKey={anchorDateKey}
@@ -927,6 +987,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
             onSelectDateKey={(key) => {
               setAlignWeek(true);
               setAnchorDateKey(key);
+              if (sidebarAsOverlay) setSidebarOverlayOpen(false);
             }}
             accounts={bootstrap.accounts}
             calendars={bootstrap.calendars}
@@ -964,7 +1025,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           isQuickPopoverOpen={activeQuickPopover !== null || creation !== null}
           creationPreview={creation?.preview}
           onMoveCreation={savingCreation ? undefined : handleMoveCreation}
-          creationColor={calendarsById.get(creation?.preview.calendarId ?? defaultWritableCalendarId)?.color}
+          creationColor={creation ? calendarsById.get(creation.preview.calendarId)?.color : defaultCalendar?.color}
           onSelectDateKey={(key) => {
             setAnchorDateKey(key);
             if (visibleDays > 1) setVisibleDaysAndPersist(1);
@@ -980,20 +1041,18 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
             }
           }}
           onCreateRange={(range, anchorRect) => {
-            if (savingCreation) return;
-            const calendar = calendarsById.get(defaultWritableCalendarId);
-            if (!calendar || calendar.readOnly) return;
+            if (savingCreation || !defaultCalendar) return;
             setQuickPopover(null);
             setEditorInitial(null);
             const draft = {
-              calendarId: defaultWritableCalendarId,
+              calendarId: defaultCalendar.id,
               ...range,
               title: "(Untitled)",
               timezone: viewerTz,
               rrule: null,
               colorOverride: null,
             };
-            setCreation({ initial: draft, preview: draft, calendar, anchorRect, expanded: false });
+            setCreation({ initial: draft, preview: draft, calendar: defaultCalendar, anchorRect, expanded: false });
           }}
           onMoveOrResize={(inst, nextStartMs, nextEndMs) => {
             setQuickPopover(null);
