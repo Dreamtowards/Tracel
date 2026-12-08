@@ -10,6 +10,7 @@ import { accountStatus, quotaBalanceLabel, quotaCapture, quotaCreditExpiryHue, q
 import { quotaStatistics } from "./statistics";
 import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel, quotaResetCreditDescription } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
+import { QuotaDisplaySettings, type QuotaDisplayToggle } from "./QuotaDisplaySettings";
 import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
@@ -101,6 +102,12 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   const [showPeriodBadges, setShowPeriodBadges] = useDisplayOption("quota.show-track-period-badges", true);
   const [showWeekDividers, setShowWeekDividers] = useDisplayOption("quota.show-week-dividers", true);
   const [showAxisWeekdays, setShowAxisWeekdays] = useDisplayOption("quota.show-axis-weekdays", false);
+  const displayToggles: QuotaDisplayToggle[] = [
+    { label: "显示未来重置", checked: showFuture, onChange: setShowFuture, disabled: historical },
+    { label: "显示周一分隔线", checked: showWeekDividers, onChange: setShowWeekDividers },
+    { label: "在日期刻度上显示星期", checked: showAxisWeekdays, onChange: setShowAxisWeekdays },
+    { label: "显示周期徽章", checked: showPeriodBadges, onChange: setShowPeriodBadges },
+  ];
   const [interpolation,setInterpolation]=useState<QuotaInterpolation>(()=>{try{const saved=localStorage.getItem("quota.interpolation");return saved==="step"||saved==="smooth"?saved:"linear";}catch{return "linear";}});
   useEffect(()=>{try{localStorage.setItem("quota.interpolation",interpolation);}catch{/* Optional preference storage. */}},[interpolation]);
   const plot = useMemo(() => quotaDisplayMetrics(dataset, recorded, connectGaps, interpolation), [dataset, recorded, connectGaps, interpolation]);
@@ -231,7 +238,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       <p>“跟随”使时间轴停留在最新记录；手动浏览历史时暂停。</p>
       <p>循环箭头标记自动重置，卡片标记重置卡到期。悬停查看具体时间。</p>
       <p>留空表示缺采。{sourceSampledAt === undefined ? "暂无采样" : `最近采样于 ${date((sourceSampledAt - originMs) / 1000)}`}。</p>
-      <p>浅色短虚线从已知五小时重置起，每隔五小时标出一个推估点，右键可切换数量。周额度推估按每窗满载约占 16% 的假设计算，未扣除已用额度。</p>
+      <p>浅色短虚线从已知五小时重置起，每隔五小时标出一个推估点，{embedded ? "可在右上角显示设置中切换数量" : "右键可切换数量"}。周额度推估按每窗满载约占 16% 的假设计算，未扣除已用额度。</p>
       <p>插值仅用于显示，悬停标注估算；不改变剩余余额、范围统计或数据库。</p>
     </div>
   </div>;
@@ -251,6 +258,13 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           <div className="quota-header-end">
           {informationTip}
           <div className="tx-segmented quota-modes"><button className={mode === "select" ? "active" : ""} aria-label="选区模式" title="选择时间范围" aria-pressed={mode === "select"} onClick={() => setMode("select")}><MousePointer2 size={14} /></button><button className={mode === "pan" ? "active" : ""} aria-label="平移模式" title="平移时间轴" aria-pressed={mode === "pan"} onClick={() => setMode("pan")}><Hand size={14} /></button></div>
+          {embedded && <QuotaDisplaySettings
+            connectGaps={connectGaps} onConnectGapsChange={setConnectGaps}
+            interpolation={interpolation} onInterpolationChange={setInterpolation}
+            toggles={displayToggles} showFuture={showFuture}
+            estimateCount={estimateCount} onEstimateCountChange={setEstimateCount}
+            fillDirection={fillDirection} onFillDirectionChange={setFillDirection}
+          />}
           </div>
         </header>
         <section className="tx-overview" aria-label="额度总览">
@@ -307,11 +321,9 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           </section></ContextMenuTrigger>
             <ContextMenuContent aria-label="额度时间轴设置" className="quota-context-menu">
               <ContextMenuLabel className="ui-context-label">时间轴显示</ContextMenuLabel>
-              <ContextMenuCheckboxItem checked={showFuture} disabled={historical} onCheckedChange={value=>setShowFuture(value===true)}>显示未来重置</ContextMenuCheckboxItem>
+              {displayToggles.map(({ label, checked, disabled, onChange }) =>
+                <ContextMenuCheckboxItem key={label} checked={checked} disabled={disabled} onCheckedChange={onChange}>{label}</ContextMenuCheckboxItem>)}
               {exportSelected && <ContextMenuItem onSelect={exportSelected}><Download size={14} />导出选区 CSV</ContextMenuItem>}
-              <ContextMenuCheckboxItem checked={showWeekDividers} onCheckedChange={setShowWeekDividers}>显示周一分隔线</ContextMenuCheckboxItem>
-              <ContextMenuCheckboxItem checked={showAxisWeekdays} onCheckedChange={setShowAxisWeekdays}>在日期刻度上显示星期</ContextMenuCheckboxItem>
-              <ContextMenuCheckboxItem checked={showPeriodBadges} onCheckedChange={setShowPeriodBadges}>显示周期徽章</ContextMenuCheckboxItem>
               <ContextMenuCheckboxItem checked={connectGaps} onCheckedChange={value=>setConnectGaps(value===true)}>连接缺采区间（估算）</ContextMenuCheckboxItem>
               <ContextMenuLabel className="ui-context-label">五小时重置推估</ContextMenuLabel>
               <ContextMenuRadioGroup value={String(estimateCount)} onValueChange={value => {
