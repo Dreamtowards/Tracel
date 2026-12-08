@@ -188,7 +188,7 @@ export const timelineZh: Readonly<Record<string, string>> = {
   "ACTIVITY": "活动", "3 tracks": "3条轨道",
   "Foreground app": "前台应用", "Window in focus": "当前焦点窗口",
   "Window context": "窗口上下文", "Files · URLs · projects": "文件 · 网址 · 项目",
-  "Apps": "应用", "Running applications": "运行中的应用",
+  "Apps": "应用", "Apps ({shown} of {total})": "应用（显示 {shown}/{total}）", "Running applications": "运行中的应用",
   "SYSTEM PERFORMANCE": "系统性能", "System": "系统",
   "Memory": "内存", "Network": "网络", "Disk": "磁盘",
   "Receive ━ / Send ┄ · MB/s": "接收 ━ / 发送 ┄ · MB/s",

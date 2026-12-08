@@ -8,6 +8,7 @@ import type { TimelineAppearance } from "./DisplaySettings";
 import { CurrentTimeLine } from "./CurrentTimeLine";
 import { placeMarkerLabels } from "./markerLabels";
 import { foregroundAppIntervals } from "./foreground";
+import { backgroundTracks } from "./backgroundTracks";
 import { intervalIndex } from "./intervalIndex";
 import { metricSamples } from "./metricIndex";
 import { frameQueue } from "./frameQueue";
@@ -139,16 +140,9 @@ export function Timeline({
     moved: boolean;
   } | null>(null);
   const apps = useMemo(() => new Map(data.apps.map(app => [app.id, app])), [data.apps]);
-  const presence = useMemo(() => {
-    const groups = new Map<string, Capture["background"]>();
-    for (const interval of data.background) {
-      const group = groups.get(interval.appId);
-      if (group) group.push(interval);
-      else groups.set(interval.appId, [interval]);
-    }
-    return new Map([...groups].map(([id, intervals]) => [id, intervalIndex(intervals)]));
-  }, [data.background]);
-  const presenceApps = useMemo(() => data.apps.filter(app => presence.has(app.id)), [data.apps, presence]);
+  const { apps: presenceApps, intervals: presence, total: presenceCount } = useMemo(
+    () => backgroundTracks(data.apps, data.background), [data.apps, data.background],
+  );
   const foreground = useMemo(() => intervalIndex(foregroundAppIntervals(data.activity, data.apps)), [data.activity, data.apps]);
   const activity = useMemo(() => intervalIndex(data.activity), [data.activity]);
   const idle = useMemo(() => intervalIndex(data.afk), [data.afk]);
@@ -565,7 +559,7 @@ export function Timeline({
               const top = y + pad + index * stripe;
               ctx.globalAlpha = focus && focus !== app.id && !focusIds?.includes(app.id) ? 0.25 : 1;
               for (const lifetime of presence.get(app.id)?.between(view) ?? [])
-                rect(lifetime, top, Math.max(1, stripe - 1), app.color + "bd");
+                rect(lifetime, top, Math.min(stripe, Math.max(1, stripe - 1)), app.color + "bd");
               ctx.globalAlpha = 1;
             });
           }
@@ -935,7 +929,9 @@ export function Timeline({
                 />
               )}
               {renderTrackLabel ? renderTrackLabel(row) : <span>
-                {row.appId ? row.name : t(row.name)}
+                {row.id === "background" && presenceCount > presenceApps.length
+                  ? t("Apps ({shown} of {total})", { shown: presenceApps.length, total: presenceCount })
+                  : row.appId ? row.name : t(row.name)}
                 {row.subtitle && row.height >= 38 && (
                   <small>{t(row.subtitle)}</small>
                 )}

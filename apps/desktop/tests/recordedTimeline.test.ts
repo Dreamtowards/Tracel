@@ -81,6 +81,26 @@ test("normalized state intervals clip at midnight, union process presence, and r
   assert.deepEqual(capture.afk,[{start:1,end:6,reason:"No input for 5 minutes"}]);
   const stats=analyze(capture,{start:0,end:5});assert.equal(stats.media[0].start,0);assert.equal(stats.media[0].end,4);
 });
+test("legacy PID records never create Apps rows in snapshots or normalized history", () => {
+  const editor = { instanceId: "42:1", processId: 42, name: "Editor.exe", executable: "C:\\Editor.exe" };
+  const unresolved = Array.from({ length: 3000 }, (_, index) => ({
+    instanceId: `unresolved:8792:${index}`, processId: 8792, name: "PID 8792", executable: null,
+  }));
+  const processes = [...unresolved, editor];
+  const snapshot = recordedCapture(day, [row(1, 10, { activity: {
+    foreground: { process: unresolved[0], windowId: "100", title: "Document" }, background: processes, idleMs: null,
+  } })], epoch + 20000);
+  const normalized = recordedCapture(day, [], epoch + 20000, {
+    apps: processes.map((value, id) => ({ id, startMs: epoch + 10000, endMs: epoch + 12000, value })),
+    foreground: [], media: [], idle: [],
+  });
+  for (const capture of [snapshot, normalized]) {
+    assert.deepEqual(capture.background, [{ start: 10, end: 12, appId: "app:c:\\editor.exe" }]);
+  }
+  assert.equal(snapshot.activity[0].windowTitle, "Document");
+  assert.deepEqual(normalized.apps.map(app => app.name), ["Editor.exe"]);
+});
+
 test("real app activity merges contiguous snapshots, preserves window changes and gaps, and thresholds idle", () => {
   const process = { instanceId:"42:1234", processId:42, name:"Editor.exe", executable:"C:\\Editor.exe" };
   const activity = { foreground:{process,windowId:"100",title:"Document"}, background:[process, {...process, instanceId:"43:2345",processId:43}],idleMs:300000 };

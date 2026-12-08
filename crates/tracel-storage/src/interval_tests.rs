@@ -103,6 +103,44 @@ fn fragmented_presence_is_exactly_unioned_before_the_response_budget() {
 }
 
 #[test]
+fn timeline_excludes_legacy_pid_presence_before_the_response_budget() {
+    let fixture = Fixture::new();
+    let mut store = SqliteStore::open(&fixture.0).unwrap();
+    let mut observation = sample(10000);
+    let activity = observation.activity.as_mut().unwrap();
+    let unknown = ProcessObservation {
+        instance_id: "unresolved:8792:10000".into(),
+        process_id: 8792,
+        name: "PID 8792".into(),
+        executable: None,
+    };
+    activity.background.as_mut().unwrap().push(unknown.clone());
+    activity.foreground.as_mut().unwrap().process = unknown;
+    store.append(&[observation]).unwrap();
+    let unresolved: i64 = store
+        .connection
+        .query_row(
+            "SELECT id FROM process_instances WHERE process_id=8792",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    store.connection.execute(
+        "WITH RECURSIVE n(v) AS (VALUES(0) UNION ALL SELECT v+1 FROM n WHERE v<50000)
+        INSERT INTO app_presence_intervals(process_instance_id,start_ms,end_ms,first_sample_id,last_sample_id)
+        SELECT ?1,12000+v*2,12001+v*2,1,1 FROM n",
+        [unresolved],
+    ).unwrap();
+
+    let page = SqliteStore::query_timeline(&fixture.0, 10000, 120000, 0).unwrap();
+    assert_eq!(page.intervals.apps.len(), 1);
+    assert_eq!(page.intervals.apps[0].value.name, "编辑器.exe");
+    assert_eq!(page.intervals.foreground[0].value.process.name, "PID 8792");
+    let raw = SqliteStore::query(&fixture.0, 10000, 12000, 0).unwrap();
+    assert!(raw.intervals.apps.iter().any(|app| app.value.process_id == 8792));
+}
+
+#[test]
 fn daily_overview_clips_foreground_and_idle_without_loading_window_titles() {
     let fixture = Fixture::new();
     let mut store = SqliteStore::open(&fixture.0).unwrap();

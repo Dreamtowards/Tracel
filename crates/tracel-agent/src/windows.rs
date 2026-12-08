@@ -141,6 +141,7 @@ pub fn activity(
             result.background = Some(
                 pids.into_iter()
                     .map(|pid| application_process(pid, timestamp))
+                    .filter(|process| process.executable.is_some())
                     .collect(),
             );
         }

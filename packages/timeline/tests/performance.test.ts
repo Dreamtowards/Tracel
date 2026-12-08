@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { inheritMetricIndex, metricSamples, metricSeries } from "../src/metricIndex";
 import { frameQueue } from "../src/frameQueue";
 import { intervalIndex } from "../src/intervalIndex";
+import { backgroundTracks } from "../src/backgroundTracks";
 import { analyze } from "../src/analytics";
 import { sampleEnd, type Capture, type MetricKey, type MetricSample } from "../src/model";
 
@@ -12,6 +13,20 @@ function capture(metrics: MetricSample[], samplePeriod = 2): Capture {
 }
 const sample = (time: number, end: number | undefined, values: MetricSample["values"]): MetricSample =>
   ({ time, end, values, subject: { kind: "system", id: "system" } });
+
+test("Apps preview and expanded rows share a bounded list ranked by presence duration", () => {
+  const apps = Array.from({ length: 3001 }, (_, index) => ({
+    id: `app-${index}`, name: `Editor ${index}`, exe: `Editor${index}.exe`, color: "#aabbcc", glyph: "E",
+  }));
+  const lifetimes = apps.slice(0, -1).map((app, index) => ({ appId: app.id, start: 0, end: index + 1 }));
+  lifetimes.push({ appId: apps[0].id, start: 4000, end: 8000 });
+  const shown = backgroundTracks(apps, lifetimes);
+  assert.equal(shown.total, 3000);
+  assert.deepEqual(shown.apps, [apps[0], ...apps.slice(-20, -1).reverse()]);
+  assert.deepEqual([...shown.intervals.keys()], shown.apps.map(app => app.id));
+  assert.equal(shown.intervals.get(apps[0].id)?.at(3999), undefined);
+  assert.equal(shown.intervals.get(apps[0].id)?.at(4000), lifetimes.at(-1));
+});
 
 test("interval lookup keeps overlapping activities and matches half-open painting and hover", () => {
   const intervals = [{ start: 0, end: 30 }, { start: 2, end: 8 }, { start: 12, end: 19 },

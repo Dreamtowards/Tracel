@@ -16,7 +16,7 @@ impl Fixture {
             instance_id: "smoke-editor-1".into(),
             process_id: 1,
             name: "Smoke fixture editor".into(),
-            executable: None,
+            executable: Some(r"C:\TracelFixture\editor.exe".into()),
         };
         let samples = (0..3600)
             .filter(|i| !(1500..1560).contains(i))

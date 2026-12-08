@@ -338,10 +338,23 @@ fn query_mode(
         }
         Ok(values)
     }
-    // Merge only the same process identity, preserving every genuine gap. This is
-    // a query projection; the archive and per-process identities are untouched.
+    // Exclude unidentified apps before merging or counting toward the display budget.
+    // Merge only the same process identity, preserving every genuine gap.
     let apps_sql = if coalesce {
-        "WITH ordered AS (SELECT i.*,MAX(end_ms) OVER (PARTITION BY process_instance_id ORDER BY start_ms,end_ms,id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prior_end FROM app_presence_intervals i WHERE start_ms<?2 AND end_ms>?1), marked AS (SELECT *,SUM(CASE WHEN prior_end IS NULL OR start_ms>prior_end THEN 1 ELSE 0 END) OVER (PARTITION BY process_instance_id ORDER BY start_ms,end_ms,id) AS island FROM ordered), merged AS (SELECT MIN(id) AS id,MIN(start_ms) AS start_ms,MAX(end_ms) AS end_ms,process_instance_id FROM marked GROUP BY process_instance_id,island) SELECT i.id,i.start_ms,i.end_ms,p.instance_key,p.process_id,p.name,a.executable FROM merged i JOIN process_instances p ON p.id=i.process_instance_id JOIN applications a ON a.id=p.application_id ORDER BY i.start_ms,i.id LIMIT 50001"
+        "WITH ordered AS (
+            SELECT i.id,i.start_ms,i.end_ms,i.process_instance_id,p.instance_key,p.process_id,p.name,a.executable,
+                MAX(i.end_ms) OVER (PARTITION BY i.process_instance_id ORDER BY i.start_ms,i.end_ms,i.id
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS prior_end
+            FROM app_presence_intervals i
+            JOIN process_instances p ON p.id=i.process_instance_id
+            JOIN applications a ON a.id=p.application_id
+            WHERE i.start_ms<?2 AND i.end_ms>?1 AND trim(a.executable)<>''
+        ), marked AS (
+            SELECT *,SUM(CASE WHEN prior_end IS NULL OR start_ms>prior_end THEN 1 ELSE 0 END)
+                OVER (PARTITION BY process_instance_id ORDER BY start_ms,end_ms,id) AS island FROM ordered
+        )
+        SELECT MIN(id) AS id,MIN(start_ms) AS start_ms,MAX(end_ms) AS end_ms,instance_key,process_id,name,executable
+        FROM marked GROUP BY process_instance_id,island ORDER BY start_ms,id LIMIT 50001"
     } else {
         "SELECT i.id,i.start_ms,i.end_ms,p.instance_key,p.process_id,p.name,a.executable FROM app_presence_intervals i JOIN process_instances p ON p.id=i.process_instance_id JOIN applications a ON a.id=p.application_id WHERE i.start_ms<?2 AND i.end_ms>?1 ORDER BY i.start_ms,i.id LIMIT 50001"
     };

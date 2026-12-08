@@ -116,7 +116,7 @@ export function recordedCapture(day: string, rows: StoredObservation[], now = Da
         } else activity.push({ id: `native-${samples[i].id}`, start, end, appId, windowTitle: window.title, windowId: window.windowId, processInstanceId: window.process.instanceId,
           contexts: window.title ? [{ start, end, kind: "window", title: window.title, value: window.title }] : [] });
       }
-      for (const appId of new Set((observed.background ?? []).map(application))) {
+      for (const appId of new Set((observed.background ?? []).filter(process => process.executable?.trim()).map(application))) {
         const previous = lastBackground.get(appId);
         if (previous?.end === start) previous.end = end;
         else { const lifetime = { start, end, appId }; background.push(lifetime); lastBackground.set(appId,lifetime); }
@@ -151,8 +151,13 @@ export function recordedCapture(day: string, rows: StoredObservation[], now = Da
         contexts: window.title ? [{ ...range, kind: "window", title: window.title, value: window.title }] : [] });
     }
     // Union overlapping process-instance ranges for the same application, without bridging gaps.
-    const presence = intervals.apps.map((interval) => ({ ...clip(interval), appId: application(interval.value) }))
-      .filter((interval) => interval.start < interval.end).sort((a,b) => a.appId.localeCompare(b.appId) || a.start-b.start);
+    const presence: Capture["background"] = [];
+    for (const interval of intervals.apps) {
+      const range = clip(interval);
+      if (!interval.value.executable?.trim() || range.start >= range.end) continue;
+      presence.push({ ...range, appId: application(interval.value) });
+    }
+    presence.sort((a,b) => a.appId.localeCompare(b.appId) || a.start-b.start);
     for (const interval of presence) {
       const previous = background.at(-1);
       if (previous?.appId === interval.appId && interval.start <= previous.end) previous.end = Math.max(previous.end, interval.end);
