@@ -1,11 +1,26 @@
 import type { OverviewMarker } from "@tracel/timeline";
-import { sampleEnd, type Capture, type MetricKey, type MetricSample } from "@tracel/timeline/model";
+import { clampRange, followRange, sampleEnd, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline/model";
 import {quotaKey, type QuotaDataset, type QuotaSample} from "./model";
 export type QuotaInterpolation="step"|"linear"|"smooth";
 export type QuotaEstimateCount = 0 | 1 | 6;
 
 const dayMs = 86_400_000;
 const fiveHours = 5 * 3600;
+// Codex planning estimate. The provider reports remaining percentages, not a window-to-week ratio.
+const codexWindowsPerWeek = 6;
+
+/** Keep manually browsed ranges available when a new sample moves an archive or forecast boundary. */
+export function quotaNavigationBounds(bounds: Range, future: boolean, view?: Range, overview?: Range): Range {
+  const start = Math.min(bounds.start, view?.start ?? bounds.start, overview?.start ?? bounds.start);
+  const end = future ? Math.max(bounds.end, view?.end ?? bounds.end, overview?.end ?? bounds.end) : bounds.end;
+  return start === bounds.start && end === bounds.end ? bounds : { start, end };
+}
+
+export function quotaViewport(view: Range, bounds: Range, now: number, following: boolean, future: boolean): Range {
+  if (!following) return clampRange(view, bounds);
+  const futurePadding = future ? Math.min(dayMs / 1000, (view.end - view.start) * .3) : 0;
+  return followRange(view, now + futurePadding, bounds);
+}
 export function quotaOverviewMarkers(dataset: QuotaDataset, display: Capture, metric: MetricKey): OverviewMarker[] {
   const tracksByMetric = new Map(dataset.tracks.map(track => [quotaKey(track.id), track]));
   const markers = new Map<string, OverviewMarker>();
@@ -47,18 +62,22 @@ export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, futur
     for (const anchor of anchors.values()) {
       const track = tracksByKey.get(anchor.key)!;
       const account = dataset.accounts.find(item => item.id === track.accountId);
-      const family = track.id.replace(/:300$/, "");
-      const weekly = account?.provider === "codex" && dataset.tracks.find(item => item.accountId === track.accountId
-        && (item.periodLabel === "每周" || item.cycleMs === 7 * dayMs) && item.id.replace(/:10080$/, "") === family);
-      const weeklyReset = weekly && markers.find(item => item.key === quotaKey(weekly.id) && item.time >= now)?.time;
-      for (let step = 1; step <= estimateCount; step++) {
+      if (account?.provider !== "codex" || !track.id.endsWith(":300")) continue;
+      const weeklyKey = quotaKey(track.id.replace(/:300$/, ":10080"));
+      const weekly = tracksByKey.get(weeklyKey);
+      const reading = weekly?.lastReading;
+      if (!reading || reading.at !== account.lastSuccessfulAtMs || reading.at !== track.lastReading?.at ||
+        !Number.isFinite(reading.remaining)) continue;
+      const weeklyReset = markers.find(item => item.key === weeklyKey && item.icon === "rotate" && item.time > now);
+      if (!weeklyReset) continue;
+      const count = Math.ceil(codexWindowsPerWeek * Math.max(0, Math.min(100, reading.remaining)) / 100);
+      const visibleCount = estimateCount === 1 ? Math.min(count, 1) : count;
+      for (let step = 1; step <= visibleCount; step++) {
         const time = anchor.time + step * fiveHours;
-        const weeklyScenario = weeklyReset
-          ? time < weeklyReset ? ` · 若每窗满载约占周额度 16%，累计约 ${step * 16}%`
-            : " · 已跨过本周重置"
-          : "";
+        if (time >= weeklyReset.time) break;
+        const exhaustion = step === count ? " · 满载时预计可在这个窗口结束前用完周额度" : "";
         markers.push({ id: `estimate:${anchor.id}:${step}`, key: anchor.key, time, kind: "estimated",
-          label: `五小时推估${estimateCount > 1 ? ` ${step}/${estimateCount}` : ""} · 已知重置后 ${step * 5} 小时${weeklyScenario}` });
+          label: `五小时推估 ${step}/${count} · 周额度剩余 ${Number(reading.remaining.toFixed(1))}% · 已知重置后 ${step * 5} 小时${exhaustion}` });
       }
     }
   }

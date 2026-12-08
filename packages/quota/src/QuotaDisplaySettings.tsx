@@ -18,8 +18,8 @@ const interpolationChoices = [
 
 const estimateChoices = [
   { value: 0, label: "关闭" },
-  { value: 1, label: "1 条" },
-  { value: 6, label: "6 条" },
+  { value: 1, label: "最多 1 条" },
+  { value: 6, label: "按周余额" },
 ] as const;
 
 const fillChoices = [

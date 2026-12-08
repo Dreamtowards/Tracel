@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {localQuotaDataset,localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
 import {quotaBalanceLabel,quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackName,quotaTrackTitle} from "@tracel/quota/model";
 import {metricSampleAt} from "@tracel/timeline/model";
-import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers} from "../../../packages/quota/src/display";
+import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaNavigationBounds,quotaOverviewMarkers,quotaViewport} from "../../../packages/quota/src/display";
 import {metricSamples} from "../../../packages/timeline/src/metricIndex";
 import {metricOverviewGeometry} from "../../../packages/timeline/src/overview";
 import {quotaCsv, quotaDiagnostic} from "../src/quotaExport";
@@ -50,22 +50,55 @@ test("estimated five-hour slots extend the known reset without appearing in the 
   const row = reading("account", 60);
   row.reading!.windows = [
     {id:"codex:300", name:"Codex · 5 小时", cadence:"fiveHours", remaining:60, resetsAt:at+3_600_000},
-    {id:"codex:10080", name:"Codex · 每周", cadence:"weekly", remaining:80, resetsAt:at+86_400_000},
+    {id:"codex:10080", name:"Codex · 每周", cadence:"weekly", remaining:50, resetsAt:at+2*86_400_000},
   ];
   const data = localQuotaDataset([row], at + 1000);
   const raw = quotaCapture(data), plot = quotaDisplayMetrics(data, raw, false, "linear");
   const display = quotaDisplayFrame(data, raw, true, plot, 6);
   const markers = display.metricMarkers!.filter(marker => marker.kind === "estimated");
   const anchor = (at + 3_600_000) / 1000;
-  assert.deepEqual(markers.map(marker => (marker.time - anchor) / 3600), [5, 10, 15, 20, 25, 30]);
-  assert.match(markers[0].label, /16%/);
-  assert.match(markers[4].label, /已跨过本周重置/);
+  assert.deepEqual(markers.map(marker => (marker.time - anchor) / 3600), [5, 10, 15]);
+  assert.match(markers[0].label, /周额度剩余 50%/);
+  assert.match(markers[2].label, /用完周额度/);
   assert.ok(display.bounds.end > markers.at(-1)!.time);
   assert.ok(!quotaOverviewMarkers(data, display, quotaKey(data.tracks[0].id)).some(marker => marker.label.includes("推估")));
   assert.ok(!quotaCsv([row], at, at+1)?.includes("推估"));
   assert.equal(quotaDisplayFrame(data,raw,true,plot,0).metricMarkers!.filter(marker=>marker.kind==="estimated").length, 0);
   const single = quotaDisplayFrame(data,raw,true,plot,1).metricMarkers!.filter(marker=>marker.kind==="estimated");
   assert.deepEqual(single.map(marker=>marker.time), [anchor + 5 * 3600]);
+});
+
+test("weekly forecast rounds up, stops at the weekly reset, and requires a matching provider and latest window", () => {
+  const row = reading("account", 60);
+  const short = {id:"codex:300", name:"Codex · 5 小时", remaining:0, resetsAt:at+3_600_000};
+  const week = {id:"codex:10080", name:"Codex · 每周", remaining:100, resetsAt:at+2*86_400_000};
+  row.reading!.windows = [short, week];
+  const estimate = (rows: QuotaSnapshot[]) => {
+    const data = localQuotaDataset(rows, at + 1000);
+    return quotaDisplayCapture(data, quotaCapture(data), true, false).metricMarkers!.filter(marker => marker.kind === "estimated");
+  };
+  assert.equal(estimate([row]).length, 6);
+  week.remaining = 51;
+  assert.equal(estimate([row]).length, 4);
+  week.resetsAt = at + 11 * 3_600_000;
+  assert.equal(estimate([row]).length, 1);
+  week.remaining = 0;
+  assert.equal(estimate([row]).length, 0);
+  week.remaining = 50;
+  assert.equal(estimate([{ ...row, provider: "antigravity" }]).length, 0);
+  assert.equal(estimate([row, { ...row, at: at + 500, reading: { ...row.reading!, windows: [short] } }]).length, 0);
+});
+
+test("moving forecast bounds preserve manual view and overview sizes while live follows the clock", () => {
+  const view = { start: 240_000, end: 270_000 };
+  const overview = { start: 90_000, end: 300_000 };
+  const refreshed = { start: 100_000, end: 220_000 };
+  const bounds = quotaNavigationBounds(refreshed, true, view, overview);
+  assert.deepEqual(bounds, { start: overview.start, end: overview.end });
+  assert.deepEqual(quotaViewport(view, bounds, 120_000, false, true), view);
+  const first = quotaViewport(view, { ...refreshed, end: 400_000 }, 140_000, true, true);
+  const next = quotaViewport(view, refreshed, 140_030, true, true);
+  assert.deepEqual(next, { start: first.start + 30, end: first.end + 30 });
 });
 
 test("clock-only frames reuse the curve and index while clipping metrics at each live boundary", () => {

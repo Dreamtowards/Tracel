@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Download, Eraser, Focus, Hand, Info, MousePointer2, PanelRightOpen, Pencil, Radio, RotateCcw, TriangleAlert, X, ZoomIn } from "lucide-react";
-import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, followRange, metricSampleAt, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
+import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, metricSampleAt, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
@@ -11,7 +11,7 @@ import { quotaStatistics } from "./statistics";
 import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel, quotaResetCreditDescription } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
 import { QuotaDisplaySettings, type QuotaDisplayToggle } from "./QuotaDisplaySettings";
-import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
+import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,quotaNavigationBounds,quotaViewport,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
 import "./quota.css";
@@ -111,12 +111,18 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   const [interpolation,setInterpolation]=useState<QuotaInterpolation>(()=>{try{const saved=localStorage.getItem("quota.interpolation");return saved==="step"||saved==="smooth"?saved:"linear";}catch{return "linear";}});
   useEffect(()=>{try{localStorage.setItem("quota.interpolation",interpolation);}catch{/* Optional preference storage. */}},[interpolation]);
   const plot = useMemo(() => quotaDisplayMetrics(dataset, recorded, connectGaps, interpolation), [dataset, recorded, connectGaps, interpolation]);
-  const timelineData = useMemo(() => quotaDisplayFrame(dataset, capture, showFuture, plot, estimateCount), [dataset, capture, showFuture, plot, estimateCount]);
-  const bounds=timelineData.bounds;
-  const [view, setView] = useState(historical ? capture.bounds : capture.initialView ?? capture.bounds);
-  const [overviewRange, setOverviewRange] = useState(bounds);
+  const frame = useMemo(() => quotaDisplayFrame(dataset, capture, showFuture, plot, estimateCount), [dataset, capture, showFuture, plot, estimateCount]);
+  const [following, setFollowing] = useState(!historical);
+  const [requestedView, setRequestedView] = useState(historical ? capture.bounds : capture.initialView ?? capture.bounds);
+  const [requestedOverview, setRequestedOverview] = useState<Range>();
+  const bounds = useMemo(() => quotaNavigationBounds(frame.bounds, showFuture, following ? undefined : requestedView, requestedOverview),
+    [frame.bounds, showFuture, following, requestedView, requestedOverview]);
+  const timelineData = useMemo(() => bounds === frame.bounds ? frame : { ...frame, bounds }, [frame, bounds]);
+  const view = useMemo(() => quotaViewport(requestedView, bounds, capture.bounds.end, following, showFuture),
+    [requestedView, bounds, capture.bounds.end, following, showFuture]);
+  const [initialOverview] = useState(frame.bounds);
+  const overviewRange = requestedOverview ?? initialOverview;
   const overviewBounds = useMemo(() => constrainOverviewRange(overviewRange, view, bounds), [overviewRange, view, bounds]);
-  useEffect(() => { setOverviewRange(overviewBounds); }, [overviewBounds]);
   const [inspector, setInspector] = useState(false);
   const [selection, setSelection] = useState<Range | null>(null);
   const [selectedMetric, setMetric] = useState<MetricKey>(quotaKey(dataset.tracks[0].id));
@@ -132,12 +138,6 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     try { localStorage.setItem(fillDirectionKey, fillDirection); }
     catch { /* The setting still works when browser storage is unavailable. */ }
   }, [fillDirection]);
-  const [following, setFollowing] = useState(!historical);
-  useEffect(() => {
-    setView(current => following
-      ? followRange(current, Math.min(bounds.end,capture.bounds.end+(showFuture?(current.end-current.start)*.3:0)),bounds)
-      : clampRange(current,bounds));
-  }, [bounds.start,bounds.end,capture.bounds.end,following,showFuture]);
   const timelineAppearance=useMemo(()=>({...appearance,currentTime:showFuture}),[showFuture]);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
@@ -171,7 +171,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     const estimateLabel = sample?.gapEstimate ? "缺采估算 · " : sample?.estimated ? "插值估算 · " : "";
     return `${quotaTrackName(item)} · ${value === null ? "缺采 · 此时没有有效读数" : `${estimateLabel}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
   }, [dataset.tracks]);
-  const changeView = useCallback((next: Range) => { setFollowing(false); setView(clampRange(next, bounds)); }, [bounds]);
+  const changeView = useCallback((next: Range) => { setFollowing(false); setRequestedView(clampRange(next, bounds)); }, [bounds]);
   const preset = (seconds: number) => { changeView({ start: view.end - seconds, end: view.end }); setSelection(null); };
   const originMs = Date.parse(capture.epoch);
   const dateValue = historyControls?.day ?? quotaDateKey(originMs + view.start * 1000);
@@ -239,7 +239,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       <p>“跟随”使时间轴停留在最新记录；手动浏览历史时暂停。</p>
       <p>循环箭头标记自动重置，卡片标记重置卡到期。悬停查看具体时间。</p>
       <p>留空表示缺采。{sourceSampledAt === undefined ? "暂无采样" : `最近采样于 ${date((sourceSampledAt - originMs) / 1000)}`}。</p>
-      <p>浅色短虚线从已知五小时重置起，每隔五小时标出一个推估点，{embedded ? "可在右上角显示设置中切换数量" : "右键可切换数量"}。周额度推估按每窗满载约占 16% 的假设计算，未扣除已用额度。</p>
+      <p>浅色短虚线标出已知重置后各五小时窗口的结束时间。Codex 按每周约 6 个满载窗口乘以周剩余比例并向上取整，只显示本周重置前的推估。{embedded ? "可在右上角显示设置中调整。" : "可在时间轴右键菜单中调整。"}</p>
       <p>插值仅用于显示，悬停标注估算；不改变剩余余额、范围统计或数据库。</p>
     </div>
   </div>;
@@ -254,7 +254,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           <div className="tx-separator" />
           <div className="quota-follow-controls">{historical
             ? <button className="tx-text-button quota-follow" onClick={historyControls?.onReturn}><Radio size={14} />返回实时</button>
-            : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); setFollowing(value => !value); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button><QuotaFreshness sampledAt={sourceSampledAt} /></>}</div>
+            : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); if (following) changeView(view); else setFollowing(true); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button><QuotaFreshness sampledAt={sourceSampledAt} /></>}</div>
           </div>
           <div className="quota-header-end">
           {informationTip}
@@ -270,12 +270,12 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
         </header>
         <section className="tx-overview" aria-label="额度总览">
           <div className="tx-overview-heading"><label className="quota-overview-select">总览<select aria-label="总览额度轨道" value={metric} onChange={event => setMetric(event.target.value as MetricKey)}>{dataset.tracks.map(item => <option key={item.id} value={quotaKey(item.id)}>{fullName(dataset.accounts.find(account => account.id === item.accountId)!)} · {quotaTrackName(item)}</option>)}</select><ChevronDown size={13} /></label><span data-quota-overview-range>{quotaRangeLabel(capture.epoch, overviewBounds)} <b>{quotaDuration(overviewBounds.end - overviewBounds.start)}</b></span></div>
-          <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setOverviewRange} view={view} onView={changeView} markers={overviewMarkers} calendar />
+          <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setRequestedOverview} view={view} onView={changeView} markers={overviewMarkers} calendar />
         </section>
         <div className="tx-content">
           <ContextMenu><ContextMenuTrigger asChild><section className="tx-timeline-panel" aria-label="额度主时间轴">
             <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
-            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next) setFollowing(false); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} initialLabelWidth={280}
+            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next && following) changeView(view); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} initialLabelWidth={280}
               renderTrackLabel={row => {
                 const item = row.kind === "group" ? dataset.accounts.find(item => `account:${item.id}` === row.id) : undefined;
                 if (item) {
@@ -331,8 +331,8 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
                 if (value === "0" || value === "1" || value === "6") setEstimateCount(value === "0" ? 0 : value === "1" ? 1 : 6);
               }}>
                 <ContextMenuRadioItem value="0" disabled={!showFuture}>仅显示已知重置</ContextMenuRadioItem>
-                <ContextMenuRadioItem value="1" disabled={!showFuture}>再加 1 条推估线</ContextMenuRadioItem>
-                <ContextMenuRadioItem value="6" disabled={!showFuture}>再加 6 条推估线</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="1" disabled={!showFuture}>最多显示 1 条推估线</ContextMenuRadioItem>
+                <ContextMenuRadioItem value="6" disabled={!showFuture}>按周剩余额度推估</ContextMenuRadioItem>
               </ContextMenuRadioGroup>
               <ContextMenuLabel className="ui-context-label">全部轨道 · 读数连接</ContextMenuLabel>
               <ContextMenuRadioGroup value={interpolation} onValueChange={value=>{if(value==="step"||value==="linear"||value==="smooth")setInterpolation(value);}}>
