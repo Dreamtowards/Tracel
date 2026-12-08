@@ -995,8 +995,8 @@ export function TimeGrid({
                             style={{
                               top: `min(${topPct}%, 100% - ${MIN_EVENT_CARD_HEIGHT}px)`,
                               height: `max(${MIN_EVENT_CARD_HEIGHT}px, ${heightPct}%${eventStyle === "solid" && seg.isEndSegment ? " - 2px" : ""})`,
-                              left: `calc(${seg.leftPct}% + 2px)`,
-                              width: `calc(${seg.widthPct}% - 4px)`,
+                              left: `calc(var(--cal-event-area-width) * ${seg.leftPct / 100} + 2px)`,
+                              width: `calc(var(--cal-event-area-width) * ${seg.widthPct / 100} - 4px)`,
                               zIndex: 5 + seg.col,
                               ["--ev-color" as string]: color,
                               ["--ev-orig-color" as string]: origDisplayColor,
@@ -1305,7 +1305,7 @@ function DragGhost({
         top: `min(${topPct}%, 100% - ${minHeight}px)`,
         height: `max(${minHeight}px, ${heightPct}%${eventStyle === "solid" ? " - 2px" : ""})`,
         left: "2px",
-        width: "calc(100% - 4px)",
+        width: "calc(var(--cal-event-area-width) - 4px)",
         ["--ev-color" as string]: color,
         ["--ev-fg" as string]: eventStyle === "solid" ? getContrastTextColor(color) : undefined,
       }}
