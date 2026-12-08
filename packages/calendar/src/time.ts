@@ -1,13 +1,27 @@
 import type { ExpandedEventInstance } from "./model";
 
-export function snapCalendarMinute(minute: number, direction: "floor" | "ceil" | "round") {
-  return Math.max(0, Math.min(1440, Math[direction](minute / 15) * 15));
+export type CalendarDragStep = 1 | 5 | 15;
+
+export function calendarDragStep({ ctrlKey, shiftKey }: { ctrlKey: boolean; shiftKey: boolean }): CalendarDragStep {
+  if (ctrlKey) return 1;
+  return shiftKey ? 5 : 15;
 }
 
-export function getCreationMinuteRange(anchorMinute: number, currentMinute: number) {
-  const startMinute = Math.min(anchorMinute, currentMinute);
-  const endMinute = Math.max(startMinute + 15, anchorMinute, currentMinute);
-  return { startMinute, endMinute };
+export function snapCalendarMinute(minute: number, direction: "floor" | "ceil" | "round", step: CalendarDragStep = 15) {
+  return Math.max(0, Math.min(1440, Math[direction](minute / step) * step));
+}
+
+export function getCreationMinuteRange(anchorMinute: number, currentMinute: number, step: CalendarDragStep = 15) {
+  if (currentMinute < anchorMinute) {
+    return {
+      startMinute: Math.min(currentMinute, snapCalendarMinute(anchorMinute - 1, "floor", step)),
+      endMinute: anchorMinute,
+    };
+  }
+  return {
+    startMinute: anchorMinute,
+    endMinute: Math.max(currentMinute, snapCalendarMinute(anchorMinute + 1, "ceil", step)),
+  };
 }
 
 export interface ZonedDateTimeParts {
@@ -274,12 +288,8 @@ export function splitInstanceByDays<T extends Pick<ExpandedEventInstance, "isAll
     if (instance.endMs <= dayStart || instance.startMs >= dayEnd) continue;
     const clippedStart = Math.max(instance.startMs, dayStart);
     const clippedEnd = Math.min(instance.endMs, dayEnd);
-    const dayMinutes = Math.max(1, (dayEnd - dayStart) / 60_000);
-    const startMinute = Math.max(0, ((clippedStart - dayStart) / (dayEnd - dayStart)) * dayMinutes);
-    const endMinute = Math.min(
-      dayMinutes,
-      Math.max(startMinute + 15, ((clippedEnd - dayStart) / (dayEnd - dayStart)) * dayMinutes),
-    );
+    const startMinute = (clippedStart - dayStart) / 60_000;
+    const endMinute = (clippedEnd - dayStart) / 60_000;
     segments.push({
       instance,
       dateKey,

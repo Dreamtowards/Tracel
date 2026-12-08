@@ -999,6 +999,29 @@
 .cal-creation-preview {
   pointer-events: auto;
 }
+.cal-drag-readout {
+  position: fixed;
+  z-index: 110;
+  visibility: hidden;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: max-content;
+  padding: 3px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--surface-elevated, #1c1c20);
+  color: var(--text-secondary, #b4b4be);
+  font: 11px/1.35 var(--font-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+.cal-drag-readout strong {
+  color: var(--text, #ededf0);
+  font-weight: 500;
+}
 
 .cal-event-content {
   box-sizing: border-box;
@@ -1026,7 +1049,7 @@
   line-height: 1;
 }
 .cal-event.is-compact .cal-resize-handle {
-  height: 4px;
+  height: min(4px, 30%);
 }
 .cal-event-title-row {
   display: flex;
@@ -1103,7 +1126,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  height: 6px;
+  height: min(6px, 30%);
   cursor: ns-resize;
   z-index: 3;
 }

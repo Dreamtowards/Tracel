@@ -6,6 +6,7 @@ import {
   adjustHexColor,
   allDayExclusiveToInclusive,
   allDayInclusiveToExclusive,
+  calendarDragStep,
   formatClock,
   formatDurationShort,
   formatHourLabel,
@@ -39,6 +40,25 @@ test("creation ranges keep the initial 15 minutes, match a drag back to its anch
   assert.deepEqual(getCreationMinuteRange(540, 630), { startMinute: 540, endMinute: 630 });
   assert.deepEqual(getCreationMinuteRange(540, 510), { startMinute: 510, endMinute: 540 });
   assert.deepEqual(getCreationMinuteRange(1425, 1440), { startMinute: 1425, endMinute: 1440 });
+});
+
+test("drag modifiers choose a finer grid or use Ctrl's one-minute step when combined", () => {
+  assert.equal(calendarDragStep({ shiftKey: false, ctrlKey: false }), 15);
+  assert.equal(calendarDragStep({ shiftKey: true, ctrlKey: false }), 5);
+  assert.equal(calendarDragStep({ shiftKey: false, ctrlKey: true }), 1);
+  assert.equal(calendarDragStep({ shiftKey: true, ctrlKey: true }), 1);
+  assert.equal(snapCalendarMinute(607.4, "ceil", 5), 610);
+  assert.equal(snapCalendarMinute(607.4, "ceil", 1), 608);
+  assert.equal(snapCalendarMinute(607.4, "floor", 1), 607);
+  assert.equal(snapCalendarMinute(607.6, "round", 1), 608);
+});
+
+test("fine creation keeps the anchored edge and clips the minimum at midnight", () => {
+  assert.deepEqual(getCreationMinuteRange(601, 601, 1), { startMinute: 601, endMinute: 602 });
+  assert.deepEqual(getCreationMinuteRange(601, 605, 5), { startMinute: 601, endMinute: 605 });
+  assert.deepEqual(getCreationMinuteRange(601, 600, 5), { startMinute: 600, endMinute: 601 });
+  assert.deepEqual(getCreationMinuteRange(1439, 1440, 15), { startMinute: 1439, endMinute: 1440 });
+  assert.deepEqual(getCreationMinuteRange(1, 0, 15), { startMinute: 0, endMinute: 1 });
 });
 
 const cal: CalendarSource = {
@@ -154,6 +174,14 @@ test("splitInstanceByDays splits cross-midnight timed events accurately", () => 
   assert.equal(segs[1].endMinute, 120);
   assert.equal(segs[1].isStartSegment, false);
   assert.equal(segs[1].isEndSegment, true);
+});
+
+test("splitInstanceByDays preserves one-minute timed segments", () => {
+  const startMs = Date.UTC(2026, 11, 3, 10, 7);
+  const inst = makeInstance({ startMs, endMs: startMs + 60_000 });
+  const [segment] = splitInstanceByDays(inst, ["2026-12-03"], "UTC");
+  assert.equal(segment?.startMinute, 607);
+  assert.equal(segment?.endMinute, 608);
 });
 
 test("layoutAllDayBars packs multi-day spans and marks week boundary continuations", () => {

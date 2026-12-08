@@ -36,3 +36,14 @@ test("layoutDaySegments places overlapping events side-by-side and non-overlappi
   assert.ok(byId.get("a")!.widthPct >= 80);
   assert.equal(byId.get("c")!.leftPct + byId.get("c")!.widthPct, 100);
 });
+
+test("minimum card height leaves adjacent short events selectable without changing their times", () => {
+  const positioned = layoutDaySegments([
+    seg("before-midnight", 1435, 1436),
+    seg("last-minute", 1439, 1440),
+  ], 4);
+  assert.deepEqual(positioned.map(({ col, startMinute, endMinute }) => [col, startMinute, endMinute]), [
+    [0, 1435, 1436],
+    [1, 1439, 1440],
+  ]);
+});

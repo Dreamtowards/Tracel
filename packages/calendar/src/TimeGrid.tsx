@@ -8,7 +8,8 @@ import {
   ContextMenuTrigger,
 } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { Check, Pencil, Repeat, RotateCcw, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEventHandler, type ReactNode, type Ref } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEventHandler, type ReactNode, type Ref } from "react";
+import { DragTimeReadout } from "./DragTimeReadout";
 import type { EventAnchorRect } from "./EventFields";
 import { layoutDaySegments } from "./layout";
 import { useCalendarPrivacy } from "./CalendarPrivacy";
@@ -16,6 +17,7 @@ import { EVENT_COLORS, type EventCardStyle, type EventDraft, type ExpandedEventI
 import {
   addDaysToDateKey,
   adjustHexColor,
+  calendarDragStep,
   clampHourHeight,
   clampVisibleDays,
   formatClock,
@@ -31,13 +33,17 @@ import {
   snapCalendarMinute,
   splitInstanceByDays,
   zonedPartsToUtcMs,
+  type CalendarDragStep,
   type DayTimedSegment,
 } from "./time";
 
 const ALL_DAY_ROW_HEIGHT = 24;
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const MIN_EVENT_CARD_HEIGHT = 8;
 
-type DragState =
+type DragPointer = { clientX: number; clientY: number; step: CalendarDragStep };
+
+type DragState = DragPointer & (
   | {
       mode: "create";
       pointerId: number;
@@ -65,7 +71,7 @@ type DragState =
       downX: number;
       downY: number;
       offsetMinutes: number;
-      durationMinutes: number;
+      segmentOffsetMs: number;
       previewCol: number;
       previewStartMinute: number;
       active: boolean;
@@ -78,7 +84,7 @@ type DragState =
       dateKey: string;
       startMinute: number;
       previewEndMinute: number;
-      origDayEndMs: number;
+      offsetMinutes: number;
       active: boolean;
       downY: number;
     }
@@ -90,10 +96,15 @@ type DragState =
       dateKey: string;
       endMinute: number;
       previewStartMinute: number;
-      origDayStartMs: number;
+      offsetMinutes: number;
       active: boolean;
       downY: number;
-    };
+    }
+);
+
+function dragPointer(event: Pick<PointerEvent, "clientX" | "clientY" | "ctrlKey" | "shiftKey">): DragPointer {
+  return { clientX: event.clientX, clientY: event.clientY, step: calendarDragStep(event) };
+}
 
 function toAnchorRect(el: HTMLElement): EventAnchorRect {
   const r = el.getBoundingClientRect();
@@ -118,9 +129,12 @@ function minuteToUtcMs(dateKey: string, minute: number, viewerTz: string): numbe
 }
 
 function formatTimeRange(startMs: number, endMs: number, tz: string, use24Hour: boolean): string {
-  const s = getZonedParts(startMs, tz);
-  const e = getZonedParts(endMs, tz);
-  return `${formatClock(s.hour, s.minute, use24Hour)} – ${formatClock(e.hour, e.minute, use24Hour)}`;
+  return `${formatTimeAt(startMs, tz, use24Hour)} – ${formatTimeAt(endMs, tz, use24Hour)}`;
+}
+
+function formatTimeAt(ms: number, tz: string, use24Hour: boolean): string {
+  const { hour, minute } = getZonedParts(ms, tz);
+  return formatClock(hour, minute, use24Hour);
 }
 
 function formatCompactMinute(minute: number, use24Hour: boolean): string {
@@ -227,7 +241,7 @@ export function TimeGrid({
   const gridColsRef = useRef<HTMLDivElement>(null);
   const didAutoScrollRef = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
-  const creationGhostRef = useRef<HTMLDivElement>(null);
+  const dragGhostRef = useRef<HTMLDivElement>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [isPanSettling, setIsPanSettling] = useState(false);
   const panRef = useRef<{
@@ -400,20 +414,42 @@ export function TimeGrid({
     }
     const positioned = new Map<string, ReturnType<typeof layoutDaySegments>>();
     for (const [key, segs] of map.entries()) {
-      positioned.set(key, layoutDaySegments(segs));
+      positioned.set(key, layoutDaySegments(segs, MIN_EVENT_CARD_HEIGHT * 60 / hourHeight));
     }
     return positioned;
-  }, [instances, renderDateKeys, viewerTz]);
+  }, [hourHeight, instances, renderDateKeys, viewerTz]);
 
-  const movedCreationRange = (moving: Extract<DragState, { mode: "move-creation" }>) => {
-    const startMs = minuteToUtcMs(renderDateKeys[moving.previewCol]!, moving.previewStartMinute, viewerTz) - moving.segmentOffsetMs;
-    return { startMs, endMs: startMs + moving.draft.endMs - moving.draft.startMs };
+  const getDragTimeRange = (current: DragState) => {
+    switch (current.mode) {
+      case "create": {
+        const dateKey = renderDateKeys[current.col];
+        if (!dateKey) return null;
+        const { startMinute, endMinute } = getCreationMinuteRange(current.anchorMinute, current.currentMinute, current.step);
+        return { startMs: minuteToUtcMs(dateKey, startMinute, viewerTz), endMs: minuteToUtcMs(dateKey, endMinute, viewerTz) };
+      }
+      case "move":
+      case "move-creation": {
+        const original = current.mode === "move" ? current.instance : current.draft;
+        const dateKey = renderDateKeys[current.previewCol];
+        if (!dateKey) return null;
+        const startMs = minuteToUtcMs(dateKey, current.previewStartMinute, viewerTz) - current.segmentOffsetMs;
+        return { startMs, endMs: startMs + original.endMs - original.startMs };
+      }
+      case "resize-start":
+        return { startMs: minuteToUtcMs(current.dateKey, current.previewStartMinute, viewerTz), endMs: current.instance.endMs };
+      case "resize-end":
+        return { startMs: current.instance.startMs, endMs: minuteToUtcMs(current.dateKey, current.previewEndMinute, viewerTz) };
+    }
   };
-  const displayedCreation = drag?.mode === "move-creation" && drag.active
-    ? { ...drag.draft, ...movedCreationRange(drag) }
+  const dragTimeRange = drag && (drag.mode === "create" || drag.active) ? getDragTimeRange(drag) : null;
+  const displayedCreation = drag?.mode === "move-creation" && dragTimeRange
+    ? { ...drag.draft, ...dragTimeRange }
     : creationPreview;
   const creationSegments = displayedCreation
     ? splitInstanceByDays(displayedCreation, renderDateKeys, viewerTz)
+    : [];
+  const movedSegments = drag?.mode === "move" && dragTimeRange
+    ? splitInstanceByDays({ isAllDay: false, ...dragTimeRange }, renderDateKeys, viewerTz)
     : [];
   const previewColor = creationPreview?.colorOverride ?? creationColor;
   const displayedCreationColor = eventStyle === "solid"
@@ -432,15 +468,16 @@ export function TimeGrid({
     [intlLocale, visibleDays === 1],
   );
 
-  const pointerToSlot = (clientX: number, clientY: number) => {
+  const renderDayCount = renderDateKeys.length;
+  const pointerToSlot = useCallback((clientX: number, clientY: number) => {
     const el = gridColsRef.current;
     if (!el) return { col: 0, minute: 540 };
     const rect = el.getBoundingClientRect();
-    const colFloat = ((clientX - rect.left) / Math.max(1, rect.width)) * renderDateKeys.length;
-    const col = Math.max(0, Math.min(renderDateKeys.length - 1, Math.floor(colFloat)));
+    const colFloat = ((clientX - rect.left) / Math.max(1, rect.width)) * renderDayCount;
+    const col = Math.max(0, Math.min(renderDayCount - 1, Math.floor(colFloat)));
     const minuteFloat = ((clientY - rect.top) / Math.max(1, rect.height)) * 1440;
     return { col, minute: minuteFloat };
-  };
+  }, [renderDayCount]);
 
   const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !gridColsRef.current) return;
@@ -448,30 +485,34 @@ export function TimeGrid({
     if (!gridColsRef.current.contains(e.target as Node)) return;
     if ((e.target as HTMLElement).closest(".cal-event")) return;
     const { col, minute } = pointerToSlot(e.clientX, e.clientY);
-    const snappedAnchor = Math.min(1425, snapCalendarMinute(minute, "floor"));
+    const pointer = dragPointer(e);
+    const snappedAnchor = Math.min(1440 - pointer.step, snapCalendarMinute(minute, "floor", pointer.step));
     gridColsRef.current.setPointerCapture(e.pointerId);
     setDrag({
+      ...pointer,
       mode: "create",
       pointerId: e.pointerId,
       col,
       anchorMinute: snappedAnchor,
-      currentMinute: Math.min(1440, snappedAnchor + 15),
+      currentMinute: snappedAnchor + pointer.step,
     });
   };
 
-  const updateDrag = (drag: DragState, e: React.PointerEvent<HTMLDivElement>): DragState => {
-    const { col, minute } = pointerToSlot(e.clientX, e.clientY);
+  const updateDrag = useCallback((previous: DragState, pointer: DragPointer): DragState => {
+    const drag = { ...previous, ...pointer };
+    const { clientX, clientY, step } = drag;
+    const { col, minute } = pointerToSlot(clientX, clientY);
     if (drag.mode === "create") {
       return {
         ...drag,
-        currentMinute: snapCalendarMinute(minute, minute >= drag.anchorMinute ? "ceil" : "floor"),
+        currentMinute: snapCalendarMinute(minute, minute >= drag.anchorMinute ? "ceil" : "floor", step),
       };
     }
     if (drag.mode === "move" || drag.mode === "move-creation") {
-      const dist = Math.hypot(e.clientX - drag.downX, e.clientY - drag.downY);
-      const active = drag.active || dist > 4;
+      const dist = Math.hypot(clientX - drag.downX, clientY - drag.downY);
+      const active = drag.active || dist > (step === 1 ? 0.5 : 4);
       const rawStart = minute - drag.offsetMinutes;
-      const snappedStart = Math.min(1425, snapCalendarMinute(rawStart, "round"));
+      const snappedStart = Math.min(1440 - step, snapCalendarMinute(rawStart, "round", step));
       return {
         ...drag,
         active,
@@ -479,90 +520,82 @@ export function TimeGrid({
         previewStartMinute: snappedStart,
       };
     }
+    const active = drag.active || Math.abs(clientY - drag.downY) > (step === 1 ? 0.5 : 1);
+    const boundaryMinute = minute - drag.offsetMinutes;
     if (drag.mode === "resize-end") {
-      const active = drag.active || Math.abs(e.clientY - drag.downY) > 1;
-      const nextEnd = Math.max(drag.startMinute + 15, snapCalendarMinute(minute, "ceil"));
+      const minimumEnd = snapCalendarMinute(drag.startMinute + 1, "ceil", step);
+      const nextEnd = Math.max(minimumEnd, snapCalendarMinute(boundaryMinute, "ceil", step));
       return { ...drag, active, previewEndMinute: nextEnd };
     }
-    const active = drag.active || Math.abs(e.clientY - drag.downY) > 1;
-    const nextStart = Math.min(drag.endMinute - 15, snapCalendarMinute(minute, "floor"));
+    const maximumStart = snapCalendarMinute(drag.endMinute - 1, "floor", step);
+    const nextStart = Math.min(maximumStart, snapCalendarMinute(boundaryMinute, "floor", step));
     return { ...drag, active, previewStartMinute: nextStart };
-  };
+  }, [pointerToSlot]);
+
+  const dragging = drag !== null;
+  useLayoutEffect(() => {
+    if (!dragging) return;
+    const onModifier = (event: KeyboardEvent) => {
+      if (event.key !== "Control" && event.key !== "Shift") return;
+      const step = calendarDragStep(event);
+      setDrag((previous) => previous && step !== previous.step
+        ? updateDrag(previous, { clientX: previous.clientX, clientY: previous.clientY, step })
+        : previous);
+    };
+    window.addEventListener("keydown", onModifier);
+    window.addEventListener("keyup", onModifier);
+    return () => {
+      window.removeEventListener("keydown", onModifier);
+      window.removeEventListener("keyup", onModifier);
+    };
+  }, [dragging, updateDrag]);
 
   const handleGridPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (drag) setDrag(updateDrag(drag, e));
+    if (drag?.pointerId !== e.pointerId) return;
+    const pointer = dragPointer(e);
+    setDrag((previous) => previous && updateDrag(previous, pointer));
   };
 
   const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!drag) return;
+    if (drag?.pointerId !== e.pointerId) return;
     if (gridColsRef.current?.hasPointerCapture(e.pointerId)) {
       gridColsRef.current.releasePointerCapture(e.pointerId);
     }
     setDrag(null);
     if (e.type === "pointercancel") return;
-    const current = updateDrag(drag, e);
+    const current = updateDrag(drag, dragPointer(e));
+
+    if (current.mode !== "create" && !current.active) {
+      if (current.mode === "move") onOpenEvent(current.instance, current.anchorRect);
+      else if (current.mode !== "move-creation") onOpenEvent(current.instance);
+      return;
+    }
+    const range = getDragTimeRange(current);
+    if (!range || range.endMs <= range.startMs) return;
+    const { startMs, endMs } = range;
 
     if (current.mode === "create") {
       const dateKey = renderDateKeys[current.col];
-      if (!dateKey) return;
-      const { startMinute, endMinute } = getCreationMinuteRange(current.anchorMinute, current.currentMinute);
-      const startMs = minuteToUtcMs(dateKey, startMinute, viewerTz);
-      const endMs = minuteToUtcMs(dateKey, endMinute, viewerTz);
+      const ghost = dragGhostRef.current;
+      if (!dateKey || !ghost) return;
       onCreateRange({
         isAllDay: false,
         startMs,
         endMs,
         startDate: dateKey,
         endDate: addDaysToDateKey(dateKey, 1),
-      }, toAnchorRect(creationGhostRef.current!));
+      }, toAnchorRect(ghost));
       return;
     }
 
     if (current.mode === "move-creation") {
-      if (current.active) {
-        const { startMs, endMs } = movedCreationRange(current);
-        onMoveCreation?.(startMs, endMs, toAnchorRect(creationGhostRef.current!));
-      }
+      const ghost = dragGhostRef.current;
+      if (ghost) onMoveCreation?.(startMs, endMs, toAnchorRect(ghost));
       return;
     }
 
-    if (current.mode === "move") {
-      if (!current.active) {
-        onOpenEvent(current.instance, current.anchorRect);
-        return;
-      }
-      const targetDateKey = renderDateKeys[current.previewCol];
-      if (!targetDateKey) return;
-      const nextStartMs = minuteToUtcMs(targetDateKey, current.previewStartMinute, viewerTz);
-      const origDurationMs = Math.max(900_000, current.instance.endMs - current.instance.startMs);
-      const nextEndMs = nextStartMs + origDurationMs;
-      if (nextStartMs !== current.instance.startMs) {
-        onMoveOrResize(current.instance, nextStartMs, nextEndMs);
-      }
-      return;
-    }
-
-    if (current.mode === "resize-end") {
-      if (!current.active) {
-        onOpenEvent(current.instance);
-        return;
-      }
-      const nextEndMs = minuteToUtcMs(current.dateKey, current.previewEndMinute, viewerTz);
-      if (nextEndMs > current.instance.startMs && nextEndMs !== current.instance.endMs) {
-        onMoveOrResize(current.instance, current.instance.startMs, nextEndMs);
-      }
-      return;
-    }
-
-    if (current.mode === "resize-start") {
-      if (!current.active) {
-        onOpenEvent(current.instance);
-        return;
-      }
-      const nextStartMs = minuteToUtcMs(current.dateKey, current.previewStartMinute, viewerTz);
-      if (nextStartMs < current.instance.endMs && nextStartMs !== current.instance.startMs) {
-        onMoveOrResize(current.instance, nextStartMs, current.instance.endMs);
-      }
+    if (startMs !== current.instance.startMs || endMs !== current.instance.endMs) {
+      onMoveOrResize(current.instance, startMs, endMs);
     }
   };
 
@@ -904,6 +937,9 @@ export function TimeGrid({
               onPointerMove={handleGridPointerMove}
               onPointerUp={finishDrag}
               onPointerCancel={finishDrag}
+              onLostPointerCapture={(e) => {
+                setDrag((current) => current?.pointerId === e.pointerId ? null : current);
+              }}
             >
               <div className="cal-hour-lines" aria-hidden="true">
                 {HOURS.map((hour) => (
@@ -935,7 +971,7 @@ export function TimeGrid({
                         : origColor;
                     const readOnly = seg.instance.calendar.readOnly;
                     const topPct = (seg.startMinute / 1440) * 100;
-                    const heightPct = Math.max(1.04, ((seg.endMinute - seg.startMinute) / 1440) * 100);
+                    const heightPct = ((seg.endMinute - seg.startMinute) / 1440) * 100;
                     const durationMins = seg.endMinute - seg.startMinute;
                     const { segHeightPx, isCompact, isTiny, isTall, showTwoLineTime } =
                       getEventCardLayoutFlags(durationMins, hourHeight);
@@ -957,11 +993,8 @@ export function TimeGrid({
                             tabIndex={0}
                             className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}${isOverlapping ? " is-overlapping" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}`}
                             style={{
-                              top: `${topPct}%`,
-                              height:
-                                eventStyle === "solid" && seg.isEndSegment
-                                  ? `calc(${heightPct}% - 2px)`
-                                  : `${heightPct}%`,
+                              top: `min(${topPct}%, 100% - ${MIN_EVENT_CARD_HEIGHT}px)`,
+                              height: `max(${MIN_EVENT_CARD_HEIGHT}px, ${heightPct}%${eventStyle === "solid" && seg.isEndSegment ? " - 2px" : ""})`,
                               left: `calc(${seg.leftPct}% + 2px)`,
                               width: `calc(${seg.widthPct}% - 4px)`,
                               zIndex: 5 + seg.col,
@@ -987,16 +1020,17 @@ export function TimeGrid({
                           const { minute } = pointerToSlot(e.clientX, e.clientY);
                           gridColsRef.current?.setPointerCapture(e.pointerId);
                           setDrag({
+                            ...dragPointer(e),
                             mode: "move",
                             pointerId: e.pointerId,
                             instance: seg.instance,
                             anchorRect,
                             downX: e.clientX,
                             downY: e.clientY,
-                            offsetMinutes: Math.max(0, minute - seg.startMinute),
-                            durationMinutes: Math.max(15, seg.endMinute - seg.startMinute),
+                            offsetMinutes: minute - seg.startMinute,
+                            segmentOffsetMs: Math.max(0, localDayStartMs(dateKey, viewerTz) - seg.instance.startMs),
                             previewCol: colIdx,
-                            previewStartMinute: Math.round(seg.startMinute / 15) * 15,
+                            previewStartMinute: Math.round(seg.startMinute),
                             active: false,
                           });
                         }}
@@ -1007,16 +1041,18 @@ export function TimeGrid({
                             onPointerDown={(e) => {
                               if (e.button !== 0) return;
                               e.stopPropagation();
+                              const { minute } = pointerToSlot(e.clientX, e.clientY);
                               gridColsRef.current?.setPointerCapture(e.pointerId);
                               setDrag({
+                                ...dragPointer(e),
                                 mode: "resize-start",
                                 pointerId: e.pointerId,
                                 instance: seg.instance,
                                 col: colIdx,
                                 dateKey,
-                                endMinute: Math.round(seg.endMinute),
-                                previewStartMinute: Math.round(seg.startMinute / 15) * 15,
-                                origDayStartMs: localDayStartMs(dateKey, viewerTz),
+                                endMinute: Math.floor(seg.endMinute),
+                                previewStartMinute: Math.round(seg.startMinute),
+                                offsetMinutes: minute - seg.startMinute,
                                 active: false,
                                 downY: e.clientY,
                               });
@@ -1055,16 +1091,18 @@ export function TimeGrid({
                             onPointerDown={(e) => {
                               if (e.button !== 0) return;
                               e.stopPropagation();
+                              const { minute } = pointerToSlot(e.clientX, e.clientY);
                               gridColsRef.current?.setPointerCapture(e.pointerId);
                               setDrag({
+                                ...dragPointer(e),
                                 mode: "resize-end",
                                 pointerId: e.pointerId,
                                 instance: seg.instance,
                                 col: colIdx,
                                 dateKey,
-                                startMinute: Math.round(seg.startMinute),
-                                previewEndMinute: Math.round(seg.endMinute / 15) * 15,
-                                origDayEndMs: localDayEndMs(dateKey, viewerTz),
+                                startMinute: Math.ceil(seg.startMinute),
+                                previewEndMinute: Math.round(seg.endMinute),
+                                offsetMinutes: minute - seg.endMinute,
                                 active: false,
                                 downY: e.clientY,
                               });
@@ -1079,8 +1117,8 @@ export function TimeGrid({
 
                   {drag?.mode === "create" && drag.col === colIdx && (
                     <DragGhost
-                      anchorRef={creationGhostRef}
-                      {...getCreationMinuteRange(drag.anchorMinute, drag.currentMinute)}
+                      anchorRef={dragGhostRef}
+                      {...getCreationMinuteRange(drag.anchorMinute, drag.currentMinute, drag.step)}
                       title={t("New event")}
                       color={
                         eventStyle === "solid"
@@ -1096,7 +1134,7 @@ export function TimeGrid({
                   {creationSegments.filter((seg) => seg.dateKey === dateKey).map((seg) => (
                     <DragGhost
                       key={`creation-${dateKey}`}
-                      anchorRef={drag?.mode === "move-creation" && drag.previewCol === colIdx ? creationGhostRef : undefined}
+                      anchorRef={drag?.mode === "move-creation" && drag.previewCol === colIdx ? dragGhostRef : undefined}
                       onPointerDown={onMoveCreation ? (e) => {
                         if (e.button !== 0) return;
                         e.stopPropagation();
@@ -1104,6 +1142,7 @@ export function TimeGrid({
                         const { minute } = pointerToSlot(e.clientX, e.clientY);
                         gridColsRef.current!.setPointerCapture(e.pointerId);
                         setDrag({
+                          ...dragPointer(e),
                           mode: "move-creation",
                           pointerId: e.pointerId,
                           draft: seg.instance,
@@ -1126,10 +1165,12 @@ export function TimeGrid({
                     />
                   ))}
 
-                  {drag?.mode === "move" && drag.active && drag.previewCol === colIdx && (
+                  {drag?.mode === "move" && movedSegments.filter((seg) => seg.dateKey === dateKey).map((seg) => (
                     <DragGhost
-                      startMinute={drag.previewStartMinute}
-                      endMinute={Math.min(1440, drag.previewStartMinute + drag.durationMinutes)}
+                      key={`move-${dateKey}`}
+                      anchorRef={drag.previewCol === colIdx ? dragGhostRef : undefined}
+                      startMinute={seg.startMinute}
+                      endMinute={seg.endMinute}
                       title={drag.instance.event.title}
                       color={
                         eventStyle === "solid"
@@ -1144,10 +1185,11 @@ export function TimeGrid({
                       eventStyle={eventStyle}
                       use24Hour={use24Hour}
                     />
-                  )}
+                  ))}
 
                   {drag?.mode === "resize-end" && drag.active && drag.col === colIdx && (
                     <DragGhost
+                      anchorRef={dragGhostRef}
                       startMinute={drag.startMinute}
                       endMinute={drag.previewEndMinute}
                       title={drag.instance.event.title}
@@ -1168,6 +1210,7 @@ export function TimeGrid({
 
                   {drag?.mode === "resize-start" && drag.active && drag.col === colIdx && (
                     <DragGhost
+                      anchorRef={dragGhostRef}
                       startMinute={drag.previewStartMinute}
                       endMinute={drag.endMinute}
                       title={drag.instance.event.title}
@@ -1210,6 +1253,16 @@ export function TimeGrid({
           )}
         </div>
       </div>
+      {drag && dragTimeRange && dragTimeRange.endMs > dragTimeRange.startMs && (
+        <DragTimeReadout
+          anchorRef={dragGhostRef}
+          scrollRef={scrollRef}
+          time={drag.mode === "resize-start" || drag.mode === "resize-end"
+            ? formatTimeAt(drag.mode === "resize-start" ? dragTimeRange.startMs : dragTimeRange.endMs, viewerTz, use24Hour)
+            : formatTimeRange(dragTimeRange.startMs, dragTimeRange.endMs, viewerTz, use24Hour)}
+          duration={t("{count} min", { count: Math.ceil((dragTimeRange.endMs - dragTimeRange.startMs) / 60_000) })}
+        />
+      )}
     </div>
   );
 }
@@ -1237,7 +1290,8 @@ function DragGhost({
 }) {
   const { text } = useCalendarPrivacy();
   const topPct = (startMinute / 1440) * 100;
-  const heightPct = Math.max(1.04, ((endMinute - startMinute) / 1440) * 100);
+  const heightPct = ((endMinute - startMinute) / 1440) * 100;
+  const minHeight = onPointerDown ? MIN_EVENT_CARD_HEIGHT : 2;
   const { isCompact, isTiny, isTall, showTwoLineTime } = getEventCardLayoutFlags(
     endMinute - startMinute,
     hourHeight,
@@ -1248,8 +1302,8 @@ function DragGhost({
       className={`cal-event cal-drag-ghost${onPointerDown ? " cal-creation-preview" : ""}${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}`}
       onPointerDown={onPointerDown}
       style={{
-        top: `${topPct}%`,
-        height: eventStyle === "solid" ? `calc(${heightPct}% - 2px)` : `${heightPct}%`,
+        top: `min(${topPct}%, 100% - ${minHeight}px)`,
+        height: `max(${minHeight}px, ${heightPct}%${eventStyle === "solid" ? " - 2px" : ""})`,
         left: "2px",
         width: "calc(100% - 4px)",
         ["--ev-color" as string]: color,

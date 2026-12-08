@@ -18,6 +18,7 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Previous period": "上一周期",
   "Next period": "下一周期",
   "New event": "新建日程",
+  "{count} min": "{count} 分钟",
   "Edit event": "编辑日程",
   "All-day": "全天",
   "Title": "标题",
