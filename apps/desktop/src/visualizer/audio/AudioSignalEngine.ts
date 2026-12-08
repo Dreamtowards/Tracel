@@ -102,10 +102,10 @@ export class AudioSignalEngine {
       rms / (this.rmsBase + 0.012),
       bass / (this.bassBase + 0.025),
     );
-    const fluxSpike = flux > Math.max(0.11, this.fluxBase * 1.45);
-    if ((fluxSpike || contrast > 1.32) && (rms > 0.006 || bass > 0.06)) {
+    const fluxSpike = flux > Math.max(0.06, this.fluxBase * 1.32);
+    if ((fluxSpike || contrast > 1.18) && (rms > 0.004 || bass > 0.045)) {
       const strength = clamp01(
-        0.3 + 0.45 * flux + 0.35 * clamp01((contrast - 1.15) / 1.4),
+        0.28 + 0.55 * flux + 0.42 * clamp01((contrast - 1.12) / 1.25),
       );
       this.pendingOnset = Math.max(this.pendingOnset, strength);
     }

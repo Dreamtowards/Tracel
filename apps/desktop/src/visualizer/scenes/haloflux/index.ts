@@ -108,6 +108,16 @@ class HalofluxInstance implements SceneInstance<HalofluxParams> {
 
   private updateBeat(dt: number, audio: AudioSignalFrame, params: HalofluxParams) {
     if (!this.geo) return;
+    if (audio.active) {
+      if (audio.audible && audio.onset > 0) {
+        this.dataRing.onAudioOnset(audio.onset, params);
+        this.innerWeb.onAudioOnset(audio.onset, this.geo, this.dataRing.ringRot, params);
+        this.outerField.onAudioOnset(audio.onset, this.geo, this.dataRing.ringRot, params);
+      }
+      this.env = audio.audible ? Math.max(audio.mesh, audio.motion * 0.85) : 0;
+      return;
+    }
+
     this.sinceBeat += dt;
     this.beatT -= dt;
     if (this.beatT <= 0) {
@@ -116,15 +126,11 @@ class HalofluxInstance implements SceneInstance<HalofluxParams> {
         Math.max(0.1, params.tempo);
       this.sinceBeat = 0;
       this.beatN++;
-      if (audio.active) {
-        if (audio.audible) this.dataRing.triggerMove(params);
-      } else {
-        this.dataRing.onDemoBeat(params);
-        this.innerWeb.onDemoBeat(this.beatN, this.geo, this.dataRing.ringRot, params);
-        this.outerField.onDemoBeat(this.beatN, this.geo, this.dataRing.ringRot, params);
-      }
+      this.dataRing.onDemoBeat(params);
+      this.innerWeb.onDemoBeat(this.beatN, this.geo, this.dataRing.ringRot, params);
+      this.outerField.onDemoBeat(this.beatN, this.geo, this.dataRing.ringRot, params);
     }
-    this.env = audio.active ? 0 : Math.exp(-this.sinceBeat * 4.5);
+    this.env = Math.exp(-this.sinceBeat * 4.5);
   }
 
   updateAndRender(

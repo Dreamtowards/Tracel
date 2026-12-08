@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
 import { X } from "lucide-react";
+import { Button } from "../../components/ui/Button";
+import { Slider } from "../../components/ui/Slider";
 import { mergeNumericParams } from "../paramsStorage";
 import type { VisualizerScene } from "../types";
 
@@ -75,39 +78,42 @@ export default function ParamConsole({
     >
       <div className="vis-console-top">
         <div className="vis-console-title">
-          <span>CONSOLE · {scene.name}</span>
-          <button
-            type="button"
-            className="vis-icon-btn"
+          <span>效果调参 · {scene.name}</span>
+          <Button
+            variant="ghost"
+            className="vis-console-close"
             onClick={onClose}
             aria-label="关闭控制台"
           >
             <X size={14} />
-          </button>
+          </Button>
         </div>
 
         <div className="vis-console-actions">
           {hasCustomDefault && (
-            <button
-              type="button"
-              className={preset === "CUSTOM" ? "on" : undefined}
+            <Button
+              variant="secondary"
+              className={`vis-chip-btn${preset === "CUSTOM" ? " is-active" : ""}`}
+              aria-pressed={preset === "CUSTOM"}
               onClick={() => onSelectPreset("CUSTOM")}
             >
               我的默认
-            </button>
+            </Button>
           )}
           {Object.entries(scene.presets).map(([key, item]) => (
-            <button
+            <Button
               key={key}
-              type="button"
-              className={preset === key ? "on" : undefined}
+              variant="secondary"
+              className={`vis-chip-btn${preset === key ? " is-active" : ""}`}
+              aria-pressed={preset === key}
               onClick={() => onSelectPreset(key)}
             >
               {item.label}
-            </button>
+            </Button>
           ))}
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            className="vis-chip-btn"
             onClick={() => {
               onSaveAsDefault();
               setSavedNotice(true);
@@ -115,16 +121,28 @@ export default function ParamConsole({
             }}
           >
             {savedNotice ? "已保存 ✓" : "保存为默认"}
-          </button>
-          <button type="button" onClick={onResetPreset}>
-            重置当前预设
-          </button>
-          <button type="button" onClick={handleExport}>
+          </Button>
+          <Button
+            variant="secondary"
+            className="vis-chip-btn"
+            onClick={onResetPreset}
+          >
+            重置预设
+          </Button>
+          <Button
+            variant="secondary"
+            className="vis-chip-btn"
+            onClick={handleExport}
+          >
             导出
-          </button>
-          <button type="button" onClick={handleImport}>
+          </Button>
+          <Button
+            variant="secondary"
+            className="vis-chip-btn"
+            onClick={handleImport}
+          >
             导入
-          </button>
+          </Button>
         </div>
 
         {jsonOpen && (
@@ -146,31 +164,53 @@ export default function ParamConsole({
               .map((p) => {
                 const v = values[p.key] ?? baseline[p.key] ?? p.min;
                 const changed = Math.abs(v - (baseline[p.key] ?? v)) > 1e-6;
+                const isToggle =
+                  p.kind === "toggle" ||
+                  (p.min === 0 && p.max === 1 && p.step === 1);
+
+                if (isToggle) {
+                  return (
+                    <div
+                      key={p.key}
+                      className={`vis-param-row vis-param-toggle${changed ? " chg" : ""}`}
+                    >
+                      <label title={p.label}>{p.label}</label>
+                      <Switch
+                        aria-label={p.label}
+                        checked={v >= 0.5}
+                        onCheckedChange={(checked) =>
+                          onChangeParam(p.key, checked ? 1 : 0, p.rebuild)
+                        }
+                      />
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={p.key}
                     className={`vis-param-row${changed ? " chg" : ""}`}
                   >
                     <label title={p.label}>{p.label}</label>
-                    <input
-                      type="range"
+                    <Slider
+                      aria-label={p.label}
                       min={p.min}
                       max={p.max}
                       step={p.step}
-                      value={v}
-                      onChange={(e) => {
-                        const next = parseFloat(e.target.value);
-                        if (!Number.isNaN(next)) {
+                      value={[v]}
+                      onValueChange={([next]) => {
+                        if (Number.isFinite(next)) {
                           onChangeParam(p.key, next, p.rebuild);
                         }
                       }}
                     />
                     <input
                       type="number"
+                      aria-label={`${p.label} 数值`}
                       min={p.min}
                       max={p.max}
                       step={p.step}
-                      value={v}
+                      value={Number(v.toFixed(3))}
                       onChange={(e) => {
                         const next = parseFloat(e.target.value);
                         if (!Number.isNaN(next)) {
@@ -186,7 +226,7 @@ export default function ParamConsole({
       </div>
 
       <div className="vis-console-hint">
-        C 键开关控制台 · F 键全屏 · H 键隐藏歌曲浮层
+        C 键开关控制台 · F 键全屏 · H 键隐藏曲目浮层
       </div>
     </aside>
   );

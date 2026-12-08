@@ -401,6 +401,20 @@ export class DataRingLayer {
     }
   }
 
+  onAudioOnset(onset: number, params: HalofluxParams) {
+    if (onset > 0.35) this.triggerMove(params);
+    if (this.slots.length === 0) return;
+    const flickers = Math.round(4 * onset * params.dataFlicker);
+    for (let i = 0; i < flickers; i++) {
+      pick(this.slots).c = null;
+    }
+    if (onset > 0.45) {
+      for (let i = 0; i < Math.max(1, Math.round(2 * params.dataFlicker)); i++) {
+        pick(this.slots).flash = rr(0.35, 0.75);
+      }
+    }
+  }
+
   flashSlotAt(ang: number) {
     let best: RingSlot | null = null;
     let bd = 9;
@@ -528,7 +542,7 @@ export class DataRingLayer {
       S.rotate(A);
       const hh = s.hpx + 2;
       S.drawImage(s.c, R, -hh / 2, band, hh);
-      if (!audio.active && s.flash > 0.02) {
+      if (s.flash > 0.02) {
         S.globalCompositeOperation = "lighter";
         S.globalAlpha = s.flash;
         S.drawImage(s.c, R, -hh / 2, band, hh);

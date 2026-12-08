@@ -6,6 +6,8 @@ import {
   Music2,
   SlidersHorizontal,
 } from "lucide-react";
+import { Button } from "../../components/ui/Button";
+import { Select } from "../../components/ui/Select";
 import { useArtwork } from "../../island/useArtwork";
 import { useLyrics } from "../../island/useLyrics";
 import { useMedia } from "../../island/useMedia";
@@ -133,7 +135,6 @@ export default function VisualizerPage() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [toggleFullscreen, uiPrefs.showMediaHud, updateUiPrefs]);
 
-  // Manage scene lifecycle, ResizeObserver, and RAF loop.
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = stageWrapRef.current;
@@ -226,7 +227,10 @@ export default function VisualizerPage() {
       ? customDefault
       : scene.presets[preset]?.values ?? scene.presets[scene.defaultPreset].values;
 
-  const applyPresetValues = (nextPreset: string, nextValues: Record<string, number>) => {
+  const applyPresetValues = (
+    nextPreset: string,
+    nextValues: Record<string, number>,
+  ) => {
     setPreset(nextPreset);
     setValues(nextValues);
     valuesRef.current = nextValues;
@@ -245,6 +249,22 @@ export default function VisualizerPage() {
         : audio.audible
           ? "系统音频实时"
           : "系统静音待机";
+
+  const sceneOptions = useMemo(
+    () => VISUALIZER_SCENES.map((item) => ({ value: item.id, label: item.name })),
+    [],
+  );
+
+  const sourceOptions = useMemo(
+    () =>
+      audio.nativeAvailable
+        ? [
+            { value: "system", label: "系统输出 (WASAPI)" },
+            { value: "demo", label: "演示节拍" },
+          ]
+        : [{ value: "demo", label: "演示节拍" }],
+    [audio.nativeAvailable],
+  );
 
   return (
     <div ref={rootRef} className="local-visualizer-page">
@@ -265,49 +285,46 @@ export default function VisualizerPage() {
         </div>
 
         <div className="vis-controls">
-          <select
-            className="vis-select"
-            aria-label="可视化效果"
+          <Select
+            id="vis-scene-select"
+            label="可视化效果"
             value={scene.id}
-            onChange={(e) => {
-              setSceneId(e.target.value);
-              saveActiveSceneId(e.target.value);
+            onValueChange={(nextId) => {
+              setSceneId(nextId);
+              saveActiveSceneId(nextId);
             }}
-          >
-            {VISUALIZER_SCENES.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            options={sceneOptions}
+            portalContainer={rootRef.current}
+          />
 
-          <select
-            className="vis-select"
-            aria-label="音频输入源"
+          <Select
+            id="vis-source-select"
+            label="音频输入源"
             value={audio.mode}
-            onChange={(e) =>
-              audio.setMode(e.target.value as "system" | "demo")
+            onValueChange={(next) =>
+              audio.setMode(next as "system" | "demo")
             }
-          >
-            <option value="system" disabled={!audio.nativeAvailable}>
-              系统输出 (WASAPI)
-            </option>
-            <option value="demo">演示节拍</option>
-          </select>
+            options={sourceOptions}
+            portalContainer={rootRef.current}
+          />
 
-          <button
-            type="button"
-            className={`vis-btn${uiPrefs.showMediaHud ? " on" : ""}`}
-            onClick={() => updateUiPrefs({ showMediaHud: !uiPrefs.showMediaHud })}
+          <Button
+            variant="secondary"
+            className={`vis-tool-btn${uiPrefs.showMediaHud ? " is-active" : ""}`}
+            aria-pressed={uiPrefs.showMediaHud}
+            onClick={() =>
+              updateUiPrefs({ showMediaHud: !uiPrefs.showMediaHud })
+            }
             title="显示/隐藏正在播放信息与歌词 (H)"
           >
             <Music2 size={14} />
             <span>曲目</span>
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            className={`vis-btn${uiPrefs.showSpectrumBar ? " on" : ""}`}
+          <Button
+            variant="secondary"
+            className={`vis-tool-btn${uiPrefs.showSpectrumBar ? " is-active" : ""}`}
+            aria-pressed={uiPrefs.showSpectrumBar}
             onClick={() =>
               updateUiPrefs({ showSpectrumBar: !uiPrefs.showSpectrumBar })
             }
@@ -315,26 +332,28 @@ export default function VisualizerPage() {
           >
             <Activity size={14} />
             <span>频谱条</span>
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            className={`vis-btn${consoleOpen ? " on" : ""}`}
+          <Button
+            variant="secondary"
+            className={`vis-tool-btn${consoleOpen ? " is-active" : ""}`}
+            aria-pressed={consoleOpen}
             onClick={() => setConsoleOpen((v) => !v)}
             title="参数控制台 (C)"
           >
             <SlidersHorizontal size={14} />
             <span>调参</span>
-          </button>
+          </Button>
 
-          <button
-            type="button"
-            className="vis-btn"
+          <Button
+            variant="secondary"
+            className="vis-tool-icon"
             onClick={toggleFullscreen}
+            aria-label={isFullscreen ? "退出全屏" : "全屏"}
             title="全屏 (F)"
           >
             {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          </button>
+          </Button>
         </div>
       </header>
 

@@ -73,10 +73,10 @@ export const HALOFLUX_PARAM_SCHEMA: readonly ParamDef[] = [
   { key: "audioComet", label: "圈内彗星束 亮度", min: 0, max: 1, step: 0.05, group: "声音响应" },
 
   { key: "tempo", label: "整体节拍速度", min: 0.4, max: 2.5, step: 0.05, group: "全局" },
-  { key: "camera", label: "自动运镜 (0关 1开)", min: 0, max: 1, step: 1, group: "全局" },
+  { key: "camera", label: "自动运镜", min: 0, max: 1, step: 1, group: "全局", kind: "toggle" },
   { key: "camZoom", label: "运镜推近幅度", min: 0, max: 2, step: 0.05, group: "全局" },
   { key: "glow", label: "柔光层强度", min: 0, max: 1.5, step: 0.05, group: "全局" },
-  { key: "scan", label: "扫描线 (0关 1开)", min: 0, max: 1, step: 1, group: "全局" },
+  { key: "scan", label: "扫描线", min: 0, max: 1, step: 1, group: "全局", kind: "toggle" },
 
   { key: "ringSpeed", label: "圆环转动幅度/速度", min: 0, max: 3, step: 0.05, group: "圆环" },
   { key: "ringPause", label: "圆环停顿时长", min: 0, max: 3, step: 0.05, group: "圆环" },
@@ -103,7 +103,7 @@ export const HALOFLUX_PARAM_SCHEMA: readonly ParamDef[] = [
   { key: "cometBright", label: "成组光束 亮度", min: 0.1, max: 2.5, step: 0.05, group: "圈内" },
   { key: "cometGlow", label: "成组光束 柔光", min: 0, max: 3, step: 0.05, group: "圈内" },
   { key: "cometSpeed", label: "成组光束 速度", min: 0.3, max: 3, step: 0.05, group: "圈内" },
-  { key: "cometFollow", label: "成组光束 跟随圆环 (0/1)", min: 0, max: 1, step: 1, group: "圈内" },
+  { key: "cometFollow", label: "成组光束跟随圆环", min: 0, max: 1, step: 1, group: "圈内", kind: "toggle" },
 
   { key: "beamBright", label: "伸缩光束 亮度", min: 0, max: 2.5, step: 0.05, group: "环外" },
   { key: "beamLen", label: "伸缩光束 长度", min: 0.2, max: 1.8, step: 0.05, group: "环外" },

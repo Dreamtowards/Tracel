@@ -382,6 +382,64 @@ export class OuterFieldLayer {
     }
   }
 
+  onAudioOnset(
+    onset: number,
+    geo: StageGeometry,
+    ringRot: number,
+    params: HalofluxParams,
+  ) {
+    const ar = params.audioReact;
+    if (ar <= 0) return;
+
+    const dir = rnd() < 0.5 ? 1 : -1;
+    const big = onset >= 0.62;
+    const life = rr(1.0, 1.8);
+    this.pulses.push({
+      c: dir > 0 ? -geo.thS - 0.15 : geo.thS + 0.15,
+      v: dir * rr(0.8, 1.7) * (big ? 0.75 : 1),
+      w: big ? rr(0.24, 0.4) : rr(0.06, 0.18),
+      amp: clamp((big ? 1 : rr(0.5, 0.95)) * ar, 0, 1.3),
+      life,
+      L: life,
+    });
+
+    const nb = Math.max(
+      1,
+      Math.round((big ? 2.5 : 1.2) * params.burstRate * (0.45 + 0.65 * onset)),
+    );
+    for (let i = 0; i < nb; i++) {
+      this.pendingBursts.push(i * rr(0.02, 0.1));
+    }
+
+    if (this.wedges.length > 0) {
+      const kicks = Math.max(2, Math.round(5 * onset));
+      for (let i = 0; i < kicks; i++) {
+        const w = pick(this.wedges);
+        w.kick = clamp(rr(0.45, 1) * (0.6 + 0.6 * onset) * ar, 0, 1.2);
+        if (rnd() < 0.4) w.prof = makeProfile(w.n);
+      }
+      for (let i = 0; i < 2; i++) {
+        const w = pick(this.wedges);
+        w.lum = rnd() < 0.45 ? rr(0.8, 1) : rr(0.3, 0.65);
+      }
+    }
+
+    const nh = big ? 4 : 2;
+    for (let i = 0; i < Math.round((nh * params.hazeCount) / 8); i++) {
+      if (this.hazes.length < Math.max(8, params.hazeCount * 1.5)) {
+        this.spawnHaze(false, geo, ringRot);
+      }
+    }
+    const nf = Math.max(1, Math.round((big ? 3 : 1.5) * params.flareRate));
+    for (let i = 0; i < nf; i++) {
+      this.spawnFlare(
+        this.hazes.length && rnd() < 0.6 ? pick(this.hazes).a : null,
+        geo,
+        ringRot,
+      );
+    }
+  }
+
   update(
     dt: number,
     totalTime: number,
@@ -391,15 +449,11 @@ export class OuterFieldLayer {
     ringRot: number,
     params: HalofluxParams,
   ) {
-    if (audio.active) {
-      this.pendingBursts.length = 0;
-    } else {
-      for (let i = this.pendingBursts.length - 1; i >= 0; i--) {
-        this.pendingBursts[i] -= dt;
-        if (this.pendingBursts[i] <= 0) {
-          this.pendingBursts.splice(i, 1);
-          this.spawnFlyBurst(geo, ringRot, params);
-        }
+    for (let i = this.pendingBursts.length - 1; i >= 0; i--) {
+      this.pendingBursts[i] -= dt;
+      if (this.pendingBursts[i] <= 0) {
+        this.pendingBursts.splice(i, 1);
+        this.spawnFlyBurst(geo, ringRot, params);
       }
     }
 
@@ -483,7 +537,10 @@ export class OuterFieldLayer {
         b.life = rr(2, 6);
       }
     }
-    const k = (0.7 + 0.9 * env) * params.flyerSpeed;
+    const audioLevelBoost = audio.active
+      ? (audio.audible ? 0.4 + 0.9 * audio.motion : 0.25)
+      : 0.7 + 0.9 * env;
+    const k = audioLevelBoost * params.flyerSpeed;
     for (let i = this.flyers.length - 1; i >= 0; i--) {
       const f = this.flyers[i];
       f.r += f.sp * dt * k;
@@ -515,10 +572,13 @@ export class OuterFieldLayer {
       if (!w.vis) continue;
       const center = normA((w.i0 + w.n * 0.5) * Lr.step + rot);
       const position = clamp((center + thS) / Math.max(0.01, 2 * thS), 0, 1);
+      const bandVal = audio.audible ? audio.bandAt(0.72 * position) : 0;
       const reach =
-        Lr === this.strandLayers[2] && audio.audible
-          ? 0.22 * ar * audio.bandAt(0.72 * position)
-          : 0;
+        audio.audible && (Lr === this.strandLayers[2] || Lr === this.strandLayers[4])
+          ? 0.24 * ar * bandVal
+          : audio.audible && Lr === this.strandLayers[3]
+            ? 0.3 * ar * audio.levels.low
+            : 0;
       const le = Math.min(1.15, w.len + reach);
       const L = le * span * Lr.lenK * params.beamLen;
       if (L < 3) continue;
@@ -567,15 +627,13 @@ export class OuterFieldLayer {
           collect.tip.push(ca, sa, l, da);
         }
       }
-      S.strokeStyle = audio.active
-        ? this.gradients.s0
-        : this.gradients[`s${w.tint}`];
-      S.lineWidth = audio.active ? 0.65 * params.beamWidth : lwW;
+      S.strokeStyle = this.gradients[`s${w.tint}`];
+      S.lineWidth = lwW;
       for (let b = 0; b < 3; b++) {
         S.globalAlpha = alpha * EDGE_A[b];
         S.stroke(paths[b]);
       }
-      if (!audio.active && w.lum > 0.85 && params.beamGlow > 0) {
+      if (w.lum > 0.85 && params.beamGlow > 0) {
         S.globalAlpha = Math.min(1, alpha * 0.06 * params.beamGlow);
         S.lineWidth = lwW * 2.5;
         S.stroke(paths[2]);
@@ -687,12 +745,6 @@ export class OuterFieldLayer {
     const { cx, cy, RO, RMAX, thS, R } = geo;
     const r0 = RO + 3;
     const col = { dash: [] as number[], tip: [] as number[] };
-    if (audio.active) {
-      this.drawStrands(S, this.strandLayers[2], null, totalTime, audio, geo, ringRot, params);
-      this.drawWaves(S, cx, cy, RO, thS, Math.min(R * 0.34, (RMAX - RO) * 0.64), camZ);
-      S.globalAlpha = 1;
-      return;
-    }
 
     this.drawStrands(S, this.strandLayers[2], col, totalTime, audio, geo, ringRot, params);
     this.drawStrands(S, this.strandLayers[4], col, totalTime, audio, geo, ringRot, params);
@@ -747,6 +799,10 @@ export class OuterFieldLayer {
       S.globalAlpha = Math.min(1, e * params.flareBright);
       S.lineWidth = 0.8;
       S.stroke();
+    }
+
+    if (audio.active) {
+      this.drawWaves(S, cx, cy, RO, thS, Math.min(R * 0.34, (RMAX - RO) * 0.64), camZ);
     }
     S.globalAlpha = 1;
   }

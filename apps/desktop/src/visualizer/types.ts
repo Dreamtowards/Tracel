@@ -37,6 +37,7 @@ export type ParamDef = {
   max: number;
   step: number;
   group: string;
+  kind?: "range" | "toggle";
   rebuild?: string;
 };
 

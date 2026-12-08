@@ -270,6 +270,33 @@ export class InnerWebLayer {
     }
   }
 
+  onAudioOnset(
+    onset: number,
+    geo: StageGeometry,
+    ringRot: number,
+    params: HalofluxParams,
+  ) {
+    const ar = params.audioReact;
+    if (ar <= 0) return;
+    const isHeavy = onset >= 0.58;
+    const baseCount = isHeavy ? params.cometBurst * 0.75 : params.cometPerBeat;
+    const n = Math.max(
+      1,
+      Math.round(baseCount * (0.45 + 0.75 * onset) * Math.min(1.5, ar)),
+    );
+    for (let i = 0; i < n; i++) {
+      this.pendingComets.push(i * rr(0.025, 0.08));
+    }
+    if (this.pendingComets[0] <= 0) {
+      this.pendingComets.shift();
+      this.spawnComet(geo, ringRot, params);
+    }
+    this.layerEnv[(rnd() * 3) | 0] = Math.min(1, 0.55 + onset * 0.45);
+    if (isHeavy) {
+      this.layerEnv = this.layerEnv.map(() => rr(0.55, 1));
+    }
+  }
+
   private spawnComet(geo: StageGeometry, ringRot: number, params: HalofluxParams) {
     const { R, thV } = geo;
     const lines: CometLine[] = [];
@@ -361,22 +388,19 @@ export class InnerWebLayer {
     ringRot: number,
     params: HalofluxParams,
   ) {
-    if (audio.active) {
-      this.pendingComets.length = 0;
-      if (audio.accent && params.audioComet > 0) {
-        this.launchLiveComet(geo, cam, audio);
-      }
-    } else {
-      for (let i = this.pendingComets.length - 1; i >= 0; i--) {
-        this.pendingComets[i] -= dt;
-        if (this.pendingComets[i] <= 0) {
-          this.pendingComets.splice(i, 1);
-          this.spawnComet(geo, ringRot, params);
-        }
-      }
-      if (rnd() < dt * params.cometTrickle) {
+    if (audio.active && audio.accent && params.audioComet > 0) {
+      this.launchLiveComet(geo, cam, audio);
+    }
+    for (let i = this.pendingComets.length - 1; i >= 0; i--) {
+      this.pendingComets[i] -= dt;
+      if (this.pendingComets[i] <= 0) {
+        this.pendingComets.splice(i, 1);
         this.spawnComet(geo, ringRot, params);
       }
+    }
+    const allowTrickle = !audio.active || (audio.audible && params.audioReact > 0);
+    if (allowTrickle && rnd() < dt * params.cometTrickle) {
+      this.spawnComet(geo, ringRot, params);
     }
     this.webRot += dt * (0.03 + env * 0.12) * params.webSpin;
     for (let k = 0; k < 3; k++) {
@@ -481,10 +505,6 @@ export class InnerWebLayer {
     G.translate(cx, cy);
     for (let i = this.comets.length - 1; i >= 0; i--) {
       const c = this.comets[i];
-      if (audio.active) {
-        this.comets.length = 0;
-        break;
-      }
       c.life += dt;
       const p = easeIO(Math.min(1, c.life / c.dur));
       const head = Math.min(1, p * (1 + c.win));
