@@ -429,6 +429,7 @@ fn main() {
             calendar::calendar_update_event,
             calendar::calendar_delete_event,
             calendar::calendar_sync_now,
+            calendar::calendar_set_sync_upload_delay,
             calendar::calendar_notify_online,
             calendar::calendar_resolve_conflict,
             calendar::calendar_google_oauth_config_save,

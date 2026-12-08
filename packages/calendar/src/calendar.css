@@ -1901,6 +1901,9 @@
   flex-direction: column;
   gap: 12px;
 }
+.cal-settings-popover .cal-mini-btn {
+  font-size: 11px;
+}
 .cal-settings-row {
   display: flex;
   align-items: center;
@@ -1973,7 +1976,7 @@
   padding-inline: 6px;
   white-space: nowrap;
 }
-.cal-privacy-help {
+.cal-settings-help {
   margin: 0;
   color: var(--muted, #8b8b96);
   font-size: 11px;

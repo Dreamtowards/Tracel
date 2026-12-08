@@ -258,6 +258,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [pendingScoped, setPendingScoped] = useState<PendingScopedAction | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
+  const [savingSyncUploadDelay, setSavingSyncUploadDelay] = useState(false);
 
   const visibleDateKeys = useMemo(
     () => getVisibleDateKeys(anchorDateKey, visibleDays, 1, alignWeek),
@@ -299,6 +300,19 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       setErrorBanner(String(err));
     }
   }, [backend]);
+
+  const changeSyncUploadDelay = async (seconds: number) => {
+    if (!backend.setSyncUploadDelay || savingSyncUploadDelay) return;
+    setSavingSyncUploadDelay(true);
+    try {
+      await backend.setSyncUploadDelay(seconds);
+      await fetchBootstrap();
+    } catch (error) {
+      setErrorBanner(String(error));
+    } finally {
+      setSavingSyncUploadDelay(false);
+    }
+  };
 
   const fetchEvents = useCallback(
     async (startMs: number, endMs: number) => {
@@ -949,6 +963,9 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
             setAnchorDateKey(key);
           }}
           onSyncNow={() => void backend.syncNow()}
+          syncUploadDelaySeconds={bootstrap.syncUploadDelaySeconds ?? 10}
+          savingSyncUploadDelay={savingSyncUploadDelay}
+          onSyncUploadDelayChange={backend.setSyncUploadDelay ? changeSyncUploadDelay : undefined}
           onOpenConflicts={() => {
             void backend.listConflicts().then(setConflicts);
             setConflictsOpen(true);

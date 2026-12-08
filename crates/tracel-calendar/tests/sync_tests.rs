@@ -360,6 +360,59 @@ fn outbox_coalesces_create_update_and_create_delete() {
 }
 
 #[test]
+fn automatic_upload_batches_local_edits_without_delaying_retries() {
+    let (dir, db) = temp_db("upload-delay");
+    drop(Store::open(&db).unwrap());
+    rusqlite::Connection::open(&db).unwrap()
+        .execute_batch("DROP TABLE calendar_sync_preferences;")
+        .unwrap();
+    let mut store = Store::open(&db).unwrap();
+    assert_eq!(store.bootstrap(false, None).unwrap().sync_upload_delay_seconds, 10);
+    store.set_sync_upload_delay_seconds(30).unwrap();
+    assert!(store.set_sync_upload_delay_seconds(61).is_err());
+    let (account, calendar) = setup_google_account(&mut store);
+    let draft = EventDraft {
+        calendar_id: calendar,
+        title: "Pending".into(),
+        description: None,
+        location: None,
+        is_all_day: false,
+        start_ms: 1_800_000_000_000,
+        end_ms: 1_800_003_600_000,
+        start_date: None,
+        end_date: None,
+        timezone: "UTC".into(),
+        rrule: None,
+        color_override: None,
+    };
+    let first = store.create_event(draft.clone()).unwrap();
+    let second = store.create_event(draft).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute("UPDATE calendar_outbox SET updated_at_ms = 1000 WHERE event_id = ?1", [&first.id]).unwrap();
+    conn.execute("UPDATE calendar_outbox SET updated_at_ms = 15000 WHERE event_id = ?1", [&second.id]).unwrap();
+    drop(conn);
+
+    let delay = 30_000;
+    let due = 45_000;
+    assert_eq!(store.next_due_outbox_ms(delay).unwrap(), Some(due));
+    assert!(store.list_ready_outbox(&account, due - 1, delay).unwrap().is_empty());
+    let manual = store.list_due_outbox(&account, due - 1).unwrap();
+    assert_eq!(manual.len(), 2);
+    assert_eq!(store.list_ready_outbox(&account, due, delay).unwrap().len(), 2);
+
+    store.mark_outbox_retry(manual[0].id, 1, 40_000, "rate limited").unwrap();
+    assert_eq!(store.next_due_outbox_ms(delay).unwrap(), Some(40_000));
+    assert_eq!(store.list_due_outbox(&account, 39_999).unwrap().len(), 1);
+    assert_eq!(store.list_ready_outbox(&account, 40_000, delay).unwrap()[0].event_id, first.id);
+    drop(store);
+    let reopened = Store::open(&db).unwrap();
+    assert_eq!(reopened.sync_upload_delay_seconds().unwrap(), 30);
+    assert_eq!(reopened.list_ready_outbox(&account, due, delay).unwrap().len(), 2);
+    drop(reopened);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn sync_handles_incremental_sync_token_410_resync_and_out_of_order_exceptions() {
     let (dir, db) = temp_db("sync-token-410");
     let mut store = Store::open(&db).unwrap();

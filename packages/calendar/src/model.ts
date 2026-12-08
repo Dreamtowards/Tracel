@@ -119,6 +119,7 @@ export interface BootstrapPayload {
   oauthClientIdHint: string | null;
   oauthSource: "custom" | "env" | "builtin" | null;
   oauthHasCustomConfig: boolean;
+  syncUploadDelaySeconds?: number;
 }
 
 export interface ExpandedEventInstance {
@@ -158,6 +159,7 @@ export interface CalendarBackend {
     occurrenceOriginalStartDate?: string | null,
   ): Promise<void>;
   syncNow(accountId?: string): Promise<void>;
+  setSyncUploadDelay?(seconds: number): Promise<void>;
   notifyOnline(): Promise<void>;
   resolveConflict(eventId: string, resolution: ConflictResolution): Promise<CalendarEvent>;
   saveGoogleOAuthConfig(clientId: string, clientSecret: string): Promise<BootstrapPayload>;

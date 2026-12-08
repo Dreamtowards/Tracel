@@ -90,6 +90,9 @@ export function CalendarToolbar({
   onToday,
   onSelectDateKey,
   onSyncNow,
+  syncUploadDelaySeconds,
+  savingSyncUploadDelay,
+  onSyncUploadDelayChange,
   onOpenConflicts,
   onOpenGoogleConnect,
   accounts,
@@ -122,6 +125,9 @@ export function CalendarToolbar({
   onToday: () => void;
   onSelectDateKey: (dateKey: string) => void;
   onSyncNow: () => void;
+  syncUploadDelaySeconds: number;
+  savingSyncUploadDelay: boolean;
+  onSyncUploadDelayChange?: (seconds: number) => void;
   onOpenConflicts: () => void;
   onOpenGoogleConnect: () => void;
   accounts: readonly CalendarAccount[];
@@ -404,7 +410,7 @@ export function CalendarToolbar({
                   </div>
                 </div>
               )}
-              <p className="cal-privacy-help">{t("Conceals read-only text. Editable fields show original content.")}</p>
+              <p className="cal-settings-help">{t("Conceals read-only text. Editable fields show original content.")}</p>
             </div>
 
             {eventStyle === "solid" && (
@@ -526,6 +532,28 @@ export function CalendarToolbar({
                 )}
               </div>
             </div>
+            {onSyncUploadDelayChange && (
+              <div className="cal-settings-block">
+                <div className="cal-settings-head">
+                  <span>{t("Google Calendar sync delay")}</span>
+                </div>
+                <div className="cal-settings-segmented" role="group" aria-label={t("Google Calendar sync delay")}>
+                  {[0, 10, 30, 60].map((seconds) => (
+                    <button
+                      key={seconds}
+                      type="button"
+                      className={syncUploadDelaySeconds === seconds ? "active" : ""}
+                      aria-pressed={syncUploadDelaySeconds === seconds}
+                      disabled={savingSyncUploadDelay}
+                      onClick={() => onSyncUploadDelayChange(seconds)}
+                    >
+                      {seconds === 0 ? t("Immediately") : t("{count} sec", { count: seconds })}
+                    </button>
+                  ))}
+                </div>
+                <p className="cal-settings-help">{t("Wait after the last edit before uploading changes.")}</p>
+              </div>
+            )}
           </PopoverContent>
         </Popover>
       </div>

@@ -168,7 +168,10 @@ pub struct BootstrapPayload {
     pub oauth_client_id_hint: Option<String>,
     pub oauth_source: Option<String>,
     pub oauth_has_custom_config: bool,
+    pub sync_upload_delay_seconds: u32,
 }
+
+pub const DEFAULT_SYNC_UPLOAD_DELAY_SECONDS: u32 = 10;
 
 /// Computes padded UTC millisecond bounds [start_ms, end_ms) for an all-day date span
 /// (`YYYY-MM-DD` inclusive start, exclusive end) so SQLite range queries cover every

@@ -6,25 +6,27 @@ use std::{
         mpsc, Arc, Mutex,
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter};
 use tracel_calendar::{
     google::GoogleCalendarProvider,
     model::{
         now_ms, BootstrapPayload, CalendarDraft, CalendarEvent, CalendarPatch, CalendarSource,
-        ConflictResolution, EditScope, EventDraft, EventPatch, PROVIDER_GOOGLE,
+        ConflictResolution, EditScope, EventDraft, EventPatch, DEFAULT_SYNC_UPLOAD_DELAY_SECONDS,
+        PROVIDER_GOOGLE,
     },
     oauth::{connect_google_pkce, refresh_access_token, RefreshError},
     secrets::{GoogleOAuthClientConfig, OAuthTokens},
     store::Store,
-    sync::{sync_google_account, TokenRefresher},
+    sync::{sync_google_account_with_delay, TokenRefresher},
 };
 
 const PERIODIC_SYNC_INTERVAL: Duration = Duration::from_secs(300);
 
 enum WorkerMsg {
     WakeOutbox,
+    Refresh(Option<String>),
     SyncNow(Option<String>),
     Shutdown,
 }
@@ -78,7 +80,7 @@ impl CalendarService {
             .map_err(|e| e.to_string())?;
 
         // Kick an initial sync check on startup if any remote account is configured.
-        let _ = tx.send(WorkerMsg::WakeOutbox);
+        let _ = tx.send(WorkerMsg::Refresh(None));
 
         Ok(Self {
             db_path,
@@ -140,19 +142,19 @@ fn worker_loop(
     let Ok(provider) = GoogleCalendarProvider::new() else {
         return;
     };
+    let mut next_periodic = Instant::now() + PERIODIC_SYNC_INTERVAL;
     loop {
-        let timeout = compute_next_wait(&db_path);
-        let msg = match rx.recv_timeout(timeout) {
-            Ok(msg) => msg,
-            Err(mpsc::RecvTimeoutError::Timeout) => WorkerMsg::SyncNow(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        let timeout = compute_next_wait(&db_path, next_periodic);
+        let (target_account, manual) = match rx.recv_timeout(timeout) {
+            Ok(WorkerMsg::WakeOutbox) => continue,
+            Ok(WorkerMsg::Refresh(account)) => (account, false),
+            Ok(WorkerMsg::SyncNow(account)) => (account, true),
+            Err(mpsc::RecvTimeoutError::Timeout) => (None, false),
+            Ok(WorkerMsg::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
-
-        let target_account = match msg {
-            WorkerMsg::Shutdown => break,
-            WorkerMsg::WakeOutbox => None,
-            WorkerMsg::SyncNow(acc) => acc,
-        };
+        if target_account.is_none() {
+            next_periodic = Instant::now() + PERIODIC_SYNC_INTERVAL;
+        }
 
         let Ok(mut store) = Store::open(&db_path) else {
             continue;
@@ -166,6 +168,7 @@ fn worker_loop(
         let Ok(Some(client_cfg)) = store.effective_google_oauth_client() else {
             continue;
         };
+        let delay_ms = if manual { 0 } else { upload_delay_ms(&store) };
 
         syncing.store(true, Ordering::Relaxed);
         let _ = app.emit(
@@ -187,12 +190,13 @@ fn worker_loop(
             if acc.account.status == "reauth_required" {
                 continue;
             }
-            let outcome = sync_google_account(
+            let outcome = sync_google_account_with_delay(
                 &mut store,
                 &provider,
                 &refresher,
                 &acc.account.id,
                 now_ms(),
+                delay_ms,
             );
             if outcome.last_error.is_some() {
                 latest_err = outcome.last_error;
@@ -213,16 +217,23 @@ fn worker_loop(
     }
 }
 
-fn compute_next_wait(db_path: &PathBuf) -> Duration {
+fn upload_delay_ms(store: &Store) -> i64 {
+    i64::from(
+        store.sync_upload_delay_seconds().unwrap_or(DEFAULT_SYNC_UPLOAD_DELAY_SECONDS),
+    ) * 1000
+}
+
+fn compute_next_wait(db_path: &PathBuf, next_periodic: Instant) -> Duration {
+    let periodic_wait = next_periodic.saturating_duration_since(Instant::now());
     let Ok(store) = Store::open(db_path) else {
-        return PERIODIC_SYNC_INTERVAL;
+        return periodic_wait;
     };
-    if let Ok(Some(next_ms)) = store.next_due_outbox_retry_ms() {
+    if let Ok(Some(next_ms)) = store.next_due_outbox_ms(upload_delay_ms(&store)) {
         let delta = (next_ms - now_ms()).max(500);
         return Duration::from_millis(u64::try_from(delta).unwrap_or(1000))
-            .min(PERIODIC_SYNC_INTERVAL);
+            .min(periodic_wait);
     }
-    PERIODIC_SYNC_INTERVAL
+    periodic_wait
 }
 
 #[tauri::command]
@@ -400,8 +411,24 @@ pub fn calendar_sync_now(
 }
 
 #[tauri::command]
-pub fn calendar_notify_online(state: tauri::State<'_, CalendarService>) -> Result<(), String> {
+pub async fn calendar_set_sync_upload_delay(
+    seconds: u32,
+    state: tauri::State<'_, CalendarService>,
+) -> Result<(), String> {
+    let db_path = state.db_path.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        Store::open(&db_path)?.set_sync_upload_delay_seconds(seconds)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     state.wake_outbox();
+    state.emit_updated();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn calendar_notify_online(state: tauri::State<'_, CalendarService>) -> Result<(), String> {
+    let _ = state.tx.send(WorkerMsg::Refresh(None));
     Ok(())
 }
 
@@ -485,7 +512,7 @@ pub async fn calendar_google_connect(
     .await
     .map_err(|e| e.to_string())??;
 
-    state.request_sync(Some(account_id));
+    let _ = state.tx.send(WorkerMsg::Refresh(Some(account_id)));
     state.emit_updated();
     Ok(bootstrap)
 }

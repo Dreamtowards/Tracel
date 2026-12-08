@@ -10,6 +10,8 @@ CPU frequency is no longer archived or projected into Timeline tracks. The islan
 
 For same-account Google moves, `calendar_events.calendar_id` holds the optimistic destination while the `move` outbox row retains the source in its `calendar_id`. A successful Google move atomically checkpoints the returned external ID/ETag and changes the outbox row to `move_update` on the destination; this second phase applies edits without repeating the move. A definitively rejected move restores the source and retains any other local edits as a failed update for review/retry. Unsynced creates simply change their target calendar. These operations use the existing schema without a database migration.
 
+`calendar_sync_preferences` stores the shared upload delay. The worker batches new pending rows using the latest `updated_at_ms` for their account. Retried rows keep using `next_retry_at_ms`. Older clients can continue reading schema 1 when the preference table is present.
+
 ## Island lyrics preference and transient lyrics cache
 
 `IslandPreferences` adds `islandLyrics` (boolean, default `true`) to control collapsed single-line synced lyrics on the island pill. `MediaTrack` adds optional `songId?: number | null` (transient in-memory SMTC/NetEase identifier, never persisted to SQLite). `media_lyrics` stores parsed synchronized lyrics (`{ synced, lines, plain, source }`, with optional `translation` per line) and 7-day `.none` negative markers in `app_local_data_dir/lyrics-cache`.

@@ -31,6 +31,17 @@ pub fn sync_google_account(
     account_id: &str,
     now: i64,
 ) -> SyncOutcome {
+    sync_google_account_with_delay(store, provider, refresher, account_id, now, 0)
+}
+
+pub fn sync_google_account_with_delay(
+    store: &mut Store,
+    provider: &dyn CalendarProvider,
+    refresher: &dyn TokenRefresher,
+    account_id: &str,
+    now: i64,
+    upload_delay_ms: i64,
+) -> SyncOutcome {
     let mut outcome = SyncOutcome::default();
     let Some(account_row) = store.get_account_sync_row(account_id).ok().flatten() else {
         return outcome;
@@ -81,7 +92,7 @@ pub fn sync_google_account(
     }
 
     // Step 1: Flush due Outbox items first so local changes reach remote before pulling deltas.
-    let outbox_items = match store.list_due_outbox(account_id, now) {
+    let outbox_items = match store.list_ready_outbox(account_id, now, upload_delay_ms) {
         Ok(items) => items,
         Err(e) => {
             outcome.last_error = Some(e);

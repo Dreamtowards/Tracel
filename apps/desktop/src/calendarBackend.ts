@@ -85,6 +85,10 @@ export function createDesktopCalendarBackend(): CalendarBackend {
       return invoke<void>("calendar_sync_now", { accountId: accountId ?? null });
     },
 
+    setSyncUploadDelay(seconds: number) {
+      return invoke<void>("calendar_set_sync_upload_delay", { seconds });
+    },
+
     notifyOnline() {
       return invoke<void>("calendar_notify_online");
     },

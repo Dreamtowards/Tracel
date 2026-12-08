@@ -1,8 +1,8 @@
 use crate::model::{
     all_day_approx_bounds_ms, now_ms, BootstrapPayload, CalendarAccount, CalendarDraft,
     CalendarEvent, CalendarPatch, CalendarSource, ConflictResolution, EditScope, EventDraft,
-    EventPatch, SyncSummary, DEFAULT_LOCAL_CALENDAR_ID, LOCAL_ACCOUNT_ID, PROVIDER_GOOGLE,
-    PROVIDER_LOCAL,
+    EventPatch, SyncSummary, DEFAULT_LOCAL_CALENDAR_ID, DEFAULT_SYNC_UPLOAD_DELAY_SECONDS,
+    LOCAL_ACCOUNT_ID, PROVIDER_GOOGLE, PROVIDER_LOCAL,
 };
 use crate::provider::{CalendarListDelta, EventListDelta, RemoteEvent};
 use crate::secrets::{
@@ -14,6 +14,10 @@ use std::path::Path;
 use uuid::Uuid;
 
 const GOOGLE_CLIENT_CONFIG_SECRET_KEY: &str = "google_oauth_client";
+const SYNC_PREFERENCES_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS calendar_sync_preferences (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    upload_delay_seconds INTEGER NOT NULL CHECK (upload_delay_seconds BETWEEN 0 AND 60)
+);";
 
 #[derive(Clone, Debug)]
 pub struct OutboxItem {
@@ -60,6 +64,8 @@ impl Store {
             return Err("Calendar database was created by a newer Tracel version".into());
         }
         if version == 1 {
+            db.execute_batch(SYNC_PREFERENCES_SCHEMA)
+                .map_err(|e| e.to_string())?;
             return Ok(Self(db));
         }
 
@@ -73,6 +79,8 @@ impl Store {
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|e| e.to_string())?;
         if current_version == 1 {
+            tx.execute_batch(SYNC_PREFERENCES_SCHEMA)
+                .map_err(|e| e.to_string())?;
             tx.commit().map_err(|e| e.to_string())?;
             return Ok(Self(db));
         }
@@ -211,6 +219,8 @@ impl Store {
             )
             .map_err(|e| e.to_string())?;
         }
+        tx.execute_batch(SYNC_PREFERENCES_SCHEMA)
+            .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok(Self(db))
     }
@@ -237,7 +247,34 @@ impl Store {
             oauth_client_id_hint,
             oauth_source,
             oauth_has_custom_config,
+            sync_upload_delay_seconds: self.sync_upload_delay_seconds()?,
         })
+    }
+
+    pub fn sync_upload_delay_seconds(&self) -> Result<u32, String> {
+        self.0
+            .query_row(
+                "SELECT upload_delay_seconds FROM calendar_sync_preferences WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map(|value| value.unwrap_or(DEFAULT_SYNC_UPLOAD_DELAY_SECONDS))
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn set_sync_upload_delay_seconds(&self, seconds: u32) -> Result<(), String> {
+        if seconds > 60 {
+            return Err("Calendar sync delay must be between 0 and 60 seconds".into());
+        }
+        self.0
+            .execute(
+                "INSERT INTO calendar_sync_preferences(id, upload_delay_seconds) VALUES (1, ?1)
+                 ON CONFLICT(id) DO UPDATE SET upload_delay_seconds = excluded.upload_delay_seconds",
+                [seconds],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     pub fn list_accounts(&self) -> Result<Vec<CalendarAccount>, String> {
@@ -1339,11 +1376,21 @@ impl Store {
         })
     }
 
-    pub fn next_due_outbox_retry_ms(&self) -> Result<Option<i64>, String> {
+    pub fn next_due_outbox_ms(&self, upload_delay_ms: i64) -> Result<Option<i64>, String> {
         self.0
             .query_row(
-                "SELECT min(next_retry_at_ms) FROM calendar_outbox WHERE status = 'pending'",
-                [],
+                "WITH pending AS (
+                    SELECT o.account_id, o.attempts, o.next_retry_at_ms, o.updated_at_ms
+                    FROM calendar_outbox o JOIN calendar_accounts a ON a.id = o.account_id
+                    WHERE o.status = 'pending' AND a.status <> 'reauth_required'
+                 )
+                 SELECT min(ready_at) FROM (
+                    SELECT CASE WHEN ?1 = 0 THEN 0 ELSE max(updated_at_ms) + ?1 END AS ready_at
+                    FROM pending WHERE attempts = 0 GROUP BY account_id
+                    UNION ALL
+                    SELECT min(next_retry_at_ms) FROM pending WHERE attempts > 0
+                 )",
+                [upload_delay_ms],
                 |row| row.get(0),
             )
             .map_err(|e| e.to_string())
@@ -1354,17 +1401,31 @@ impl Store {
         account_id: &str,
         now: i64,
     ) -> Result<Vec<OutboxItem>, String> {
+        self.list_ready_outbox(account_id, now, 0)
+    }
+
+    pub fn list_ready_outbox(
+        &self,
+        account_id: &str,
+        now: i64,
+        upload_delay_ms: i64,
+    ) -> Result<Vec<OutboxItem>, String> {
         let mut stmt = self
             .0
             .prepare(
                 "SELECT id, account_id, calendar_id, event_id, op, base_etag, attempts
                  FROM calendar_outbox
                  WHERE account_id = ?1 AND status = 'pending' AND next_retry_at_ms <= ?2
+                   AND (attempts > 0 OR ?3 = 0 OR NOT EXISTS (
+                       SELECT 1 FROM calendar_outbox recent
+                       WHERE recent.account_id = ?1 AND recent.status = 'pending' AND recent.attempts = 0
+                         AND recent.updated_at_ms > ?2 - ?3
+                   ))
                  ORDER BY id ASC",
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map(params![account_id, now], |row| {
+            .query_map(params![account_id, now, upload_delay_ms], |row| {
                 Ok(OutboxItem {
                     id: row.get(0)?,
                     account_id: row.get(1)?,
