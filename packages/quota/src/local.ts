@@ -42,7 +42,7 @@ function monthlyCycleMs(reset: number | null) {
   return duration > 0 ? duration : undefined;
 }
 
-function windowAppearance(provider: string, window: QuotaWindow): Pick<QuotaTrack, "name" | "periodLabel" | "cycleMs"> {
+function windowAppearance(provider: string, window: QuotaWindow): Pick<QuotaTrack, "name" | "periodLabel" | "cycleMs" | "quotaGroup"> {
   const reported = window.cadence ? periods[window.cadence] : undefined;
   if (provider === "codex") {
     const separator = window.name.lastIndexOf(" · ");
@@ -64,7 +64,7 @@ function windowAppearance(provider: string, window: QuotaWindow): Pick<QuotaTrac
     const bucket = shorten(raw);
     const distinctBucket = bucket && !family.toLowerCase().includes(bucket.toLowerCase());
     const name = distinctBucket ? bucket : family || period?.label || "模型额度";
-    return { name, periodLabel: period?.label,
+    return { name, periodLabel: period?.label, quotaGroup: parts.length ? group.trim().toLowerCase() : undefined,
       cycleMs: period?.label === "每月" ? monthlyCycleMs(window.resetsAt) : period?.cycleMs };
   }
   if (reported) return { name: window.name, periodLabel: reported.label,

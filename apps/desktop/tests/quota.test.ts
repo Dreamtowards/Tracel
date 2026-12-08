@@ -98,6 +98,38 @@ test("weekly forecast rounds up, stops at the weekly reset, and requires a match
   assert.equal(estimate([row, { ...row, at: at + 500, reading: { ...row.reading!, windows: [short] } }]).length, 0);
 });
 
+test("Antigravity forecasts use the weekly balance and full-window ratio of each CLI model group", () => {
+  const row = { ...reading("cli-local-unverified", 100), provider: "antigravity" };
+  const shortReset = at + 3_600_000, weekReset = at + 2 * 86_400_000;
+  const geminiWeek = { id: "gemini-weekly", name: "Gemini Models · Weekly Limit Remaining", remaining: 100, resetsAt: weekReset };
+  const claudeWeek = { id: "3p-weekly", name: "Claude and GPT Models · Weekly Limit Remaining", remaining: 100, resetsAt: weekReset };
+  row.reading!.windows = [
+    { id: "gemini-5h", name: "Gemini Models · Five Hour Limit Remaining", remaining: 0, resetsAt: shortReset },
+    claudeWeek,
+    { id: "3p-5h", name: "Claude and GPT Models · Five Hour Limit Remaining", remaining: 0, resetsAt: shortReset },
+    geminiWeek,
+  ];
+  const steps = () => {
+    const data = localQuotaDataset([row], at + 1000);
+    const display = quotaDisplayCapture(data, quotaCapture(data), true, false);
+    const offsets = (id: string) => display.metricMarkers!
+      .filter(marker => marker.kind === "estimated" && marker.key === quotaKey(`antigravity:cli-local-unverified:${id}`))
+      .map(marker => (marker.time - shortReset / 1000) / 3600);
+    return [offsets("gemini-5h"), offsets("3p-5h")];
+  };
+  assert.deepEqual(steps(), [[5, 10, 15, 20], [5, 10]]);
+  geminiWeek.remaining = claudeWeek.remaining = 50;
+  assert.deepEqual(steps(), [[5, 10], [5]]);
+  geminiWeek.remaining = 0;
+  claudeWeek.remaining = 51;
+  assert.deepEqual(steps(), [[], [5, 10]]);
+  claudeWeek.resetsAt = shortReset + 10 * 3_600_000;
+  assert.deepEqual(steps(), [[], [5]]);
+  row.reading!.windows.splice(row.reading!.windows.indexOf(claudeWeek), 1);
+  geminiWeek.remaining = 50;
+  assert.deepEqual(steps(), [[5, 10], []]);
+});
+
 test("moving forecast bounds preserve manual view and overview sizes while live follows the clock", () => {
   const view = { start: 240_000, end: 270_000 };
   const overview = { start: 90_000, end: 300_000 };

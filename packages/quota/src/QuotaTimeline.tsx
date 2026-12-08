@@ -238,7 +238,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       <p>“跟随”使时间轴停留在最新记录；手动浏览历史时暂停。</p>
       <p>循环箭头标记自动重置，卡片标记重置卡到期。悬停查看具体时间。</p>
       <p>留空表示缺采。{sourceSampledAt === undefined ? "暂无采样" : `最近采样于 ${date((sourceSampledAt - originMs) / 1000)}`}。</p>
-      <p>浅色短虚线标出已知重置后各五小时窗口的结束时间。Codex 按每周约 6 个满载窗口乘以周剩余比例并向上取整，只显示本周重置前的推估。{embedded ? "可在右上角显示设置中调整。" : "可在时间轴右键菜单中调整。"}</p>
+      <p>浅色短虚线标出已知重置后各五小时窗口的结束时间。按同组的周剩余比例计算并向上取整，最多推估到本周重置前。满周按经验估算：Codex 约 6 个满载窗口，Antigravity 的 Gemini 组约 4 个、Claude／GPT 组约 2 个。{embedded ? "可在右上角显示设置中调整。" : "可在时间轴右键菜单中调整。"}</p>
       <p>插值仅用于显示，悬停标注估算；不改变剩余余额、范围统计或数据库。</p>
     </div>
   </div>;

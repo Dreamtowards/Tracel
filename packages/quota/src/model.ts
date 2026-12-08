@@ -20,6 +20,7 @@ export type QuotaTrack = {
   id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits";
   max: number; color: string; capacity?: number; capacityUnit?: string; cycleMs?: number;
   periodLabel?: string;
+  quotaGroup?: string;
   lastReading?: { at: number; remaining: number; balance?: QuotaBalance };
 };
 export type QuotaSample = {

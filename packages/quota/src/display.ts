@@ -1,6 +1,6 @@
 import type { OverviewMarker } from "@tracel/timeline";
 import { clampRange, followRange, sampleEnd, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline/model";
-import {quotaKey, type QuotaDataset, type QuotaSample} from "./model";
+import {quotaKey, type QuotaDataset, type QuotaSample, type QuotaTrack} from "./model";
 export type QuotaInterpolation="step"|"linear"|"smooth";
 export type QuotaEstimateCount = 0 | 1 | 6;
 
@@ -8,6 +8,27 @@ const dayMs = 86_400_000;
 const fiveHours = 5 * 3600;
 // Codex planning estimate. The provider reports remaining percentages, not a window-to-week ratio.
 const codexWindowsPerWeek = 6;
+
+function isWeeklyQuotaTrack(track: QuotaTrack) {
+  return track.periodLabel === "每周" || track.periodLabel === "7 天" || track.cycleMs === 7 * dayMs;
+}
+
+function antigravityWindowsPerWeek(group: string) {
+  // Approximate full windows observed on paid accounts, December 2026: https://wokey.ai/antigravity-limits
+  if (/^gemini(?:\s+models)?$/i.test(group)) return 4;
+  if (/^claude(?:\s+(?:and|&|\/)\s+gpt)?(?:\s+models)?$|^(?:third[- ]party|partner)\s+models$/i.test(group)) return 2;
+}
+
+function weeklyForecast(tracks: QuotaTrack[], short: QuotaTrack, provider: string) {
+  if (provider === "codex" && short.id.endsWith(":300")) {
+    return { key: quotaKey(short.id.replace(/:300$/, ":10080")), windowsPerWeek: codexWindowsPerWeek };
+  }
+  if (provider !== "antigravity" || !short.quotaGroup) return;
+  const windowsPerWeek = antigravityWindowsPerWeek(short.quotaGroup);
+  if (windowsPerWeek === undefined) return;
+  const weekly = tracks.filter(track => track.accountId === short.accountId && track.quotaGroup === short.quotaGroup && isWeeklyQuotaTrack(track));
+  if (weekly.length === 1) return { key: quotaKey(weekly[0].id), windowsPerWeek };
+}
 
 /** Keep manually browsed ranges available when a new sample moves an archive or forecast boundary. */
 export function quotaNavigationBounds(bounds: Range, future: boolean, view?: Range, overview?: Range): Range {
@@ -30,7 +51,7 @@ export function quotaOverviewMarkers(dataset: QuotaDataset, display: Capture, me
     if (marker.icon !== "rotate" || marker.kind !== "projected" || marker.time < now) continue;
     const track = tracksByMetric.get(marker.key);
     const monthly = track?.periodLabel === "每月" || track?.periodLabel === "30 天" || track?.cycleMs === 30 * dayMs;
-    const weekly = track?.periodLabel === "每周" || track?.periodLabel === "7 天" || track?.cycleMs === 7 * dayMs;
+    const weekly = track && isWeeklyQuotaTrack(track);
     if (!monthly && !weekly) continue;
     const id = `overview-reset:${monthly ? "month" : "week"}:${marker.time}`;
     markers.set(id, { id, time: marker.time, label: monthly ? "每月自动重置" : "每周自动重置",
@@ -62,22 +83,22 @@ export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, futur
     for (const anchor of anchors.values()) {
       const track = tracksByKey.get(anchor.key)!;
       const account = dataset.accounts.find(item => item.id === track.accountId);
-      if (account?.provider !== "codex" || !track.id.endsWith(":300")) continue;
-      const weeklyKey = quotaKey(track.id.replace(/:300$/, ":10080"));
-      const weekly = tracksByKey.get(weeklyKey);
-      const reading = weekly?.lastReading;
+      if (!account) continue;
+      const forecast = weeklyForecast(dataset.tracks, track, account.provider);
+      if (!forecast) continue;
+      const reading = tracksByKey.get(forecast.key)?.lastReading;
       if (!reading || reading.at !== account.lastSuccessfulAtMs || reading.at !== track.lastReading?.at ||
         !Number.isFinite(reading.remaining)) continue;
-      const weeklyReset = markers.find(item => item.key === weeklyKey && item.icon === "rotate" && item.time > now);
+      const weeklyReset = markers.find(item => item.key === forecast.key && item.icon === "rotate" && item.time > now);
       if (!weeklyReset) continue;
-      const count = Math.ceil(codexWindowsPerWeek * Math.max(0, Math.min(100, reading.remaining)) / 100);
+      const count = Math.ceil(forecast.windowsPerWeek * Math.max(0, Math.min(100, reading.remaining)) / 100);
       const visibleCount = estimateCount === 1 ? Math.min(count, 1) : count;
       for (let step = 1; step <= visibleCount; step++) {
         const time = anchor.time + step * fiveHours;
         if (time >= weeklyReset.time) break;
         const exhaustion = step === count ? " · 满载时预计可在这个窗口结束前用完周额度" : "";
         markers.push({ id: `estimate:${anchor.id}:${step}`, key: anchor.key, time, kind: "estimated",
-          label: `五小时推估 ${step}/${count} · 周额度剩余 ${Number(reading.remaining.toFixed(1))}% · 已知重置后 ${step * 5} 小时${exhaustion}` });
+          label: `五小时推估 ${step}/${count} · 周额度剩余 ${Number(reading.remaining.toFixed(1))}% · 按每周约 ${forecast.windowsPerWeek} 个满载窗口估算 · 已知重置后 ${step * 5} 小时${exhaustion}` });
       }
     }
   }
