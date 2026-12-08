@@ -68,7 +68,8 @@
   padding-top: 48px;
 }
 .local-calendar-page,
-.local-worldtime-page {
+.local-worldtime-page,
+.local-visualizer-page {
   height: 100%;
   min-height: 0;
   display: flex;

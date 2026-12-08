@@ -449,6 +449,7 @@ fn main() {
             open_system_shortcut,
             audio_status,
             spectrum::output_spectrum,
+            spectrum::visualizer_spectrum,
             media_sessions,
             set_audio_monitor,
             open_sound_settings,

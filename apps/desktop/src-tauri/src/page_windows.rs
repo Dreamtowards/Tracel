@@ -9,6 +9,7 @@ pub enum Page {
     Worldtime,
     Quota,
     Island,
+    Visualizer,
     Metrics,
     Utilities,
     Audio,
@@ -23,6 +24,7 @@ impl Page {
             Self::Worldtime => "worldtime",
             Self::Quota => "quota",
             Self::Island => "island",
+            Self::Visualizer => "visualizer",
             Self::Metrics => "metrics",
             Self::Utilities => "utilities",
             Self::Audio => "audio",
@@ -41,6 +43,7 @@ impl Page {
             Self::Worldtime => "World time",
             Self::Quota => "AI quota",
             Self::Island => "Island",
+            Self::Visualizer => "Music visualizer",
             Self::Metrics => "Data sources",
             Self::Utilities => "Utilities",
             Self::Audio => "Audio",
@@ -57,6 +60,12 @@ pub fn is_page_window(label: &str) -> bool {
 
 pub fn is_island_settings_window(label: &str) -> bool {
     label == "main" || label == Page::Island.label()
+}
+
+pub fn is_media_client_window(label: &str) -> bool {
+    label == "island"
+        || is_island_settings_window(label)
+        || label == Page::Visualizer.label()
 }
 
 #[derive(Default)]
@@ -134,6 +143,7 @@ mod tests {
             "worldtime",
             "quota",
             "island",
+            "visualizer",
             "metrics",
             "utilities",
             "audio",
@@ -161,5 +171,10 @@ mod tests {
         assert!(is_island_settings_window("page-island"));
         assert!(!is_island_settings_window("page-calendar"));
         assert!(!is_island_settings_window("page-island-other"));
+        assert!(is_media_client_window("island"));
+        assert!(is_media_client_window("main"));
+        assert!(is_media_client_window("page-island"));
+        assert!(is_media_client_window("page-visualizer"));
+        assert!(!is_media_client_window("page-calendar"));
     }
 }

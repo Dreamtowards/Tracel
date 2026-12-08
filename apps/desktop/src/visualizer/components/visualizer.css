@@ -1,0 +1,457 @@
+.local-visualizer-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #08090b;
+  color: #cfd2d8;
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+}
+
+.vis-stage-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #08090b;
+}
+
+.vis-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.vis-topbar {
+  position: relative;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 41px;
+  padding: 6px 14px;
+  padding-right: var(--page-controls-width, 16px);
+  background: rgba(10, 11, 14, 0.88);
+  border-bottom: 1px solid #25282e;
+  backdrop-filter: blur(8px);
+  font-size: 12px;
+}
+
+.local-visualizer-page:fullscreen .vis-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding-right: 14px;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.local-visualizer-page:fullscreen:hover .vis-topbar,
+.local-visualizer-page:fullscreen .vis-topbar:focus-within {
+  opacity: 1;
+}
+
+.vis-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  min-width: 0;
+}
+
+.vis-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #2d313a;
+  background: #12141a;
+  color: #aeb2bb;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.vis-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6b6f78;
+}
+
+.vis-dot.live {
+  background: #98e0cf;
+  box-shadow: 0 0 8px rgba(152, 224, 207, 0.7);
+}
+
+.vis-dot.demo {
+  background: #f0a6c6;
+}
+
+.vis-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.vis-select,
+.vis-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #2e323b;
+  background: #14161c;
+  color: #d6d9e0;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.vis-select:hover,
+.vis-btn:hover {
+  border-color: #6b7280;
+  color: #ffffff;
+}
+
+.vis-btn.on {
+  background: #e5e7eb;
+  border-color: #e5e7eb;
+  color: #090a0d;
+}
+
+.vis-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Media & Lyrics HUD overlay */
+.vis-media-hud {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  z-index: 10;
+  width: min(410px, calc(100% - 36px));
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(11, 12, 16, 0.78);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vis-media-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vis-cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.vis-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.vis-track-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.vis-track-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4f5f7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vis-track-sub {
+  font-size: 11px;
+  color: #8f95a3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.vis-transport {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vis-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.06);
+  color: #e4e6ec;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.vis-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.vis-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.vis-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: #8f95a3;
+  font-variant-numeric: tabular-nums;
+}
+
+.vis-progress-track {
+  flex: 1;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.vis-progress-fill {
+  height: 100%;
+  background: #f0a6c6;
+  border-radius: 999px;
+  transition: width 220ms linear;
+}
+
+.vis-lyric {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e5e8f0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+
+.vis-lyric-trans {
+  font-size: 11px;
+  color: #9ca3af;
+  margin-top: 2px;
+}
+
+/* Optional bottom live spectrum strip */
+.vis-spectrum-strip {
+  position: relative;
+  z-index: 11;
+  height: 124px;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1.3fr 1.2fr 0.9fr;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid #25282e;
+  background: #0a0b0f;
+}
+
+.vis-strip-card {
+  border: 1px solid #22252c;
+  background: #0e1015;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.vis-strip-card h4 {
+  margin: 0 0 5px;
+  font-size: 10px;
+  letter-spacing: 0.8px;
+  color: #aeb2bb;
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+}
+
+.vis-strip-card canvas {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  display: block;
+}
+
+/* Collapsible parameter console drawer */
+.vis-console {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  width: 344px;
+  max-width: calc(100% - 24px);
+  background: rgba(10, 11, 15, 0.94);
+  border: 1px solid #353944;
+  border-radius: 10px;
+  backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  font-size: 11px;
+  color: #cfd2d8;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+.vis-console-top {
+  padding: 10px 12px;
+  border-bottom: 1px solid #25282e;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vis-console-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-weight: 700;
+  color: #f4f5f7;
+  letter-spacing: 0.6px;
+}
+
+.vis-console-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.vis-console-actions button {
+  background: #171920;
+  color: #cfd2d8;
+  border: 1px solid #323640;
+  border-radius: 4px;
+  padding: 3px 7px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.vis-console-actions button:hover {
+  border-color: #9ca3af;
+  color: #ffffff;
+}
+
+.vis-console-actions button.on {
+  background: #e5e7eb;
+  color: #090a0d;
+  border-color: #e5e7eb;
+}
+
+.vis-console-json {
+  width: 100%;
+  height: 82px;
+  background: #0b0c10;
+  color: #cfd2d8;
+  border: 1px solid #323640;
+  border-radius: 4px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 10px;
+  padding: 6px;
+  resize: vertical;
+}
+
+.vis-console-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 12px 12px;
+}
+
+.vis-console-body details {
+  border-bottom: 1px solid #1e2128;
+  padding: 6px 0;
+}
+
+.vis-console-body summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #f4f5f7;
+  padding: 3px 0;
+  user-select: none;
+}
+
+.vis-param-row {
+  display: grid;
+  grid-template-columns: 1fr 96px 46px;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 0;
+}
+
+.vis-param-row label {
+  color: #9ca3af;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vis-param-row.chg label {
+  color: #f0a6c6;
+}
+
+.vis-param-row input[type="range"] {
+  width: 100%;
+  accent-color: #cfd2d8;
+  margin: 0;
+}
+
+.vis-param-row input[type="number"] {
+  width: 100%;
+  background: #0d0e13;
+  border: 1px solid #2a2e38;
+  border-radius: 4px;
+  color: #f4f5f7;
+  font-size: 11px;
+  padding: 2px 4px;
+}
+
+.vis-console-hint {
+  padding: 7px 12px;
+  border-top: 1px solid #25282e;
+  font-size: 10px;
+  color: #7c8290;
+}
+
+@media (max-width: 860px) {
+  .vis-spectrum-strip {
+    grid-template-columns: 1fr 1fr;
+    height: 132px;
+  }
+  .vis-spectrum-strip > :last-child {
+    display: none;
+  }
+}

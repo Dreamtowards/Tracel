@@ -9,10 +9,11 @@ import {
   Database,
   Wrench,
   Volume2,
+  AudioLines,
   Settings,
 } from "lucide-react";
 import type { ComponentProps } from "react";
-export type Page = BasePage | "calendar" | "worldtime" | "quota" | "island";
+export type Page = BasePage | "calendar" | "worldtime" | "quota" | "island" | "visualizer";
 function IslandIcon({ size = 18 }: { size?: number }) {
   return (
     <svg
@@ -67,6 +68,12 @@ const items = [
     Icon: Wrench,
   },
   { page: "audio" as const, label: "Audio", text: "Audio", Icon: Volume2 },
+  {
+    page: "visualizer" as const,
+    label: "Music visualizer",
+    text: "Visualizer",
+    Icon: AudioLines,
+  },
   {
     page: "settings" as const,
     label: "Settings",

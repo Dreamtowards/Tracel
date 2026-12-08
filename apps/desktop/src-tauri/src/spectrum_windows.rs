@@ -1,4 +1,4 @@
-use super::{bands, BANDS, N};
+use super::{analyze, Analysis};
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -103,18 +103,18 @@ impl Reader {
                 channels,
                 bytes,
                 float: tag == 3,
-                buffers: vec![VecDeque::with_capacity(N); channels],
+                buffers: vec![VecDeque::with_capacity(super::N); channels],
                 last: Instant::now(),
                 checked: Instant::now(),
                 _apartment: apartment,
             })
         }
     }
-    pub fn read(&mut self) -> Result<[f32; BANDS], String> {
+    pub fn read(&mut self) -> Result<Analysis, String> {
         self.read_inner()
             .map_err(|e| format!("输出频谱不可用：{e}"))
     }
-    fn read_inner(&mut self) -> windows::core::Result<[f32; BANDS]> {
+    fn read_inner(&mut self) -> windows::core::Result<Analysis> {
         unsafe {
             if self.checked.elapsed() > Duration::from_secs(2) {
                 self.checked = Instant::now();
@@ -172,7 +172,7 @@ impl Reader {
                                 }
                             };
                             let buffer = &mut self.buffers[channel];
-                            if buffer.len() == N {
+                            if buffer.len() == super::N {
                                 buffer.pop_front();
                             }
                             buffer.push_back(sample);
@@ -187,10 +187,10 @@ impl Reader {
                     buffer.clear();
                 }
             }
-            if self.buffers[0].len() < N {
-                return Ok([0.0; BANDS]);
+            if self.buffers[0].len() < super::N {
+                return Ok(Analysis::default());
             }
-            Ok(bands(
+            Ok(analyze(
                 &self
                     .buffers
                     .iter()

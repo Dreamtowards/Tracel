@@ -14,6 +14,7 @@ import Utilities from "./Utilities";
 import Settings from "./Settings";
 import Audio from "./Audio";
 import IslandSettings from "./island/IslandSettings";
+import VisualizerPage from "./visualizer/components/VisualizerPage";
 import { useQuota } from "./useQuota";
 import { useCollection } from "./useCollection";
 import { useCategories } from "./useCategories";
@@ -43,6 +44,7 @@ function PageContent({ page, appearance, onNavigate }: { page: Page; appearance:
     case "utilities": return <UtilitiesWindow />;
     case "settings": return <SettingsWindow appearance={appearance} onNavigate={onNavigate} />;
     case "audio": return <AudioWindow />;
+    case "visualizer": return <VisualizerPage />;
     case "island": return <IslandSettings onNavigate={onNavigate} />;
     case "timeline": return null; // The timeline uses DesktopExplorer in App.
   }

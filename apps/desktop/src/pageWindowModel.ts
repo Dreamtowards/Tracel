@@ -2,7 +2,7 @@ import type { Page } from "./Navigation";
 
 export const pageTitles = {
   timeline: "Timeline", calendar: "Calendar", worldtime: "World time", quota: "AI quota", island: "灵动岛",
-  metrics: "Data sources", utilities: "Utilities", audio: "Audio", settings: "Settings",
+  visualizer: "Music visualizer", metrics: "Data sources", utilities: "Utilities", audio: "Audio", settings: "Settings",
 } satisfies Record<Page, string>;
 
 export function isPage(value: unknown): value is Page {

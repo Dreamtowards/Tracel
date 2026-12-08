@@ -79,7 +79,7 @@ fn cache() -> &'static Mutex<Cache> {
 }
 
 fn local_window(window: &tauri::WebviewWindow) -> Result<(), String> {
-    if window.label() == "island" || crate::page_windows::is_island_settings_window(window.label()) {
+    if crate::page_windows::is_media_client_window(window.label()) {
         Ok(())
     } else {
         Err("Client window required".into())

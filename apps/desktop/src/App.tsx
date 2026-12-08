@@ -30,6 +30,7 @@ import { useAppearance } from "./useAppearance";
 import Navigation, { type Page } from "./Navigation";
 import Titlebar from "./Titlebar";
 import IslandSettings from "./island/IslandSettings";
+import VisualizerPage from "./visualizer/components/VisualizerPage";
 import { listen } from "@tauri-apps/api/event";
 import PageWindow from "./PageWindow";
 import { windowPage } from "./pageWindowModel";
@@ -75,7 +76,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
     if (!nativeClient || detached) return;
     let active = true;
     const listener = listen<string>("island:navigate", event => {
-      if (active && ["timeline", "calendar", "worldtime", "quota", "metrics", "island"].includes(event.payload)) setPage(event.payload as Page);
+      if (active && ["timeline", "calendar", "worldtime", "quota", "metrics", "island", "visualizer"].includes(event.payload)) setPage(event.payload as Page);
     });
     return () => { active = false; void listener.then(unlisten => unlisten()); };
   }, [detached]);
@@ -84,6 +85,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
   const quota = useQuota(page === "quota" || page === "metrics", page === "quota");
   const [sourcesTab,setSourcesTab] = useState("system");
   const collection = useCollection(page === "metrics");
+  const liveGpu = collection.status?.settings.enabled && collection.status.settings.gpu ? collection.status.latest : null;
   const audio = useAudioMonitor(page === "audio");
   const media = useMediaSessions(page === "audio" && !!audio.status?.monitoring);
   const categories = useCategories();
@@ -116,6 +118,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
       <ClientBoundary>
       <DesktopExplorer
         hiddenSources={nativeClient ? appearance.hiddenSources : undefined}
+        liveGpu={nativeClient ? liveGpu : undefined}
         accent={appearance.accent}
         provider={demoProvider}
         categories={categories.config}
@@ -133,7 +136,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
         onShowTimeline={() => setPage("timeline")}
         captureLabel={t(nativeClient ? "Recorded metrics" : "Demo capture")}
         navigation={detached ? <></> : <Navigation page={page} expanded={appearance.expanded} width={appearance.navigationWidth} onWidth={appearance.setNavigationWidth} onToggle={appearance.toggleNavigation} onNavigate={setPage} onAbout={() => about.current?.showModal()} onOpenWindow={target => { void openPageWindow(target).catch(error => setNotice(`${t("Could not open window")}: ${String(error)}`)); }} />}
-        pageContent={page === "calendar" ? <CalendarPage /> : page === "worldtime" ? <WorldTimePage /> : page === "island" ? <IslandSettings onNavigate={setPage} /> : page === "quota" ? <QuotaPage quota={quota} onSources={() => { setSourcesTab("ai"); setPage("metrics"); }} /> : page === "audio" ? <Audio monitor={audio} media={media} /> : page === "settings" ? <Settings categories={categories} status={collection.status} error={collection.error} onTimeline={() => setPage("timeline")} zoom={appearance.zoom} onZoom={appearance.setZoom} accent={appearance.accent} onAccent={appearance.setAccent} language={appearance.language} onLanguage={appearance.setLanguage} /> : page === "utilities" ? <Utilities status={collection.status} busy={collection.busy} error={collection.error} onAwake={collection.changeAwake} /> : page === "metrics" ? <DataSources quota={quota} initialTab={sourcesTab} onTabChange={setSourcesTab} system={<SystemMetrics group="system" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} io={<SystemMetrics group="io" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} /> : undefined}
+        pageContent={page === "calendar" ? <CalendarPage /> : page === "worldtime" ? <WorldTimePage /> : page === "island" ? <IslandSettings onNavigate={setPage} /> : page === "visualizer" ? <VisualizerPage /> : page === "quota" ? <QuotaPage quota={quota} onSources={() => { setSourcesTab("ai"); setPage("metrics"); }} /> : page === "audio" ? <Audio monitor={audio} media={media} /> : page === "settings" ? <Settings categories={categories} status={collection.status} error={collection.error} onTimeline={() => setPage("timeline")} zoom={appearance.zoom} onZoom={appearance.setZoom} accent={appearance.accent} onAccent={appearance.setAccent} language={appearance.language} onLanguage={appearance.setLanguage} /> : page === "utilities" ? <Utilities status={collection.status} busy={collection.busy} error={collection.error} onAwake={collection.changeAwake} /> : page === "metrics" ? <DataSources quota={quota} initialTab={sourcesTab} onTabChange={setSourcesTab} system={<SystemMetrics group="system" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} io={<SystemMetrics group="io" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} /> : undefined}
       />
       <div className="desktop-notice" role="status" aria-live="polite">{t(notice)}</div>
       <dialog ref={about} className="desktop-about" onClick={(event) => { if (event.target === event.currentTarget) about.current?.close(); }}>

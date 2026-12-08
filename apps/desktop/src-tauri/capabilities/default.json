@@ -2,7 +2,7 @@
   "identifier": "default",
   "description": "Main client and first-party page windows; file picker for on-demand usage inspection; export writes are scoped to the file selected in the native save dialog.",
   "windows": [
-    "main", "page-timeline", "page-calendar", "page-worldtime", "page-quota", "page-island", "page-metrics", "page-utilities", "page-audio", "page-settings"
+    "main", "page-timeline", "page-calendar", "page-worldtime", "page-quota", "page-island", "page-visualizer", "page-metrics", "page-utilities", "page-audio", "page-settings"
   ],
   "permissions": [
     "core:default",
