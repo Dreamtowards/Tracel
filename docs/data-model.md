@@ -54,13 +54,13 @@ Island snapshots add optional `microphone: { apps, available }` from current-use
 
 ## Display curve metadata (0.2.29)
 
-Optional `MetricSample.interpolation` contains a display curve kind, endpoint time and endpoint values. It exists only in derived quota render captures; persisted quota snapshots, measured captures, Activity observations and range statistics remain unchanged. Step mode has no curve metadata; linear and smoothstep stay bounded by measured endpoints. A global quota preference chooses the mode for all account/window tracks. Gap connection remains independently opt-in and never extends the final observation into unmeasured future time.
+Optional `MetricSample.interpolation` contains a display curve kind, endpoint time and endpoint values. The derived quota render capture uses `gapEstimate` to dim the parts of each curve that fill an unobserved interval. Step mode holds a reading, and linear and smoothstep stay bounded by the two readings. A global quota preference selects the interpolation mode, and gap connection is independently opt-in. Gap estimates end at the next observation.
 
 ## Quota view projection (0.2.28)
 
 `QuotaAccount.lastKnownResetCredits` retains the last complete dated reset-card inventory and its sample time for tooltip reference when a later read lacks dates. It is derived from the loaded account-specific history, clears after a confirmed empty inventory, and never supplies current countdowns or future expiration markers. Current known dates remain in `resetExpiriesMs`; native snapshots and the database schema are unchanged.
 
-`QuotaAccount.resetExpiriesMs` carries every known current reset-card expiration, including known dates when other cards have unknown expiration. The earliest-expiration badge stays unknown in that mixed case. Native persisted snapshots already retain individual nullable expirations; no database migration is required. `breakInterpolation` is transient projection metadata for account-switch boundaries. Future navigation and optional linear gap estimates are derived render data, never archived readings. Unknown-identity agy reports use an explicitly unidentified local-source key; they cannot be attributed to a verified subscription account or safely interpolated.
+`QuotaAccount.resetExpiriesMs` carries every known current reset-card expiration, including known dates when other cards have unknown expiration. The earliest-expiration badge stays unknown in that mixed case. In the quota view projection, `breakInterpolation` marks observed account switches and `resetAtByTrack` retains each reading's reported reset for drawing jumps across gaps. Unknown-identity agy reports use an explicitly unidentified local-source key. Connecting a gap on this track estimates continuity between local readings; its account identity remains unverified.
 
 ## Local quota archive, schema 1
 

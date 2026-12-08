@@ -22,6 +22,13 @@ export type QuotaTrack = {
   periodLabel?: string;
   lastReading?: { at: number; remaining: number; balance?: QuotaBalance };
 };
+export type QuotaSample = {
+  at: number;
+  endAt?: number;
+  values: Record<string, number | null>;
+  breakInterpolation?: string[];
+  resetAtByTrack?: Record<string, number>;
+};
 export type QuotaDataset = {
   mode: "demo" | "connected"; label: string;
   historyStartMs?: number;
@@ -29,7 +36,7 @@ export type QuotaDataset = {
   startMs: number; endMs: number; samplePeriodSeconds: number;
   accounts: QuotaAccount[]; tracks: QuotaTrack[];
   /** UTC milliseconds. Each sample stores readings, never repeated account metadata. */
-  samples: { at: number; endAt?: number; values: Record<string, number | null>; breakInterpolation?: string[] }[];
+  samples: QuotaSample[];
   resets: { id: string; trackId: string; at: number; kind: "confirmed" | "projected" }[];
 };
 export interface QuotaDataSource { load(): Promise<QuotaDataset> }

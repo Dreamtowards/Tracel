@@ -71,6 +71,7 @@ export function metricOverviewGeometry(data: Capture, key: MetricKey, resolution
   const max = getMetricInfo(data, key).max;
   const step = (bounds.end - bounds.start) / Math.max(1, resolution);
   const bins: HistoryCpuBucket[] = [];
+  const estimatedSpans: Range[] = [];
   let bin: { index: number; start: number; end: number; total: number; weight: number } | null = null;
   const flush = () => {
     if (bin) bins.push({ startMs: bin.start * 1000, endMs: bin.end * 1000, value: bin.total / bin.weight / max * 100 });
@@ -81,6 +82,11 @@ export function metricOverviewGeometry(data: Capture, key: MetricKey, resolution
     if (value == null || !Number.isFinite(value)) continue;
     let start = Math.max(bounds.start, sample.time);
     const end = Math.min(bounds.end, sampleEnd(sample, data.samplePeriod));
+    if (sample.gapEstimate && end > start) {
+      const preceding = estimatedSpans.at(-1);
+      if (preceding && start <= preceding.end) preceding.end = Math.max(preceding.end, end);
+      else estimatedSpans.push({ start, end });
+    }
     let index = Math.floor((start - bounds.start) / step);
     while (start < end) {
       const right = Math.min(end, bounds.start + (index + 1) * step);
@@ -93,7 +99,7 @@ export function metricOverviewGeometry(data: Capture, key: MetricKey, resolution
     }
   }
   flush();
-  return historyOverviewGeometry(bins, bounds);
+  return { ...historyOverviewGeometry(bins, bounds), estimatedSpans };
 }
 
 /** Zoom the overview independently while keeping its selected main viewport visible. */

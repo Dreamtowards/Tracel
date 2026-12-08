@@ -5,6 +5,7 @@ import {quotaBalanceLabel,quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetU
 import {metricSampleAt} from "@tracel/timeline/model";
 import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers} from "../../../packages/quota/src/display";
 import {metricSamples} from "../../../packages/timeline/src/metricIndex";
+import {metricOverviewGeometry} from "../../../packages/timeline/src/overview";
 import {quotaCsv, quotaDiagnostic} from "../src/quotaExport";
 import {quotaStatistics} from "@tracel/quota/statistics";
 import {quotaAccountNotice, quotaResetCreditDescription} from "@tracel/quota/time";
@@ -255,7 +256,7 @@ test("quota overview includes weekly and monthly resets once even when a short w
   assert.deepEqual(quotaOverviewMarkers(dataset, quotaDisplayCapture(dataset, raw, false, false), selected), []);
 });
 
-test("gap interpolation is display-only, stops at real endpoints and never crosses resets or account switches",()=>{
+test("gap interpolation is display-only, keeps reset jumps and never crosses observed account switches",()=>{
   const first=reading("a",80), last={...reading("a",40),at:at+3600000};
   const failed={...first,at:at+600000,reading:null,error:"failed"};
   const data=localQuotaDataset([first,failed,last],last.at+60000),raw=quotaCapture(data),key=quotaKey(data.tracks[0].id);
@@ -265,15 +266,63 @@ test("gap interpolation is display-only, stops at real endpoints and never cross
   assert.equal(metricSampleAt(raw,mid,key),null);
   const estimate=metricSampleAt(display,mid,key);
   assert.equal(estimate?.subject.id,"quota-interpolated");
+  assert.equal(estimate?.gapEstimate,true);
   assert.ok(estimate!.values![key]!>40 && estimate!.values![key]!<80);
+  assert.equal(metricSampleAt(display,at/1000+1,key)?.gapEstimate,undefined);
+  assert.deepEqual(metricOverviewGeometry(display,key).estimatedSpans,[{start:(at+300000)/1000,end:last.at/1000}]);
   assert.deepEqual(quotaStatistics(raw,key,range),before);
   assert.equal(metricSampleAt(display,raw.bounds.end+1,key),null);
   const resetData={...data,resets:[{id:"reset",trackId:data.tracks[0].id,at:at+1800000,kind:"projected" as const}]};
-  assert.equal(metricSampleAt(quotaDisplayCapture(resetData,raw,true,true),mid,key),null);
+  const withReset=quotaDisplayCapture(resetData,raw,true,true);
+  assert.equal(metricSampleAt(withReset,mid-1,key)?.values?.[key],80);
+  assert.equal(metricSampleAt(withReset,mid,key)?.values?.[key],40);
   const switched=localQuotaDataset([first,{...reading("b",70),at:at+600000},last],last.at+60000);
   assert.equal(metricSampleAt(quotaDisplayCapture(switched,quotaCapture(switched),true,true),mid,key),null);
   const increase=localQuotaDataset([reading("a",40),{...reading("a",80),at:last.at}],last.at+60000);
-  assert.equal(metricSampleAt(quotaDisplayCapture(increase,quotaCapture(increase),true,true),mid,key),null);
+  const recovered=metricSampleAt(quotaDisplayCapture(increase,quotaCapture(increase),true,true),mid,key);
+  assert.equal(recovered?.gapEstimate,true);
+  assert.ok(recovered!.values![key]!>40 && recovered!.values![key]!<80);
+});
+
+test("a long Codex gap uses the earlier reported reset even after the latest reset date changes", () => {
+  const first = reading("a", 20);
+  const last = { ...reading("a", 65), at: at + 3 * 86400000 };
+  const resetAt = at + 5 * 3600000;
+  first.reading!.windows[0].resetsAt = resetAt;
+  last.reading!.windows[0].resetsAt = last.at + 3600000;
+  const dataset = localQuotaDataset([first, last], last.at + 60000);
+  const raw = quotaCapture(dataset);
+  const key = quotaKey(dataset.tracks[0].id);
+  assert.equal(dataset.resets[0].at, last.at + 3600000);
+  assert.equal(metricSampleAt(quotaDisplayCapture(dataset, raw, false, false), resetAt / 1000, key), null);
+  for (const method of ["step", "linear", "smooth"] as const) {
+    const projected = quotaDisplayCapture(dataset, raw, false, true, method);
+    assert.equal(metricSampleAt(projected, resetAt / 1000 - 1, key)?.values?.[key], 20);
+    assert.equal(metricSampleAt(projected, resetAt / 1000, key)?.values?.[key], 65);
+    assert.equal(metricSampleAt(projected, last.at / 1000 - 1, key)?.gapEstimate, true);
+    assert.equal(metricSampleAt(projected, last.at / 1000, key)?.gapEstimate, undefined);
+  }
+});
+
+test("opt-in connects long gaps within the same unidentified Antigravity source", () => {
+  const first = { ...reading("cli-local-unverified", 90), provider: "antigravity" };
+  const last = { ...reading("cli-local-unverified", 30), provider: "antigravity", at: at + 26 * 3600000 };
+  first.reading!.windows[0].resetsAt = null;
+  last.reading!.windows[0].resetsAt = null;
+  const dataset = localQuotaDataset([first, last], last.at + 3600000);
+  const raw = quotaCapture(dataset);
+  const key = quotaKey(dataset.tracks[0].id);
+  const gapStart = (at + 300000) / 1000, gapEnd = last.at / 1000;
+  const quarter = gapStart + (gapEnd - gapStart) / 4;
+  assert.equal(metricSampleAt(quotaDisplayCapture(dataset, raw, false, false), quarter, key), null);
+  for (const [method, expected] of [["step", 90], ["linear", 75], ["smooth", 80.625]] as const) {
+    const projected = quotaDisplayCapture(dataset, raw, false, true, method);
+    const estimate = metricSampleAt(projected, quarter, key);
+    assert.equal(estimate?.gapEstimate, true);
+    assert.equal(estimate?.values?.[key], expected);
+    assert.equal(metricSampleAt(projected, gapEnd, key)?.values?.[key], 30);
+    assert.equal(metricSampleAt(projected, gapEnd + 301, key), null);
+  }
 });
 
 test("interpolation method applies globally to every track and keeps current readings and gaps independent",()=>{

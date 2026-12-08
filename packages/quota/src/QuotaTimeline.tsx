@@ -168,7 +168,8 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   const formatSample = useCallback((key: MetricKey, sample: MetricSample | null) => {
     const item = dataset.tracks.find(track => quotaKey(track.id) === key)!;
     const value = sample?.values?.[key] ?? null;
-    return `${quotaTrackName(item)} · ${value === null ? "缺采 · 此时没有有效读数" : `${sample?.estimated?"插值估算 · ":""}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
+    const estimateLabel = sample?.gapEstimate ? "缺采估算 · " : sample?.estimated ? "插值估算 · " : "";
+    return `${quotaTrackName(item)} · ${value === null ? "缺采 · 此时没有有效读数" : `${estimateLabel}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
   }, [dataset.tracks]);
   const changeView = useCallback((next: Range) => { setFollowing(false); setView(clampRange(next, bounds)); }, [bounds]);
   const preset = (seconds: number) => { changeView({ start: view.end - seconds, end: view.end }); setSelection(null); };

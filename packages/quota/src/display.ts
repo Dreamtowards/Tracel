@@ -1,6 +1,6 @@
 import type { OverviewMarker } from "@tracel/timeline";
 import { sampleEnd, type Capture, type MetricKey, type MetricSample } from "@tracel/timeline/model";
-import {quotaKey, type QuotaDataset} from "./model";
+import {quotaKey, type QuotaDataset, type QuotaSample} from "./model";
 export type QuotaInterpolation="step"|"linear"|"smooth";
 export type QuotaEstimateCount = 0 | 1 | 6;
 
@@ -76,41 +76,80 @@ export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, futur
 
 /** Build curves once for the recorded samples. The frame clips their visible end as the clock advances. */
 export function quotaDisplayMetrics(dataset: QuotaDataset, capture: Capture, connect: boolean, method:QuotaInterpolation): Pick<Capture, "metrics" | "maxSampleSpan"> {
-  const epoch=Date.parse(capture.epoch);
-  let metrics=capture.metrics;
-  if(connect || method!=="step") {
-    metrics=[];
-    for(const track of dataset.tracks){
-      const key=quotaKey(track.id);
-      let preceding:QuotaDataset["samples"][number]|undefined;
-      const append=(point:QuotaDataset["samples"][number],next?:QuotaDataset["samples"][number])=>{
-        const start=(point.at-epoch)/1000;
-        const end=Math.min(((point.endAt??point.at+dataset.samplePeriodSeconds*1000)-epoch)/1000,next?(next.at-epoch)/1000:Infinity);
-        const value=point.values[track.id]!;
-        const gap=next!==undefined && next.at>epoch+end*1000;
-        const canJoin=next && !track.accountId.endsWith(":cli-local-unverified") && next.values[track.id]!<=value
-          && !dataset.resets.some(r=>r.trackId===track.id && r.at>point.at && r.at<=next.at);
-        if(canJoin && method!=="step" && (!gap||connect)){
-          const until=(next.at-epoch)/1000;
-          if(until>start) metrics.push({time:start,end:until,estimated:true,subject:{kind:"system",id:"quota-interpolated"},values:{[key]:value},
-            interpolation:{kind:method,endTime:(next.at-epoch)/1000,endValues:{[key]:next.values[track.id]!}}});
-        }else{
-          if(end>start) metrics.push({time:start,end,subject:{kind:"system",id:"quota"},values:{[key]:value}});
-          if(canJoin && connect && gap) metrics.push({time:end,end:(next.at-epoch)/1000,estimated:true,
-            subject:{kind:"system",id:"quota-interpolated"},values:{[key]:value}});
-        }
-      };
-      for(const sample of dataset.samples){
-        if(sample.breakInterpolation?.includes(track.id)){if(preceding)append(preceding);preceding=undefined;}
-        const value=sample.values[track.id];
-        if(value===null || value===undefined || !Number.isFinite(value)) continue;
-        if(preceding)append(preceding,sample);
-        preceding=sample;
+  const maxSpan = (samples: MetricSample[]) => samples.reduce((max, sample) => Math.max(max,
+    sampleEnd(sample, capture.samplePeriod) - sample.time), capture.maxSampleSpan ?? capture.samplePeriod);
+  if (!connect && method === "step") return {
+    metrics: capture.metrics,
+    maxSampleSpan: maxSpan(capture.metrics),
+  };
+
+  const epoch = Date.parse(capture.epoch);
+  const metrics: MetricSample[] = [];
+  for (const track of dataset.tracks) {
+    const key = quotaKey(track.id);
+    const unverified = track.accountId.endsWith(":cli-local-unverified");
+    const resets = dataset.resets.filter((reset) => reset.trackId === track.id).sort((a, b) => a.at - b.at);
+    let resetIndex = 0;
+    let preceding: QuotaSample | undefined;
+
+    const add = (from: number, to: number, value: number, gapEstimate = false, target?: number) => {
+      if (to <= from) return;
+      const time = (from - epoch) / 1000;
+      const end = (to - epoch) / 1000;
+      const interpolation = method !== "step" && target !== undefined
+        ? { kind: method, endTime: end, endValues: { [key]: target } }
+        : undefined;
+      const estimated = gapEstimate || interpolation !== undefined;
+      metrics.push({ time, end, values: { [key]: value }, estimated: estimated || undefined,
+        gapEstimate: gapEstimate || undefined, interpolation,
+        subject: { kind: "system", id: estimated ? "quota-interpolated" : "quota" } });
+    };
+
+    const append = (point: QuotaSample, next?: QuotaSample) => {
+      const end = Math.min(point.endAt ?? point.at + dataset.samplePeriodSeconds * 1000, next?.at ?? Infinity);
+      const value = point.values[track.id]!;
+      if (!next) {
+        add(point.at, end, value);
+        return;
       }
-      if(preceding)append(preceding);
+
+      while (resetIndex < resets.length && resets[resetIndex].at <= point.at) resetIndex++;
+      const reportedReset = point.resetAtByTrack?.[track.id];
+      const reset = Math.min(
+        reportedReset !== undefined && reportedReset > point.at ? reportedReset : Infinity,
+        resets[resetIndex]?.at ?? Infinity,
+      );
+      const nextValue = next.values[track.id]!;
+      const crossesReset = reset <= next.at;
+      if (end >= next.at && !crossesReset && !unverified && nextValue <= value && method !== "step") {
+        add(point.at, next.at, value, false, nextValue);
+        return;
+      }
+
+      add(point.at, end, value);
+      if (!connect || end >= next.at) return;
+      if (crossesReset) {
+        // Keep the reset as a jump instead of drawing a curve through it.
+        const boundary = Math.max(end, reset);
+        add(end, boundary, value, true);
+        add(boundary, next.at, nextValue, true);
+      } else {
+        add(end, next.at, value, true, nextValue);
+      }
+    };
+
+    for (const sample of dataset.samples) {
+      if (sample.breakInterpolation?.includes(track.id) && preceding) {
+        append(preceding);
+        preceding = undefined;
+      }
+      const value = sample.values[track.id];
+      if (value == null || !Number.isFinite(value)) continue;
+      if (preceding) append(preceding, sample);
+      preceding = sample;
     }
-    metrics.sort((a,b)=>a.time-b.time);
+    if (preceding) append(preceding);
   }
-  return {metrics,
-    maxSampleSpan:metrics.reduce((max,s)=>Math.max(max,sampleEnd(s,capture.samplePeriod)-s.time),capture.maxSampleSpan??capture.samplePeriod)};
+  metrics.sort((a, b) => a.time - b.time);
+  return { metrics, maxSampleSpan: maxSpan(metrics) };
 }

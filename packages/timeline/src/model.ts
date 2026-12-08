@@ -33,8 +33,11 @@ export type MetricKey =
 export type MetricTrack = { id: string; name: string; keys: MetricKey[]; details?: MetricKey[]; subtitle?: string; after?: string };
 export type MetricTrackGroup = { id: string; name: string; subtitle?: string; tracks: MetricTrack[] };
 export type MetricMarker = { id: string; key: MetricKey; time: number; label: string; kind: "confirmed" | "projected" | "estimated"; icon?: "rotate" | "card" };
+export const GAP_ESTIMATE_OPACITY = 0.8;
 export type MetricSample = {
   estimated?: boolean;
+  /** Display-only support for a gap between observations. */
+  gapEstimate?: boolean;
   /** Optional display-only curve between measured endpoints. Absent means sample-and-hold. */
   interpolation?: {kind:"linear"|"smooth";endTime:number;endValues:Partial<Record<MetricKey,number>>};
   /** Coarse display bins carry exact per-metric covered seconds and extrema. */

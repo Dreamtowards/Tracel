@@ -24,6 +24,7 @@ import {
   duration as compactDuration,
   overlap,
   DAY,
+  GAP_ESTIMATE_OPACITY,
   sampleEnd,
   metricAt,
   metricDisplayMean,
@@ -592,6 +593,7 @@ export function Timeline({
               h = bottom - top;
             // One time-weighted value per pixel; the fill and outline use the same curve.
             const totals = new Float64Array(Math.ceil(width)), weights = new Float64Array(totals.length);
+            let gapWeights: Float64Array | undefined;
             for (const sample of metricSamples(data, key, view)) {
               const value = sample.values?.[key];
               const end = sampleEnd(sample, data.samplePeriod);
@@ -599,6 +601,7 @@ export function Timeline({
               const startX = x(sample.time), endX = x(end);
               const left = Math.max(0, Math.floor(startX)),
                 right = Math.min(totals.length - 1, Math.ceil(endX) - 1);
+              if (sample.gapEstimate) gapWeights ??= new Float64Array(totals.length);
               for (let px = left; px <= right; px++) {
                 const weight = Math.max(0, Math.min(px + 1, endX, width) - Math.max(px, startX));
                 if (!weight) continue;
@@ -606,6 +609,7 @@ export function Timeline({
                   Math.max(sample.time,view.start+px/width*span),Math.min(end,view.start+(px+1)/width*span))??value:value;
                 totals[px] += displayed * weight;
                 weights[px] += weight;
+                if (sample.gapEstimate) gapWeights![px] += weight;
               }
             }
             ctx.strokeStyle = info.color;
@@ -638,8 +642,30 @@ export function Timeline({
             }
             finishRun();
             ctx.fillStyle = info.color + (keyIndex ? "10" : "16");
-            ctx.fill(area);
-            ctx.stroke(outline);
+            if (gapWeights) {
+              const recorded = new Path2D(), estimated = new Path2D();
+              let first = 0;
+              let dimmed = gapWeights[0] > weights[0] / 2;
+              // Clip the same outline at opacity changes to keep its joins continuous.
+              for (let px = 1; px <= weights.length; px++) {
+                const nextDimmed = gapWeights[px] > weights[px] / 2;
+                if (px < weights.length && nextDimmed === dimmed) continue;
+                (dimmed ? estimated : recorded).rect(first, top - 1, px - first, h + 2);
+                first = px;
+                dimmed = nextDimmed;
+              }
+              for (const [mask, opacity] of [[recorded, 1], [estimated, GAP_ESTIMATE_OPACITY]] as const) {
+                ctx.save();
+                ctx.clip(mask);
+                ctx.globalAlpha *= opacity;
+                ctx.fill(area);
+                ctx.stroke(outline);
+                ctx.restore();
+              }
+            } else {
+              ctx.fill(area);
+              ctx.stroke(outline);
+            }
             ctx.setLineDash([]);
           }
           const scale = getMetricInfo(data, row.keys![0]);

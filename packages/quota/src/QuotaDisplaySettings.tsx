@@ -79,7 +79,7 @@ export function QuotaDisplaySettings({
     <PopoverContent className="quota-settings-popover" align="end" aria-label="额度显示设置">
       <div className="quota-settings-section">
         <ToggleRow label="自动连接缺采区间" checked={connectGaps} onChange={onConnectGapsChange} />
-        <p className="quota-settings-help">用相邻的真实读数补齐图表空缺，悬停时标注为估算。</p>
+        <p className="quota-settings-help">用相邻读数补齐图表空缺，估算线段会显示得稍暗。</p>
         <ChoiceRow label="曲线方式" options={interpolationChoices} value={interpolation} onChange={onInterpolationChange} />
       </div>
       <div className="quota-settings-section">

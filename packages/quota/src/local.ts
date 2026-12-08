@@ -95,6 +95,7 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
     const id = reading ? `${snapshot.provider}:${reading.accountId}` : active.get(snapshot.provider);
     if (!id) continue;
     const values: Record<string, number | null> = {};
+    let resetAtByTrack: Record<string, number> | undefined;
     for (const track of tracks.values()) if (track.accountId === id) values[track.id] = null;
     if (reading) {
       active.set(snapshot.provider, id);
@@ -117,14 +118,16 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
         tracks.set(key, {id:key,accountId:id,...appearance,unit:"%",max:100,color:colors[snapshot.provider] ?? "#b6aecb",cycleMs,
           lastReading: { at: snapshot.at, remaining: window.remaining, ...(window.balance ? { balance: window.balance } : {}) } });
         values[key] = window.remaining;
-        if (window.resetsAt !== null) resets.set(key, {id:`reset:${key}`,trackId:key,at:window.resetsAt,kind:"projected"});
-        else resets.delete(key);
+        if (window.resetsAt !== null && Number.isFinite(window.resetsAt)) {
+          (resetAtByTrack ??= {})[key] = window.resetsAt;
+          resets.set(key, {id:`reset:${key}`,trackId:key,at:window.resetsAt,kind:"projected"});
+        } else resets.delete(key);
       }
     } else {
       const account = accounts.get(id);
       if (account) account.lastFailedAtMs = snapshot.at;
     }
-    const sample = {at:snapshot.at,endAt:snapshot.at+300000,values,
+    const sample = {at:snapshot.at,endAt:snapshot.at+300000,values,resetAtByTrack,
       // An account switch is a hard boundary, including a later switch back.
       breakInterpolation: [...tracks.values()].filter(t => accounts.get(t.accountId)?.provider === snapshot.provider && t.accountId !== id).map(t=>t.id)};
     samples.push(sample);
