@@ -59,6 +59,7 @@ import MediaPage from "./MediaPage";
 import QuotaRingPage from "./QuotaRings";
 import ShelfPage, { type ShelfSubTab } from "./ShelfPage";
 import IslandBackdrop from "./IslandBackdrop";
+import IslandClock from "./IslandClock";
 import SolidIcon from "./SolidIcon";
 import Spectrum from "./Spectrum";
 import {
@@ -660,17 +661,6 @@ export default function Island({
     fallbackCompactWidth,
     estimatedWidgetsWidth,
   ]);
-  const time = new Date(focus.now);
-  const clock = time.toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-  const date = time.toLocaleDateString("zh-CN", {
-    month: "long",
-    day: "numeric",
-  });
-  const weekday = time.toLocaleDateString("zh-CN", { weekday: "short" });
   useEffect(() => {
     return () => {
       clearTimeout(closeTimer.current);
@@ -1076,14 +1066,7 @@ export default function Island({
           }
         }}
       >
-        <div
-          className="island-clockline"
-          onDoubleClick={() => onOpenMain("timeline")}
-        >
-          <time dateTime={time.toISOString()}>{clock}</time>
-          <span className="island-date">{date}</span>
-          <span className="island-weekday">{weekday}</span>
-        </div>
+        <IslandClock now={focus.now} onOpenTimeline={() => onOpenMain("timeline")} />
         {!expanded && locating && (
           <div className="island-locate-banner" role="status" aria-live="polite">
             <LocateFixed size={15} aria-hidden="true" />

@@ -1,6 +1,7 @@
 import { sampleEnd, metricDisplayMean, getMetricInfo, clampRange, type Capture, type Range, type MetricKey } from "./model";
 import { metricSamples } from "./metricIndex";
 import type { HistoryCpuBucket } from "./history";
+import { addDaysToDateKey, dateKeyToUtcDayNumber, dayOfWeekForDateKey, getLocalTimeZone, localDayStartMs, utcMsToDateKey } from "./timeZone";
 
 /** The stroke and area share the same boundary; missing intervals break both paths. */
 export function historyOverviewGeometry(cpu: HistoryCpuBucket[], bounds: Range) {
@@ -111,11 +112,11 @@ export function constrainOverviewRange(context: Range, view: Range, bounds: Rang
   return context.start === result.start && context.end === result.end ? context : result;
 }
 
-export const compactCalendarDate = (date: Date) =>
-  `${String(date.getMonth() + 1).padStart(2, "0")}.${String(date.getDate()).padStart(2, "0")}`;
+export const compactCalendarDate = (date: Date, timeZone?: string) =>
+  utcMsToDateKey(date.getTime(), timeZone).slice(5).replace("-", ".");
 
 /** Local calendar boundaries follow the same wall clock as the main timeline. */
-export function overviewCalendarTicks(epoch: string, bounds: Range, width: number) {
+export function overviewCalendarTicks(epoch: string, bounds: Range, width: number, timeZone = getLocalTimeZone()) {
   const ticks: { time: number; position: number; week: boolean }[] = [];
   const labels: { time: number; position: number }[] = [];
   const origin = Date.parse(epoch), start = origin + bounds.start * 1000, end = origin + bounds.end * 1000;
@@ -125,13 +126,16 @@ export function overviewCalendarTicks(epoch: string, bounds: Range, width: numbe
   const gridDays = pixelsPerDay >= 3 ? 1 : 7 * Math.max(1, Math.ceil(3 / (7 * pixelsPerDay)));
   const labelDays = [1, 2, 3, 7, 14, 28].find(days => days * pixelsPerDay >= 72)
     ?? 7 * Math.ceil(72 / (7 * pixelsPerDay));
-  const day = new Date(start); day.setHours(0, 0, 0, 0);
-  if (day.getTime() < start) day.setDate(day.getDate() + 1);
-  if (gridDays > 1) day.setDate(day.getDate() + (8 - day.getDay()) % 7);
-  for (; day.getTime() < end; day.setDate(day.getDate() + gridDays)) {
-    const time = (day.getTime() - origin) / 1000, position = (day.getTime() - start) / (end - start);
-    const ordinal = Math.round(Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / 86400000);
-    ticks.push({ time, position, week: day.getDay() === 1 });
+  let day = utcMsToDateKey(start, timeZone);
+  if (localDayStartMs(day, timeZone) < start) day = addDaysToDateKey(day, 1);
+  if (gridDays > 1) day = addDaysToDateKey(day, (8 - dayOfWeekForDateKey(day)) % 7);
+  let lastTick = -Infinity;
+  for (let at = localDayStartMs(day, timeZone); at < end; day = addDaysToDateKey(day, gridDays), at = localDayStartMs(day, timeZone)) {
+    if (at <= lastTick || utcMsToDateKey(at, timeZone) !== day) continue;
+    lastTick = at;
+    const time = (at - origin) / 1000, position = (at - start) / (end - start);
+    const ordinal = dateKeyToUtcDayNumber(day);
+    ticks.push({ time, position, week: dayOfWeekForDateKey(day) === 1 });
     // Multiples of seven are anchored to Monday (1970-01-05), independent of panning.
     if ((ordinal - (labelDays % 7 === 0 ? 4 : 0)) % labelDays === 0
       && (!labels.length || (position - labels[labels.length - 1].position) * width >= 64)) labels.push({ time, position });

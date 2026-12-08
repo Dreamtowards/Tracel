@@ -8,10 +8,19 @@ import {metricSamples} from "../../../packages/timeline/src/metricIndex";
 import {metricOverviewGeometry} from "../../../packages/timeline/src/overview";
 import {quotaCsv, quotaDiagnostic} from "../src/quotaExport";
 import {quotaStatistics} from "@tracel/quota/statistics";
-import {quotaAccountNotice, quotaResetCreditDescription} from "@tracel/quota/time";
+import {quotaAccountNotice, quotaDateKey, quotaDayRange, quotaRangeLabel, quotaResetCreditDescription} from "@tracel/quota/time";
 
 const at=Date.UTC(2026,10,29,10);
 const reading=(accountId:string,remaining:number):QuotaSnapshot=>({provider:"codex",at,durationMs:1,executable:"codex.exe",error:null,errorCode:null,reading:{accountId,accountName:accountId,plan:"pro",windows:[{id:"weekly",name:"每周",remaining,resetsAt:at+86400000}],resetCredits:[{expiresAt:at+172800000}]}});
+
+test("quota date keys, archive bounds and labels use the selected zone", () => {
+  assert.equal(quotaDateKey(Date.UTC(2026, 11, 8, 18), "Asia/Shanghai"), "2026-12-09");
+  const origin = Date.UTC(2026, 2, 8), epoch = new Date(origin).toISOString();
+  const zone = "America/New_York";
+  const range = quotaDayRange("2026-03-08", epoch, { start: 0, end: 172_800 }, zone);
+  assert.deepEqual(range, { start: 5 * 3600, end: 28 * 3600 });
+  assert.equal(quotaRangeLabel(epoch, range, zone), "3月8日 00:00 — 24:00");
+});
 
 test("missing reset detail retains a dated reference without treating old expirations as current", () => {
   const complete = reading("a", 50);

@@ -1,5 +1,6 @@
 "use client";
 import { useI18n, useCaptureTime } from "./i18n";
+import { localDayStartMs, utcMsToDateKey } from "./timeZone";
 
 import { useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -62,6 +63,7 @@ type Props = {
   formatMetricSample?: (key: MetricKey, sample: MetricSample | null) => string;
   compactMarkerLabels?: boolean;
   calendarAxis?: boolean;
+  timeZone?: string;
   showWeekDividers?: boolean;
   showAxisWeekdays?: boolean;
   hiddenSources?: readonly TrackSource[];
@@ -93,6 +95,7 @@ export function Timeline({
   formatMetricSample,
   compactMarkerLabels = false,
   calendarAxis = false,
+  timeZone,
   showWeekDividers = false,
   showAxisWeekdays = false,
   hiddenSources = noHiddenSources,
@@ -110,8 +113,8 @@ export function Timeline({
   onFocus,
 }: Props) {
   const { t, duration, locale } = useI18n();
-  const { clock, dateLabel } = useCaptureTime(data);
-  const shortWeekday = useMemo(() => calendarAxis ? new Intl.DateTimeFormat(locale, { weekday: "short" }) : null, [calendarAxis, locale]);
+  const { clock, dateLabel } = useCaptureTime(data, timeZone);
+  const shortWeekday = useMemo(() => calendarAxis ? new Intl.DateTimeFormat(locale, { weekday: "short", timeZone }) : null, [calendarAxis, locale, timeZone]);
   const [labelWidth, setLabelWidth] = useState(initialLabelWidth);
   const labelDrag = useRef<{ x: number; width: number; scale: number } | null>(null);
   const [hostWidth, setHostWidth] = useState(900);
@@ -421,11 +424,11 @@ export function Timeline({
         ctx.stroke();
       };
       const useDateTicks = calendarAxis && span >= 2 * DAY;
-      const calendar = useDateTicks || showWeekDividers ? overviewCalendarTicks(data.epoch, view, width) : null;
+      const calendar = useDateTicks || showWeekDividers ? overviewCalendarTicks(data.epoch, view, width, timeZone) : null;
       const epoch = Date.parse(data.epoch);
       const calendarLabel = (time: number, includeWeekday: boolean) => {
         const date = new Date(epoch + time * 1000);
-        return `${compactCalendarDate(date)}${includeWeekday && shortWeekday ? ` ${shortWeekday.format(date)}` : ""}`;
+        return `${compactCalendarDate(date, timeZone)}${includeWeekday && shortWeekday ? ` ${shortWeekday.format(date)}` : ""}`;
       };
       let previousLabelRight = -Infinity;
       const labelTick = (time: number, label: string) => {
@@ -446,7 +449,9 @@ export function Timeline({
         for (const tick of calendar.ticks) gridLine(tick.time);
         for (const tick of calendar.labels) labelTick(tick.time, calendarLabel(tick.time, showAxisWeekdays));
       } else {
-        for (let time = Math.ceil(view.start / step) * step; time < view.end; time += step) {
+        const anchor = timeZone && data.kind === "recorded"
+          ? (localDayStartMs(utcMsToDateKey(epoch + view.start * 1000, timeZone), timeZone) - epoch) / 1000 : 0;
+        for (let time = anchor + Math.ceil((view.start - anchor) / step) * step; time < view.end; time += step) {
           gridLine(time);
           labelTick(time, step >= DAY ? dateLabel(time) : clock(time, step < 60));
         }
@@ -702,7 +707,7 @@ export function Timeline({
     return () => {
       window.removeEventListener("resize", draw);
     };
-  }, [data, view, tracks, width, paintTop, paintHeight, paintEnd, focus, focusIds, appearance, palette, duration, dateLabel, apps, presenceApps, presence, foreground, activity, idle, media, compactMarkerLabels, calendarAxis, showWeekDividers, showAxisWeekdays, shortWeekday]);
+  }, [data, view, tracks, width, paintTop, paintHeight, paintEnd, focus, focusIds, appearance, palette, duration, clock, dateLabel, apps, presenceApps, presence, foreground, activity, idle, media, compactMarkerLabels, calendarAxis, timeZone, showWeekDividers, showAxisWeekdays, shortWeekday]);
 
   useEffect(() => {
     const element = surface.current!;

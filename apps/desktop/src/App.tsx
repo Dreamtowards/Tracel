@@ -14,6 +14,7 @@ import Utilities from "./Utilities";
 import Settings from "./Settings";
 import SystemMetrics from "./SystemMetrics";
 import CalendarPage from "./CalendarPage";
+import { useViewerTimeZone } from "@tracel/calendar/display-time-zone";
 import WorldTimePage from "./WorldTimePage";
 import QuotaPage from "./QuotaPage";
 import DataSources from "./DataSources";
@@ -86,7 +87,8 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
   const audio = useAudioMonitor(page === "audio");
   const media = useMediaSessions(page === "audio" && !!audio.status?.monitoring);
   const categories = useCategories();
-  const timeline = useRecordedTimeline(page === "timeline", appearance);
+  const { viewerTz } = useViewerTimeZone();
+  const timeline = useRecordedTimeline(page === "timeline", viewerTz, appearance);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [infoError, setInfoError] = useState(false);
   const [notice, setNotice] = useState("");
@@ -122,6 +124,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
         capture={nativeClient ? timeline.capture : undefined}
         history={nativeClient ? timeline.history : undefined}
         calendar={nativeClient ? timeline.calendar : undefined}
+        timeZone={nativeClient ? viewerTz : undefined}
         dataError={nativeClient ? (collection.error || timeline.error || (collection.status?.storageError ? `${t("Storage unavailable:")} ${collection.status.storageError}` : "")) : undefined}
         homeHref="/"
         localDataLabel={t("All data stays on this device")}

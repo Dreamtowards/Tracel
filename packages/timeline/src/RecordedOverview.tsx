@@ -6,12 +6,14 @@ import { compactCalendarDate, historyOverviewGeometry, overviewCalendarTicks } f
 import { useOverviewNavigation } from "./overviewNavigation";
 import type { Capture, Range } from "./model";
 import type { HistoryControls } from "./history";
+import { utcMsToDateKey } from "./timeZone";
 
-export function RecordedOverview({ data, history, color, onView }: {
+export function RecordedOverview({ data, history, color, onView, timeZone }: {
   data: Capture; history: HistoryControls; label?: string; color: string; onView: (view: Range, context?: Range) => void;
+  timeZone?: string;
 }) {
   const { t, duration } = useI18n();
-  const { clock } = useCaptureTime(data);
+  const { clock } = useCaptureTime(data, timeZone);
   const bounds = history.overviewRange;
   const interactive = !!history.onOverviewBoundsChange;
   const { host, handlers } = useOverviewNavigation({
@@ -30,16 +32,14 @@ export function RecordedOverview({ data, history, color, onView }: {
     resize.observe(element);
     return () => resize.disconnect();
   }, [host]);
-  const { ticks, labels } = useMemo(() => overviewCalendarTicks(data.epoch, bounds, width), [data.epoch, bounds, width]);
+  const { ticks, labels } = useMemo(() => overviewCalendarTicks(data.epoch, bounds, width, timeZone), [data.epoch, bounds, width, timeZone]);
   const crossDay = ticks.length > 0;
   const origin = Date.parse(data.epoch);
-  const compactDay = (seconds: number) => compactCalendarDate(new Date(origin + seconds * 1000));
-  const startDate = new Date(origin + bounds.start * 1000);
-  const endDate = new Date(origin + bounds.end * 1000);
-  const endMinusOne = new Date(origin + (bounds.end - 1) * 1000);
-  const sameDay = compactCalendarDate(startDate) === compactCalendarDate(endMinusOne)
-    && startDate.getFullYear() === endMinusOne.getFullYear();
-  const endClock = sameDay && (compactCalendarDate(endDate) !== compactCalendarDate(startDate) || endDate.getFullYear() !== startDate.getFullYear())
+  const compactDay = (seconds: number) => compactCalendarDate(new Date(origin + seconds * 1000), timeZone);
+  const startDay = utcMsToDateKey(origin + bounds.start * 1000, timeZone);
+  const endMs = origin + bounds.end * 1000;
+  const sameDay = startDay === utcMsToDateKey(endMs - 1, timeZone);
+  const endClock = sameDay && startDay !== utcMsToDateKey(endMs, timeZone)
     ? "24:00"
     : clock(bounds.end);
   const geometry = historyOverviewGeometry(history.preview?.cpu ?? [], bounds);
@@ -50,7 +50,7 @@ export function RecordedOverview({ data, history, color, onView }: {
   const rangeLabel = bounds.end - bounds.start >= 2 * 86400
     ? `${compactDay(bounds.start)} — ${compactDay(bounds.end - 1)}`
     : !sameDay
-      ? `${compactDay(bounds.start)} ${clock(bounds.start)} — ${compactCalendarDate(endDate)} ${clock(bounds.end)}`
+      ? `${compactDay(bounds.start)} ${clock(bounds.start)} — ${compactDay(bounds.end)} ${clock(bounds.end)}`
       : `${compactDay(bounds.start)} ${clock(bounds.start)} — ${endClock}`;
   return <div className="tx-overview">
     <div className="tx-overview-heading">
@@ -78,7 +78,7 @@ export function RecordedOverview({ data, history, color, onView }: {
           return <time key={label.time} dateTime={value.toISOString()} style={{
             left: `${label.position * 100}%`,
             transform: label.position * width < 24 ? "none" : label.position * width > width - 24 ? "translateX(-100%)" : undefined,
-          }}>{compactCalendarDate(value)}</time>;
+          }}>{compactCalendarDate(value, timeZone)}</time>;
         })}
       </div> : <div className="tx-history-ticks" aria-hidden="true">{Array.from({ length: 7 }, (_, i) => {
         const time = bounds.start + (bounds.end - bounds.start) * i / 6 - (i === 6 ? 1 : 0);

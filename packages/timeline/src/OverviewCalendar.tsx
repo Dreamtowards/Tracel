@@ -7,7 +7,7 @@ import { useI18n } from "./i18n";
 import type { Range } from "./model";
 
 /** Calendar grid, sparse labels and pointer date share the overview's range. */
-export function OverviewCalendar({ epoch, bounds, children }: { epoch: string; bounds: Range; children: ReactNode }) {
+export function OverviewCalendar({ epoch, bounds, timeZone, children }: { epoch: string; bounds: Range; timeZone?: string; children: ReactNode }) {
   const { locale } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const tooltip = useRef<HTMLSpanElement>(null);
@@ -22,14 +22,14 @@ export function OverviewCalendar({ epoch, bounds, children }: { epoch: string; b
     resize.observe(element);
     return () => { resize.disconnect(); frames.clear(); };
   }, [frames]);
-  const { ticks, labels } = useMemo(() => overviewCalendarTicks(epoch, bounds, width), [epoch, bounds, width]);
+  const { ticks, labels } = useMemo(() => overviewCalendarTicks(epoch, bounds, width, timeZone), [epoch, bounds, width, timeZone]);
   const origin = Date.parse(epoch);
   const date = (time: number) => new Date(origin + time * 1000);
   const formats = useMemo(() => [
-    new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric" }),
-    new Intl.DateTimeFormat(locale, { weekday: "short" }),
-    new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }),
-  ], [locale]);
+    new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric", timeZone }),
+    new Intl.DateTimeFormat(locale, { weekday: "short", timeZone }),
+    new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }),
+  ], [locale, timeZone]);
   const fullDate = (time: number) => {
     const value = date(time);
     return formats.map(format => format.format(value)).join(" ");
@@ -52,7 +52,7 @@ export function OverviewCalendar({ epoch, bounds, children }: { epoch: string; b
     {children}
     <div className="tx-overview-calendar-labels" aria-hidden="true">{labels.map(label => {
       const value = date(label.time);
-      return <time key={label.time} dateTime={value.toISOString()} title={fullDate(label.time)} style={{ left: `${label.position * 100}%`, transform: label.position * width < 24 ? "none" : label.position * width > width - 24 ? "translateX(-100%)" : undefined }}>{compactCalendarDate(value)}</time>;
+      return <time key={label.time} dateTime={value.toISOString()} title={fullDate(label.time)} style={{ left: `${label.position * 100}%`, transform: label.position * width < 24 ? "none" : label.position * width > width - 24 ? "translateX(-100%)" : undefined }}>{compactCalendarDate(value, timeZone)}</time>;
     })}</div>
     {hover !== null && hoverTime !== null && <div className="tx-overview-calendar-hover" style={{ left: `${hover * 100}%` }}>
       <span ref={tooltip} role="tooltip" style={{ left: Math.max(0, Math.min(width - tooltipWidth, hover * width - tooltipWidth / 2)) - hover * width }}>{hoverLabel}</span>

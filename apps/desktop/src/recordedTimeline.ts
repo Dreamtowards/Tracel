@@ -2,22 +2,24 @@ import type { Capture, MetricKey, MetricSample, MediaInterval } from "@tracel/ti
 import { gpuDisplayNames, gpuIdentity, isGpuFallbackName, type GpuDisplayOptions } from "./gpuNames";
 import type { StoredObservation, ObservedProcess, StateIntervals } from "./native";
 import { inheritMetricIndex } from "@tracel/timeline/metric-index";
+import { getLocalTimeZone, localDayEndMs, localDayStartMs, utcMsToDateKey } from "@tracel/timeline/time-zone";
 
 const metricOwners = new WeakMap<MetricSample, StoredObservation>();
 
-export function localDate(date = new Date()): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+export function localDate(date = new Date(), timeZone?: string): string {
+  return utcMsToDateKey(date.getTime(), timeZone);
 }
-export function dayRange(value: string) {
-  const start = new Date(`${value}T00:00:00`);
-  const end = new Date(start); end.setDate(end.getDate() + 1);
-  return { startMs: start.getTime(), endMs: end.getTime() };
+export function dayRange(value: string, timeZone = getLocalTimeZone()) {
+  return { startMs: localDayStartMs(value, timeZone), endMs: localDayEndMs(value, timeZone) };
 }
 const emptyValues = (): Partial<Record<MetricKey, number | null>> => ({ cpu: null, ram: null, gpu: null, download: null, upload: null, read: null, write: null, audio: null });
 
 /** Native-to-UI boundary: UTC milliseconds to epoch-relative seconds; no simulated activity. */
 export function recordedCapture(day: string, rows: StoredObservation[], now = Date.now(), intervals?: StateIntervals, gpuOptions: GpuDisplayOptions = {}, resolvedGpuNames?: ReadonlyMap<string, string>): Capture {
-  const { startMs, endMs } = dayRange(day);
+  return recordedRangeCapture(dayRange(day), rows, now, intervals, gpuOptions, resolvedGpuNames);
+}
+
+export function recordedRangeCapture({ startMs, endMs }: { startMs: number; endMs: number }, rows: StoredObservation[], now: number, intervals?: StateIntervals, gpuOptions: GpuDisplayOptions = {}, resolvedGpuNames?: ReadonlyMap<string, string>): Capture {
   const bounds = { start: 0, end: (endMs - startMs) / 1000 };
   const samples = [...rows].sort((a, b) => a.sample.capturedAtMs - b.sample.capturedAtMs || a.id - b.id);
   const metricOverrides: NonNullable<Capture["metricOverrides"]> = {};

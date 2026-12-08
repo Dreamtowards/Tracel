@@ -9,6 +9,7 @@
     "./analytics": "./src/analytics.ts",
     "./metric-index": "./src/metricIndex.ts",
     "./overview": "./src/overview.ts",
+    "./time-zone": "./src/timeZone.ts",
     "./history": "./src/history.ts",
     "./mock": "./src/data.ts",
     "./styles.css": "./src/explorer.css",

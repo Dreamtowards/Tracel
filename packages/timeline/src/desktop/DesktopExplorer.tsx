@@ -24,5 +24,5 @@ export function useDesktopTheme(accent: string, zoom: number, locale: Locale) {
 /** The actual Desktop timeline composition; hosts supply data and native capabilities. */
 export function DesktopExplorer({ accent, ...props }: ComponentProps<typeof Explorer> & { accent: string }) {
   const palette = useMemo(() => ({ background: "#161619", grid: "#222227", divider: "#232328", group: "#1c1c20", focus: `${accent}14`, selection: accent, text: "#ededf0", muted: "#8b8b96" }), [accent]);
-  return <Explorer headerVariant="hidden" compact renderDatePicker={props => <DatePicker {...props} />} palette={palette} {...props} />;
+  return <Explorer headerVariant="hidden" compact renderDatePicker={date => <DatePicker {...date} timeZone={props.timeZone} />} palette={palette} {...props} />;
 }

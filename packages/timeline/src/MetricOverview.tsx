@@ -11,10 +11,11 @@ import { OverviewCalendar } from "./OverviewCalendar";
 export type OverviewMarker = { id: string; time: number; label: string; color?: string; dashArray?: string | null };
 
 /** Uses the same range handles and geometry as the Activity overview. */
-export function MetricOverview({ data, metric, view, onView, bounds = data.bounds, onBoundsChange, calendar = false, markers }: {
+export function MetricOverview({ data, metric, view, onView, bounds = data.bounds, onBoundsChange, calendar = false, markers, timeZone }: {
   data: Capture; metric: MetricKey; view: Range; onView: (view: Range) => void;
   bounds?: Range; onBoundsChange?: (bounds: Range) => void;
   calendar?: boolean;
+  timeZone?: string;
   markers?: readonly OverviewMarker[];
 }) {
   const { t } = useI18n();
@@ -56,6 +57,6 @@ export function MetricOverview({ data, metric, view, onView, bounds = data.bound
       const next = zoomRange(bounds, event.key === "-" ? 1.5 : 1 / 1.5, (bounds.start + bounds.end) / 2, data.bounds);
       onBoundsChange(constrainOverviewRange(next, view, data.bounds));
     }}>
-    {calendar ? <OverviewCalendar epoch={data.epoch} bounds={bounds}>{plot}</OverviewCalendar> : plot}
+    {calendar ? <OverviewCalendar epoch={data.epoch} bounds={bounds} timeZone={timeZone}>{plot}</OverviewCalendar> : plot}
   </div>;
 }

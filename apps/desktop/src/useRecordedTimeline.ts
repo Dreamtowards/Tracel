@@ -31,7 +31,7 @@ const seconds = (r: {
     startMs: number;
     endMs: number;
 }): Range => ({ start: r.startMs / 1000, end: r.endMs / 1000 });
-const today = () => dayRange(localDate());
+const today = (timeZone: string) => dayRange(localDate(new Date(), timeZone), timeZone);
 const initialView = () => ({ start: Date.now() / 1000 - 3600, end: Date.now() / 1000 + 120 });
 async function readChunk(range: Range, active: () => boolean): Promise<ArrayBuffer[]> {
     if (!active()) return [];
@@ -47,11 +47,11 @@ async function readChunk(range: Range, active: () => boolean): Promise<ArrayBuff
         return [...left, ...right];
     }
 }
-export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSoftwareGpus }: GpuDisplayOptions = {}) {
-    const [day, setDay] = useState(localDate), [earliest, setEarliest] = useState(localDate);
-    const [bounds, setBounds] = useState<Range>(() => ({ start: 0, end: today().endMs / 1000 }));
+export function useRecordedTimeline(visible: boolean, timeZone: string, { simplifyGpuNames, showSoftwareGpus }: GpuDisplayOptions = {}) {
+    const [earliestAtMs, setEarliestAtMs] = useState<number | null>(null);
+    const [bounds, setBounds] = useState<Range>(() => ({ start: 0, end: today(timeZone).endMs / 1000 }));
     const [view, setView] = useState<Range>(initialView), [selection, setSelection] = useState<Range | null>(null);
-    const [capture, setCapture] = useState(() => combineCaptures([], seconds(today()))), [analysis, setAnalysis] = useState<HistoryControls["analysis"]>();
+    const [capture, setCapture] = useState(() => combineCaptures([], seconds(today(timeZone)))), [analysis, setAnalysis] = useState<HistoryControls["analysis"]>();
     const [error, setError] = useState(""), [overviewError, setOverviewError] = useState(""), [loading, setLoading] = useState(false), [progress, setProgress] = useState("");
     const [requested, setRequested] = useState(view);
     const [overviewNavigation, setOverviewNavigation] = useState<Range | null>(null);
@@ -70,6 +70,11 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
     const firstSample = useRef<number | null | undefined>(undefined);
     const lastPublished = useRef<Range | null>(null);
     const pendingPreview = useRef<Promise<PreviewReply> | null>(null);
+    const updateBounds = useCallback(() => {
+        const next = { start: 0, end: today(timeZone).endMs / 1000 };
+        setBounds(previous => sameRange(previous, next) ? previous : next);
+    }, [timeZone]);
+    useEffect(() => { updateBounds(); }, [updateBounds]);
     useEffect(() => {
         if (!nativeClient)
             return;
@@ -115,9 +120,8 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
                 firstSample.current = overview.firstAtMs;
                 setPreview({ range: previewRequest, cpu: overview.cpu });
                 setOverviewError("");
-                if (overview.firstAtMs != null)
-                    setEarliest(localDate(new Date(overview.firstAtMs)));
-                setBounds(previous => { const next = { start: 0, end: today().endMs / 1000 }; return sameRange(previous, next) ? previous : next; });
+                setEarliestAtMs(overview.firstAtMs);
+                updateBounds();
             }
             catch (reason) {
                 if (active)
@@ -130,7 +134,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
         };
         void poll();
         return () => { active = false; clearTimeout(timer); };
-    }, [previewRequest, visible]);
+    }, [previewRequest, visible, updateBounds]);
     useEffect(() => {
         if (!nativeClient || !visible)
             return;
@@ -140,7 +144,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
         let hasPublished = false;
         const run = async () => {
             const available = availableHistory(requested, firstSample.current);
-            const tiles = available ? historyTiles(available) : [];
+            const tiles = available ? historyTiles(available, timeZone) : [];
             const budget = coarse ? historyBudget(tiles[0]?.range ?? requested, span) : 2400;
             // Background polling preserves the ready UI until its replacement is complete.
             if (!hasPublished && !isLiveContinuation(lastPublished.current, requested)) setLoading(true);
@@ -154,7 +158,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
             const publish = () => {
                 const ordered = tiles.flatMap(t => results.has(t.key) ? [results.get(t.key)!] : []), combined = combineCaptures(ordered.map(r => r.capture), bounds);
                 const latest = Math.max(0, ...ordered.map(r => r.lastAtMs ?? 0));
-                const edge = (latest >= today().startMs ? latest / 1000 : Math.floor(Date.now() / 2000) * 2) + 120;
+                const edge = (latest >= today(timeZone).startMs ? latest / 1000 : Math.floor(Date.now() / 2000) * 2) + 120;
                 combined.initialView = { start: edge - 3600, end: edge };
                 setCapture(combined);
                 lastPublished.current = requested;
@@ -225,7 +229,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
         };
         const start = setTimeout(() => void run(), 0);
         return () => { active = false; clearTimeout(start); clearTimeout(timer); };
-    }, [requested, bounds, visible, project]);
+    }, [requested, bounds, visible, project, timeZone]);
     useEffect(() => {
         if (!selection) {
             if (viewAnalysis.current)
@@ -240,7 +244,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
             const results: Result[] = [];
             try {
                 const available = availableHistory(selection, firstSample.current);
-                for (const tile of available ? historyTiles(available) : []) {
+                for (const tile of available ? historyTiles(available, timeZone) : []) {
                     const range = { start: Math.max(selection.start, tile.range.start), end: Math.min(selection.end, tile.range.end) };
                     const pages = await readChunk(range, () => active);
                     if (!active)
@@ -258,7 +262,7 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
             }
         }, 180);
         return () => { active = false; clearTimeout(timer); };
-    }, [selection, visible, project]);
+    }, [selection, visible, project, timeZone]);
     const onView = useCallback((next: Range) => {
         setOverviewNavigation(null);
         setView(previous => sameRange(previous, next) ? previous : clampRange(next, bounds));
@@ -270,7 +274,15 @@ export function useRecordedTimeline(visible: boolean, { simplifyGpuNames, showSo
     const onOverviewBoundsChange = useCallback((context: Range) => {
         setOverviewNavigation(constrainOverviewRange(context, view, bounds));
     }, [view, bounds]);
-    const changeDay = useCallback((next: string) => { setOverviewNavigation(null); setDay(next); setSelection(null); setView(next === localDate() ? initialView() : seconds(dayRange(next))); }, []);
+    const changeDay = useCallback((next: string) => {
+        setOverviewNavigation(null);
+        setSelection(null);
+        setView(next === localDate(new Date(), timeZone) ? initialView() : seconds(dayRange(next, timeZone)));
+    }, [timeZone]);
+    const max = localDate(new Date(), timeZone);
+    const min = earliestAtMs === null ? max : localDate(new Date(earliestAtMs), timeZone);
+    const visibleDay = localDate(new Date(Math.ceil(view.end * 1000) - 1), timeZone);
+    const day = visibleDay < min ? min : visibleDay > max ? max : visibleDay;
     const history: HistoryControls = { view, onView, onOverviewView, onOverviewBoundsChange, selection, onSelection: setSelection, overviewRange, preview, loading, progress, analysis };
-    return { capture, error: error || overviewError, loading, history, calendar: { value: day, min: earliest, max: localDate(), onChange: changeDay } };
+    return { capture, error: error || overviewError, loading, history, calendar: { value: day, min, max, onChange: changeDay } };
 }

@@ -38,3 +38,13 @@ test("an interval-only archive refresh remains visible without any numeric rows"
         assert.equal(result.capture.activity[0].end,now/1000);
     }
 });
+
+test("query projection retains activity on both sides of computer midnight", () => {
+    const midnight = dayRange("2026-10-21").startMs;
+    const range = { start: midnight / 1000 - 900, end: midnight / 1000 + 900 };
+    const result = projectHistoryFrame(page(range.end * 1000, []), range,
+        { now: range.end * 1000, budget: 1, coarse: false, options: {} });
+    assert.equal(result.stats.foreground, 1800);
+    assert.equal(result.capture.activity[0].start, range.start);
+    assert.equal(result.capture.activity[0].end, range.end);
+});

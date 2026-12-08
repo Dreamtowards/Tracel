@@ -1,5 +1,6 @@
 "use client";
 import { useI18n, useCaptureTime } from "./i18n";
+import { addDaysToDateKey, utcMsToDateKey } from "./timeZone";
 
 import { useEffect, useMemo, useState, type ReactNode, type ReactElement } from "react";
 import {
@@ -113,8 +114,10 @@ export default function Explorer({
   renderTrackHeaders,
   hiddenSources,
   history,
+  timeZone,
 }: {
   history?: HistoryControls;
+  timeZone?: string;
   hiddenSources?: readonly TrackSource[];
   provider: DataProvider;
   categories?: CategoryConfig;
@@ -152,7 +155,7 @@ export default function Explorer({
     const resolver = categoryResolver(categories);
     return { ...rawData, apps: rawData.apps.map(app => ({ ...app, color: resolver.color(resolver.resolve(app)) })) };
   }, [rawData, categories, categoryColors]);
-  const { clock, dateLabel } = useCaptureTime(data);
+  const { clock, dateLabel } = useCaptureTime(data, timeZone);
   const metricInfo = useMemo(() => Object.fromEntries([...new Set([...Object.keys(defaultMetricInfo), ...Object.keys(data?.metricOverrides ?? {})])].map((key) => [key, getMetricInfo(data,key as keyof typeof defaultMetricInfo)])) as typeof defaultMetricInfo,[data]);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -263,24 +266,16 @@ export default function Explorer({
       return `${dateLabel(view.start)} · ${clock(view.start)} — ${view.end - view.start > DAY ? dateLabel(view.end - 1) : clock(view.end)}`;
     }
     const origin = Date.parse(data.epoch);
-    const startDate = new Date(origin + view.start * 1000);
-    const endDate = new Date(origin + view.end * 1000);
-    const endMinusOne = new Date(origin + (view.end - 1) * 1000);
-    const sameDay = startDate.getFullYear() === endMinusOne.getFullYear()
-      && startDate.getMonth() === endMinusOne.getMonth()
-      && startDate.getDate() === endMinusOne.getDate();
-    const endIsNextMidnight = sameDay && (
-      endDate.getFullYear() !== startDate.getFullYear()
-      || endDate.getMonth() !== startDate.getMonth()
-      || endDate.getDate() !== startDate.getDate()
-    );
+    const startDay = utcMsToDateKey(origin + view.start * 1000, timeZone);
+    const endMs = origin + view.end * 1000;
+    const sameDay = startDay === utcMsToDateKey(endMs - 1, timeZone);
+    const endIsNextMidnight = sameDay && startDay !== utcMsToDateKey(endMs, timeZone);
     return sameDay
       ? `${dateLabel(view.start)} ${clock(view.start)} — ${endIsNextMidnight ? "24:00" : clock(view.end)}`
       : `${dateLabel(view.start)} ${clock(view.start)} — ${dateLabel(view.end)} ${clock(view.end)}`;
   })();
   const shiftDate = (offset: number) => {
-    const date = new Date(`${dateProps.value}T12:00:00`); date.setDate(date.getDate() + offset);
-    dateProps.onChange(`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`);
+    dateProps.onChange(addDaysToDateKey(dateProps.value, offset));
   };
   const navigate = (nextDay: number, nextPreset = preset) => {
     if (recorded) {
@@ -575,7 +570,7 @@ export default function Explorer({
           {dataError && <p role="alert" className="tx-export-error">{dataError}</p>}
           {!history && data.detailLevel && <p className="tx-note">{t("Aggregated display · Zoom in for precise intervals. Statistics use original records.")}</p>}
           {!history && recorded && !data.metrics.length && !data.media.length && !data.activity.length && !data.background.length && !data.afk.length && <p role="status" className="tx-note">{t("No recorded metrics for this day. Enable collection in Settings.")}</p>}
-          {history ? <RecordedOverview data={data} history={history} label={captureLabel} color={metricInfo.cpu.color} onView={changeView} /> : <div className="tx-overview">
+          {history ? <RecordedOverview data={data} history={history} label={captureLabel} color={metricInfo.cpu.color} onView={changeView} timeZone={timeZone} /> : <div className="tx-overview">
             <div className="tx-overview-heading">
               <span>{t("Overview")}</span>
 
@@ -649,6 +644,8 @@ export default function Explorer({
                 </span>
               </div>
               <Timeline
+                timeZone={timeZone}
+                calendarAxis={recorded && timeZone !== undefined}
                 renderTrackHeaders={renderTrackHeaders}
                 data={data}
                 view={view}

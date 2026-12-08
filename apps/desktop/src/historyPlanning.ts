@@ -1,15 +1,17 @@
 import type { Range } from "@tracel/timeline/model";
+import { getLocalTimeZone } from "@tracel/timeline/time-zone";
 import { dayRange, localDate } from "./recordedTimeline";
 
 /** Calendar-day batches amortize IPC and SQL work without dropping observations. */
-export function historyTiles(range: Range) {
+export function historyTiles(range: Range, timeZone = getLocalTimeZone()) {
     const daily = range.end - range.start > 2 * 86400;
     const result: { range: Range; key: string }[] = [];
-    let start = daily ? dayRange(localDate(new Date(range.start * 1000))).startMs / 1000
-        : Math.max(Math.floor(range.start / 3600) * 3600, dayRange(localDate(new Date(range.start * 1000))).startMs / 1000);
+    const dayStart = dayRange(localDate(new Date(range.start * 1000), timeZone), timeZone).startMs / 1000;
+    let start = daily ? dayStart : dayStart + Math.floor((range.start - dayStart) / 3600) * 3600;
     while (start < range.end) {
-        const midnight = dayRange(localDate(new Date(start * 1000))).endMs / 1000;
-        const end = daily ? midnight : Math.min(start + 3600, midnight);
+        const midnight = dayRange(localDate(new Date(start * 1000), timeZone), timeZone).endMs / 1000;
+        const limit = start + (daily ? 25 * 3600 : 3600);
+        const end = midnight > start ? Math.min(limit, midnight) : limit;
         result.push({ range: { start, end }, key: `${start}:${end}` });
         start = end;
     }

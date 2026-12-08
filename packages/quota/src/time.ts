@@ -1,4 +1,5 @@
 import { clampRange, type Range } from "@tracel/timeline/model";
+import { getLocalTimeZone, localDayEndMs, localDayStartMs, utcMsToDateKey } from "@tracel/timeline/time-zone";
 import type { QuotaAccount } from "./model";
 
 export function quotaResetCreditDescription(account: QuotaAccount, formatDate: (at: number) => string): string {
@@ -32,17 +33,13 @@ export function quotaAccountNotice(account: QuotaAccount, samplePeriodSeconds: n
   return { at, failed, label: quotaSampleAge(at, now) };
 }
 
-export function quotaDateKey(milliseconds: number) {
-  const date = new Date(milliseconds);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
+export const quotaDateKey = utcMsToDateKey;
 
 /** Calendar days use local midnight, including short/long daylight-saving days. */
-export function quotaDayRange(value: string, epoch: string, bounds: Range): Range {
-  const [year, month, day] = value.split("-").map(Number);
-  const start = new Date(year, month - 1, day), end = new Date(year, month - 1, day + 1);
+export function quotaDayRange(value: string, epoch: string, bounds: Range, timeZone = getLocalTimeZone()): Range {
+  const start = localDayStartMs(value, timeZone), end = localDayEndMs(value, timeZone);
   const origin = Date.parse(epoch);
-  return clampRange({ start: Math.max(bounds.start, (start.getTime() - origin) / 1000), end: Math.min(bounds.end, (end.getTime() - origin) / 1000) }, bounds);
+  return clampRange({ start: Math.max(bounds.start, (start - origin) / 1000), end: Math.min(bounds.end, (end - origin) / 1000) }, bounds);
 }
 
 export function quotaDuration(seconds: number) {
@@ -51,13 +48,14 @@ export function quotaDuration(seconds: number) {
   return [days ? `${days}天` : "", hours ? `${hours}小时` : "", rest ? `${rest}分` : ""].filter(Boolean).join(" ");
 }
 
-export function quotaRangeLabel(epoch: string, range: Range) {
+export function quotaRangeLabel(epoch: string, range: Range, timeZone = getLocalTimeZone()) {
   const origin = Date.parse(epoch), startMs = origin + range.start * 1000, endMs = origin + range.end * 1000;
   const start = new Date(startMs), end = new Date(endMs);
-  const sameDay = quotaDateKey(startMs) === quotaDateKey(endMs - 1);
-  const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", ...(start.getFullYear() !== end.getFullYear() ? { year: "numeric" } : {}) };
+  const startDay = quotaDateKey(startMs, timeZone), endDay = quotaDateKey(endMs, timeZone);
+  const sameDay = startDay === quotaDateKey(endMs - 1, timeZone);
+  const options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", timeZone, ...(startDay.slice(0, 4) !== endDay.slice(0, 4) ? { year: "numeric" } : {}) };
   const date = (value: Date) => value.toLocaleDateString("zh-CN", options);
-  const clock = (value: Date) => value.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const endClock = sameDay && quotaDateKey(endMs) !== quotaDateKey(startMs) ? "24:00" : clock(end);
+  const clock = (value: Date) => value.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+  const endClock = sameDay && endDay !== startDay ? "24:00" : clock(end);
   return `${date(start)} ${clock(start)} — ${sameDay ? "" : `${date(end)} `}${endClock}`;
 }

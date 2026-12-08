@@ -96,6 +96,14 @@ test("overview calendar advances by calendar days through daylight saving transi
   }
 });
 
+test("overview places day and week boundaries in the requested time zone", () => {
+  const epoch = "2026-12-06T16:00:00.000Z";
+  const { ticks } = overviewCalendarTicks(epoch, { start: 0, end: 2 * 86400 }, 800, "Asia/Shanghai");
+  assert.deepEqual(ticks.map(({ time, week }) => [time, week]), [[0, true], [86400, false]]);
+  const { ticks: midnightGap } = overviewCalendarTicks("2026-09-06T00:00:00.000Z", { start: 0, end: 86400 }, 800, "America/Santiago");
+  assert.deepEqual(midnightGap.map(({ time }) => time), [4 * 3600]);
+});
+
 test("the shared Timeline replaces system rows only when custom groups are supplied", () => {
   const render = (data: Capture) => renderToStaticMarkup(createElement(Timeline, {
     data, view: data.bounds, selection: null, mode: "select", focus: null, appearance: defaultAppearance,

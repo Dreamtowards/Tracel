@@ -12,6 +12,7 @@ import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRa
 import QuotaFreshness from "./QuotaFreshness";
 import { QuotaDisplaySettings, type QuotaDisplayToggle } from "./QuotaDisplaySettings";
 import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,quotaNavigationBounds,quotaViewport,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
+import { addDaysToDateKey } from "@tracel/timeline/time-zone";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
 import "./quota.css";
@@ -26,7 +27,7 @@ const markerCaptionMaxSpan = 7 * 86400;
 const accountDisplayKey = "quota.account-display";
 type AccountDisplay = { name?: string; showIdentity?: boolean };
 type HistoryControls = { min: string; max: string; day?: string; onChoose: (day: string) => boolean; onReturn: () => void };
-type TimelineOptions = { embedded?: boolean; historyControls?: HistoryControls; onExportSelection?: (startMs: number, endMs: number) => void };
+type TimelineOptions = { embedded?: boolean; historyControls?: HistoryControls; onExportSelection?: (startMs: number, endMs: number) => void; timeZone?: string };
 
 function readAccountDisplay(): Map<string, AccountDisplay> {
   try {
@@ -58,7 +59,7 @@ export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, ...opti
   return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={dataset} capture={capture} recorded={recorded} {...options} /></I18nProvider>;
 }
 
-function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyControls, onExportSelection }: { dataset: QuotaDataset; capture: Capture; recorded: Capture } & TimelineOptions) {
+function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyControls, onExportSelection, timeZone }: { dataset: QuotaDataset; capture: Capture; recorded: Capture } & TimelineOptions) {
   const [accountDisplay, setAccountDisplay] = useState(readAccountDisplay);
   const [renameAccount, setRenameAccount] = useState<QuotaAccount | null>(null);
   const [draftName, setDraftName] = useState("");
@@ -162,9 +163,11 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   }, [capture, metric]);
   const effectiveEndMs = dataset.startMs + capture.bounds.end * 1000;
   const nextReset = dataset.resets.find(reset => reset.trackId === track.id && reset.kind === "projected" && reset.at >= effectiveEndMs);
-  const date = useCallback((seconds: number) => new Date(Date.parse(capture.epoch) + seconds * 1000).toLocaleString("zh-CN", {
-    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
-  }), [capture.epoch]);
+  const dateFormatter = useMemo(() => new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone,
+  }), [timeZone]);
+  const originMs = Date.parse(capture.epoch);
+  const date = useCallback((seconds: number) => dateFormatter.format(originMs + seconds * 1000), [dateFormatter, originMs]);
   const formatSample = useCallback((key: MetricKey, sample: MetricSample | null) => {
     const item = dataset.tracks.find(track => quotaKey(track.id) === key)!;
     const value = sample?.values?.[key] ?? null;
@@ -173,20 +176,16 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   }, [dataset.tracks]);
   const changeView = useCallback((next: Range) => { setFollowing(false); setRequestedView(clampRange(next, bounds)); }, [bounds]);
   const preset = (seconds: number) => { changeView({ start: view.end - seconds, end: view.end }); setSelection(null); };
-  const originMs = Date.parse(capture.epoch);
-  const dateValue = historyControls?.day ?? quotaDateKey(originMs + view.start * 1000);
-  const firstDate = historyControls?.min ?? quotaDateKey(originMs + bounds.start * 1000);
-  const viewLastDate = quotaDateKey(originMs + bounds.end * 1000 - 1);
+  const dateValue = historyControls?.day ?? quotaDateKey(originMs + view.start * 1000, timeZone);
+  const firstDate = historyControls?.min ?? quotaDateKey(originMs + bounds.start * 1000, timeZone);
+  const viewLastDate = quotaDateKey(originMs + bounds.end * 1000 - 1, timeZone);
   const lastDate = historical ? historyControls!.max : viewLastDate;
   const chooseDate = (value: string) => {
     if (historyControls?.onChoose(value)) return;
-    changeView(quotaDayRange(value, capture.epoch, bounds));
+    changeView(quotaDayRange(value, capture.epoch, bounds, timeZone));
     setSelection(null);
   };
-  const shiftDate = (offset: number) => {
-    const day = new Date(`${dateValue}T12:00:00`); day.setDate(day.getDate() + offset);
-    chooseDate(quotaDateKey(day.getTime()));
-  };
+  const shiftDate = (offset: number) => chooseDate(addDaysToDateKey(dateValue, offset));
   const span = view.end - view.start;
   const delta = stats.change === null ? "—" : `${stats.change > 0 ? "+" : ""}${stats.change.toFixed(1)} ${track.unit === "%" ? "个百分点" : track.unit}`;
   const missingSeconds = stats.elapsedSeconds * (1 - stats.coverage);
@@ -223,7 +222,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     const notice = quotaAccountNotice(item, dataset.samplePeriodSeconds, Math.max(now, effectiveEndMs));
     if (!notice) return null;
     const timestamp = new Date(notice.at);
-    const title = `${notice.failed ? "最近一次检测失败" : "额度采样已过期"} · 上次采样 ${timestamp.toLocaleString("zh-CN", { hourCycle: "h23" })}`;
+    const title = `${notice.failed ? "最近一次检测失败" : "额度采样已过期"} · 上次采样 ${timestamp.toLocaleString("zh-CN", { hourCycle: "h23", timeZone })}`;
     const Icon = notice.failed ? TriangleAlert : Clock3;
     return <time className="quota-badge quota-account-age" dateTime={timestamp.toISOString()} title={title} aria-label={title}>
       <Icon size={10} aria-hidden="true" />{notice.label}
@@ -254,7 +253,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           <div className="tx-separator" />
           <div className="quota-follow-controls">{historical
             ? <button className="tx-text-button quota-follow" onClick={historyControls?.onReturn}><Radio size={14} />返回实时</button>
-            : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); if (following) changeView(view); else setFollowing(true); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button><QuotaFreshness sampledAt={sourceSampledAt} /></>}</div>
+            : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); if (following) changeView(view); else setFollowing(true); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button><QuotaFreshness sampledAt={sourceSampledAt} timeZone={timeZone} /></>}</div>
           </div>
           <div className="quota-header-end">
           {informationTip}
@@ -269,13 +268,13 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           </div>
         </header>
         <section className="tx-overview" aria-label="额度总览">
-          <div className="tx-overview-heading"><label className="quota-overview-select">总览<select aria-label="总览额度轨道" value={metric} onChange={event => setMetric(event.target.value as MetricKey)}>{dataset.tracks.map(item => <option key={item.id} value={quotaKey(item.id)}>{fullName(dataset.accounts.find(account => account.id === item.accountId)!)} · {quotaTrackName(item)}</option>)}</select><ChevronDown size={13} /></label><span data-quota-overview-range>{quotaRangeLabel(capture.epoch, overviewBounds)} <b>{quotaDuration(overviewBounds.end - overviewBounds.start)}</b></span></div>
-          <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setRequestedOverview} view={view} onView={changeView} markers={overviewMarkers} calendar />
+          <div className="tx-overview-heading"><label className="quota-overview-select">总览<select aria-label="总览额度轨道" value={metric} onChange={event => setMetric(event.target.value as MetricKey)}>{dataset.tracks.map(item => <option key={item.id} value={quotaKey(item.id)}>{fullName(dataset.accounts.find(account => account.id === item.accountId)!)} · {quotaTrackName(item)}</option>)}</select><ChevronDown size={13} /></label><span data-quota-overview-range>{quotaRangeLabel(capture.epoch, overviewBounds, timeZone)} <b>{quotaDuration(overviewBounds.end - overviewBounds.start)}</b></span></div>
+          <MetricOverview data={timelineData} metric={metric} bounds={overviewBounds} onBoundsChange={setRequestedOverview} view={view} onView={changeView} markers={overviewMarkers} timeZone={timeZone} calendar />
         </section>
         <div className="tx-content">
           <ContextMenu><ContextMenuTrigger asChild><section className="tx-timeline-panel" aria-label="额度主时间轴">
-            <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
-            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next && following) changeView(view); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} initialLabelWidth={280}
+            <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view, timeZone)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
+            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next && following) changeView(view); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} timeZone={timeZone} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} initialLabelWidth={280}
               renderTrackLabel={row => {
                 const item = row.kind === "group" ? dataset.accounts.find(item => `account:${item.id}` === row.id) : undefined;
                 if (item) {
@@ -364,7 +363,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
               </section>
               <section className="quota-range-info" aria-busy={range.start !== statsRange.start || range.end !== statsRange.end}>
                 <div className="quota-range-heading"><span className="quota-kicker">{selection ? "选中时段" : "可见时段"}</span><span className="quota-range-heading-end"><span>{quotaDuration(statsRange.end - statsRange.start)}</span><TooltipProvider delayDuration={150}><InfoTip label="范围统计说明"><div className="quota-stat-help-copy"><p>起始和结束余额取时段内首末有效采样；缺采时可能不在时段边界。</p><p>净变化包含周期重置，不能直接当作消耗。0% 表示已用尽，缺采不按零计算。</p></div></InfoTip></TooltipProvider></span></div>
-                <p className="quota-range-dates">{quotaRangeLabel(capture.epoch, statsRange)}</p>
+                <p className="quota-range-dates">{quotaRangeLabel(capture.epoch, statsRange, timeZone)}</p>
                 {selection && <button className="tx-button" onClick={() => { changeView(selection); setSelection(null); }}><ZoomIn size={13} />放大到选区</button>}
                 {exportSelected && <button className="tx-button" onClick={exportSelected}><Download size={13} />导出 CSV</button>}
                 <div className="quota-balance-comparison"><div><span>起始余额</span><strong>{quotaValue(stats.first, track)}</strong></div><ArrowRight size={14} aria-hidden="true" /><div><span>结束余额</span><strong>{quotaValue(stats.last, track)}</strong></div></div>

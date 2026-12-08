@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import IslandClock from "../src/island/IslandClock";
 import {
   byteRate,
   combinedIoRate,
@@ -32,6 +35,24 @@ import {
   shortResetDuration,
 } from "../src/island/quotaRingModel";
 import type { QuotaStatus } from "@tracel/quota/local";
+
+test("island clock, date and weekday use the calendar zone at midnight", () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => key === "tracel.calendar.timeZone" ? "Etc/GMT-8" : null },
+  });
+  try {
+    const now = Date.UTC(2026, 11, 8, 16);
+    const markup = renderToStaticMarkup(createElement(IslandClock, { now, onOpenTimeline: () => {} }));
+    assert.match(markup, /dateTime="2026-12-08T16:00:00\.000Z">00:00<\/time>/i);
+    assert.match(markup, /class="island-date">12月9日<\/span>/);
+    assert.match(markup, /class="island-weekday">周三<\/span>/);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});
 
 test("I/O widgets share one symbol, retain group position and order values up then down", () => {
   assert.deepEqual(

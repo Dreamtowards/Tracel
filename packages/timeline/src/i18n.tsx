@@ -27,19 +27,19 @@ export function I18nProvider({ locale, messages = noMessages, children }: { loca
 export const useI18n = () => useContext(Context);
 
 /** Real captures use local wall-clock labels; demo formatting stays unchanged. */
-export function useCaptureTime(data: Capture | null | undefined) {
+export function useCaptureTime(data: Capture | null | undefined, timeZone?: string) {
   const { locale, dateLabel } = useI18n();
   const epoch = data?.epoch, kind = data?.kind;
   return useMemo(() => {
     if (kind !== "recorded" || !epoch) return { dateLabel, clock };
     const origin = Date.parse(epoch);
-    const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
-    const time = { hour12: false, hour: "2-digit", minute: "2-digit" } as const;
+    const date = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", timeZone });
+    const time = { hourCycle: "h23", hour: "2-digit", minute: "2-digit", timeZone } as const;
     const minutes = new Intl.DateTimeFormat(locale, time);
     const seconds = new Intl.DateTimeFormat(locale, { ...time, second: "2-digit" });
     return {
       dateLabel: (value: number) => date.format(new Date(origin + value * 1000)),
       clock: (value: number, detailed = false) => (detailed ? seconds : minutes).format(new Date(origin + value * 1000)),
     };
-  }, [epoch, kind, locale, dateLabel]);
+  }, [epoch, kind, locale, dateLabel, timeZone]);
 }
