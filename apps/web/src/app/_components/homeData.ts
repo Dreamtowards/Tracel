@@ -194,7 +194,7 @@ export const CORE_MODULES: CoreModule[] = [
     title: "日历",
     description:
       "按日、按周或并排看多天日程，支持跨时区和重复日程，可离线使用也可同步 Google Calendar。录屏或投屏时，能一键把标题遮成星号。",
-    points: ["离线可用 · 同步 Google", "1–9 天自由视图", "录屏隐私星号遮罩"],
+    points: ["离线可用 · 同步 Google", "1–16 天自由视图", "录屏隐私星号遮罩"],
     shot: SCREENSHOTS.calendar,
   },
 ];

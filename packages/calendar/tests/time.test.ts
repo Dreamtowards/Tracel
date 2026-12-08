@@ -208,7 +208,7 @@ test("layoutAllDayBars packs multi-day spans and marks week boundary continuatio
   assert.equal(bars[1].lane, 1);
 });
 
-test("getVisibleDateKeys supports 1..9 days, clamping, and Monday-first 7-day weeks", () => {
+test("getVisibleDateKeys supports 1..16 days, clamping, and Monday-first 7-day weeks", () => {
   assert.deepEqual(getVisibleDateKeys("2026-12-03", 1), ["2026-12-03"]);
   assert.deepEqual(getVisibleDateKeys("2026-12-03", 4), [
     "2026-12-03",
@@ -220,7 +220,8 @@ test("getVisibleDateKeys supports 1..9 days, clamping, and Monday-first 7-day we
   assert.equal(getVisibleDateKeys("2026-12-03", 7, 1, false)[0], "2026-12-03");
   assert.equal(getVisibleDateKeys("2026-12-03", 7, 1, false).length, 7);
   assert.equal(getVisibleDateKeys("2026-12-03", 0).length, 1);
-  assert.equal(getVisibleDateKeys("2026-12-03", 20).length, 9);
+  assert.equal(getVisibleDateKeys("2026-12-03", 16).length, 16);
+  assert.equal(getVisibleDateKeys("2026-12-03", 20).length, 16);
 });
 
 test("formatClock, formatHourLabel, and formatMinutesAsClock support 24-hour and AM/PM", () => {

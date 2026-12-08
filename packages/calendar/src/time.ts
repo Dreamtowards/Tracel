@@ -195,7 +195,7 @@ export function getWeekDateKeys(anchorDateKey: string, weekStartsOn: 0 | 1 = 1):
 }
 
 export const MIN_VISIBLE_DAYS = 1;
-export const MAX_VISIBLE_DAYS = 9;
+export const MAX_VISIBLE_DAYS = 16;
 export const MIN_HOUR_HEIGHT = 28;
 export const MAX_HOUR_HEIGHT = 120;
 export const DEFAULT_HOUR_HEIGHT = 52;

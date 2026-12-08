@@ -122,7 +122,7 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "{count} days": "{count} 天",
   "{count}d": "{count}天",
   "Reset": "重置",
-  "1–9 · Ctrl+Shift+Scroll": "1–9 · Ctrl+Shift+滚轮",
+  "{min}–{max} · Ctrl+Shift+Scroll": "{min}–{max} · Ctrl+Shift+滚轮",
   "Ctrl+Scroll": "Ctrl+滚轮",
   "Week {count}": "第{count}周",
   "Time format": "时间格式",

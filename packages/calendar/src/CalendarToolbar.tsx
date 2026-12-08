@@ -467,7 +467,7 @@ export function CalendarToolbar({
             <div className="cal-settings-block">
               <div className="cal-settings-head">
                 <span>{t("Visible days")}</span>
-                <small>{t("1–9 · Ctrl+Shift+Scroll")}</small>
+                <small>{t("{min}–{max} · Ctrl+Shift+Scroll", { min: MIN_VISIBLE_DAYS, max: MAX_VISIBLE_DAYS })}</small>
               </div>
               <div className="cal-days-control">
                 <Button
@@ -496,9 +496,10 @@ export function CalendarToolbar({
                     key={n}
                     type="button"
                     className={visibleDays === n ? "active" : ""}
+                    aria-pressed={visibleDays === n}
                     onClick={() => onVisibleDaysChange(n)}
                   >
-                    {t("{count}d", { count: n })}
+                    {n}
                   </button>
                 ))}
               </div>
