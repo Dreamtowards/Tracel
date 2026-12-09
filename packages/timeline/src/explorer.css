@@ -627,6 +627,8 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
 .tx-track-label button > svg {
   color: var(--tx-label-muted, #7f8e96);
 }
+.tx-track-label-with-action > button { flex: 1; min-width: 0; }
+.tx-track-action { flex: none; margin-inline-start: 4px; }
 .tx-track-label small {
   display: block;
   font-size: 9px;

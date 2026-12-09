@@ -90,6 +90,9 @@ label.quota-settings-row { cursor: pointer; }
 .quota-root .tx-track-label.tx-metric-active { background: color-mix(in srgb, var(--primary) 10%, var(--surface)); box-shadow: inset 2px 0 var(--primary); }
 .quota-account-label { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .quota-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.quota-root .tx-track-action .quota-refresh-button { display: grid; place-items: center; width: 23px; height: 23px; border-radius: 5px; cursor: pointer; }
+.quota-root .quota-refresh-button:hover, .quota-root .quota-refresh-button:focus-visible { background: var(--fill-hover, #ffffff14); }
+.quota-root .quota-refresh-button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .quota-provider-icon { display: none; width: var(--quota-provider-icon-size, 14px); height: var(--quota-provider-icon-size, 14px); flex: none; }
 .quota-provider-icon[data-provider="codex"] { display: inline-block; background: #aebfff; mask: url("./provider-icons/codex.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="antigravity"] { display: inline-block; background: url("./provider-icons/antigravity-color.svg") center / contain no-repeat; }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {localQuotaDataset,localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
 import {quotaBalanceLabel,quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackName,quotaTrackTitle} from "@tracel/quota/model";
 import {metricSampleAt} from "@tracel/timeline/model";
-import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaNavigationBounds,quotaOverviewMarkers,quotaViewport} from "../../../packages/quota/src/display";
+import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaNavigationBounds,quotaOverviewMarkers,quotaPreviousResets,quotaViewport} from "../../../packages/quota/src/display";
 import {metricSamples} from "../../../packages/timeline/src/metricIndex";
 import {metricOverviewGeometry} from "../../../packages/timeline/src/overview";
 import {quotaCsv, quotaDiagnostic} from "../src/quotaExport";
@@ -187,6 +187,33 @@ test("old balances expire instead of advancing to every UI refresh",()=>{
   const capture=quotaCapture(dataset);
   assert.equal(dataset.latestSuccessMs,at);
   assert.equal(metricSampleAt(capture,capture.bounds.end-.001,quotaKey(dataset.tracks[0].id)),null);
+});
+
+test("last reported reset remains visible after a failure or missing timestamp, scoped to its account and window", () => {
+  const original = reading("a", 60);
+  const resetAt = original.reading!.windows[0].resetsAt!;
+  const failed = { ...original, at: at + 60_000, reading: null, error: "Timeout" };
+  const missing = reading("a", 50);
+  missing.at = at + 120_000;
+  missing.reading!.windows[0].resetsAt = null;
+  const other = reading("b", 70);
+  other.at = at + 180_000;
+  const id = "codex:a:weekly";
+  for (const rows of [[original, failed], [original, failed, missing, other]]) {
+    const dataset = localQuotaDataset(rows, at + 240_000);
+    assert.deepEqual([...quotaPreviousResets(dataset)], [[id, { at: resetAt, sampledAt: at }]]);
+    const frame = quotaDisplayCapture(dataset, quotaCapture(dataset), true, false);
+    const markers = frame.metricMarkers!.filter(marker => marker.key === quotaKey(id) && marker.icon === "rotate");
+    assert.equal(markers.length, 1);
+    assert.equal(markers[0].time, resetAt / 1000);
+    assert.match(markers[0].label, /上次报告/);
+  }
+  const expired = localQuotaDataset([original, missing], resetAt + 1000);
+  assert.equal(quotaPreviousResets(expired).get(id)?.at, resetAt);
+  assert.ok(!quotaDisplayCapture(expired, quotaCapture(expired), true, false).metricMarkers!.some(marker => marker.key === quotaKey(id) && marker.icon === "rotate"));
+  const recovered = localQuotaDataset([original, missing, { ...original, at: at + 240_000 }], at + 300_000);
+  assert.equal(quotaPreviousResets(recovered).size, 0);
+  assert.equal(quotaDisplayCapture(recovered, quotaCapture(recovered), true, false).metricMarkers![0].label, "自动重置");
 });
 
 test("freshness and last balances stay separate for each provider, account and window", () => {

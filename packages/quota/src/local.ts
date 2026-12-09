@@ -115,12 +115,15 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
         const appearance = windowAppearance(snapshot.provider, window);
         const cycleMs = window.cycleMs ?? (Number.isSafeInteger(legacyMinutes * 60_000) && legacyMinutes > 0
           ? legacyMinutes * 60_000 : appearance.cycleMs ?? tracks.get(key)?.cycleMs);
+        const reportedReset = window.resetsAt !== null && Number.isFinite(window.resetsAt) ? window.resetsAt : undefined;
+        const lastKnownReset = reportedReset === undefined ? tracks.get(key)?.lastKnownReset : { at: reportedReset, sampledAt: snapshot.at };
         tracks.set(key, {id:key,accountId:id,...appearance,unit:"%",max:100,color:colors[snapshot.provider] ?? "#b6aecb",cycleMs,
-          lastReading: { at: snapshot.at, remaining: window.remaining, ...(window.balance ? { balance: window.balance } : {}) } });
+          lastReading: { at: snapshot.at, remaining: window.remaining, ...(window.balance ? { balance: window.balance } : {}) },
+          ...(lastKnownReset && { lastKnownReset }) });
         values[key] = window.remaining;
-        if (window.resetsAt !== null && Number.isFinite(window.resetsAt)) {
-          (resetAtByTrack ??= {})[key] = window.resetsAt;
-          resets.set(key, {id:`reset:${key}`,trackId:key,at:window.resetsAt,kind:"projected"});
+        if (reportedReset !== undefined) {
+          (resetAtByTrack ??= {})[key] = reportedReset;
+          resets.set(key, {id:`reset:${key}`,trackId:key,at:reportedReset,kind:"projected"});
         } else resets.delete(key);
       }
     } else {

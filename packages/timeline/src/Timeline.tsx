@@ -61,6 +61,7 @@ const defaultPalette: TimelinePalette = {
 type Props = {
   initialLabelWidth?: number;
   renderTrackLabel?: (track: Pick<Track, "id" | "kind" | "name" | "subtitle">) => ReactNode;
+  renderTrackAction?: (track: Pick<Track, "id" | "kind" | "name" | "subtitle">) => ReactNode;
   activeMetric?: MetricKey;
   onMetricFocus?: (key: MetricKey) => void;
   formatMetricSample?: (key: MetricKey, sample: MetricSample | null) => string;
@@ -94,6 +95,7 @@ type MarkerLabel = { marker: MetricMarker; rowId: string; x: number; y: number; 
 export function Timeline({
   initialLabelWidth = defaultLabelWidth,
   renderTrackLabel,
+  renderTrackAction,
   activeMetric,
   onMetricFocus,
   formatMetricSample,
@@ -912,10 +914,11 @@ export function Timeline({
         </div>
         {tracks.map((row) => {
           const expandable = row.kind === "group" || row.id === "foreground" || row.id === "background" || row.liveGpuDetails || !!row.details?.length;
+          const action = renderTrackAction?.(row);
           return (
           <div
             key={row.id}
-            className={`tx-track-label ${row.kind === "group" ? "tx-group" : ""} ${activeMetric && row.keys?.includes(activeMetric) ? "tx-metric-active" : ""}`}
+            className={`tx-track-label ${row.kind === "group" ? "tx-group" : ""}${action ? " tx-track-label-with-action" : ""} ${activeMetric && row.keys?.includes(activeMetric) ? "tx-metric-active" : ""}`}
             style={{ top: row.y, height: row.height }}
           >
             <button
@@ -966,6 +969,7 @@ export function Timeline({
                 )}
               </span>}
             </button>
+            {action && <div className="tx-track-action">{action}</div>}
             {row.kind !== "group" && (
               <div
                 className="tx-track-resize"

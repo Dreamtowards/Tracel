@@ -8,6 +8,20 @@ const dayMs = 86_400_000;
 const fiveHours = 5 * 3600;
 // Codex planning estimate. The provider reports remaining percentages, not a window-to-week ratio.
 const codexWindowsPerWeek = 6;
+const previousResetLabel = "上次报告的自动重置时间";
+
+export function quotaPreviousResets(dataset: QuotaDataset) {
+  const accounts = new Map(dataset.accounts.map(account => [account.id, account]));
+  const previous = new Map<string, NonNullable<QuotaTrack["lastKnownReset"]>>();
+  for (const track of dataset.tracks) {
+    const reset = track.lastKnownReset;
+    const account = accounts.get(track.accountId);
+    if (reset && account && (reset.sampledAt !== account.lastSuccessfulAtMs || (account.lastFailedAtMs ?? -Infinity) >= reset.sampledAt)) {
+      previous.set(track.id, reset);
+    }
+  }
+  return previous;
+}
 
 function isWeeklyQuotaTrack(track: QuotaTrack) {
   return track.periodLabel === "每周" || track.periodLabel === "7 天" || track.cycleMs === 7 * dayMs;
@@ -53,8 +67,10 @@ export function quotaOverviewMarkers(dataset: QuotaDataset, display: Capture, me
     const monthly = track?.periodLabel === "每月" || track?.periodLabel === "30 天" || track?.cycleMs === 30 * dayMs;
     const weekly = track && isWeeklyQuotaTrack(track);
     if (!monthly && !weekly) continue;
+    const previous = marker.label === previousResetLabel;
     const id = `overview-reset:${monthly ? "month" : "week"}:${marker.time}`;
-    markers.set(id, { id, time: marker.time, label: monthly ? "每月自动重置" : "每周自动重置",
+    if (previous && markers.has(id)) continue;
+    markers.set(id, { id, time: marker.time, label: previous ? previousResetLabel : monthly ? "每月自动重置" : "每周自动重置",
       color: monthly ? "#b1b8f4" : "#a1d0c5", dashArray: monthly ? null : "4 3" });
   }
   return [...markers.values()];
@@ -69,7 +85,9 @@ export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, futur
   plot: Pick<Capture, "metrics" | "maxSampleSpan">, estimateCount: QuotaEstimateCount): Capture {
   const epoch=Date.parse(capture.epoch), now=capture.bounds.end;
   const nowMs = epoch + now * 1000;
-  const markers=(capture.metricMarkers??[]).filter(m=>m.kind==="projected" && (future || m.time<=now));
+  const previousResets = quotaPreviousResets(dataset);
+  const previousKeys = new Set(Array.from(previousResets.keys(), quotaKey));
+  const markers=(capture.metricMarkers??[]).filter(m=>m.kind==="projected" && (future || m.time<=now) && !previousKeys.has(m.key));
   if (future && estimateCount > 0) {
     const tracksByKey = new Map(dataset.tracks.map(track => [quotaKey(track.id), track]));
     const anchors = new Map<MetricKey, (typeof markers)[number]>();
@@ -101,6 +119,11 @@ export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, futur
           label: `五小时推估 ${step}/${count} · 周额度剩余 ${Number(reading.remaining.toFixed(1))}% · 按每周约 ${forecast.windowsPerWeek} 个满载窗口估算 · 已知重置后 ${step * 5} 小时${exhaustion}` });
       }
     }
+  }
+  if (future) for (const [trackId, reset] of previousResets) {
+    if (reset.at <= nowMs) continue;
+    markers.push({ id: `previous-reset:${trackId}`, key: quotaKey(trackId), time: (reset.at - epoch) / 1000,
+      kind: "projected", icon: "rotate", label: previousResetLabel });
   }
   if(future) for(const account of dataset.accounts){
     const expiries=account.resetExpiriesMs ?? (account.resetExpiresAtMs === undefined?[]:[account.resetExpiresAtMs]);

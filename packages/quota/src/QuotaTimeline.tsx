@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Download, Eraser, Focus, Hand, Info, MousePointer2, PanelRightOpen, Pencil, Radio, RotateCcw, TriangleAlert, X, ZoomIn } from "lucide-react";
 import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, metricSampleAt, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
@@ -11,7 +11,7 @@ import { quotaStatistics } from "./statistics";
 import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel, quotaResetCreditDescription } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
 import { QuotaDisplaySettings, type QuotaDisplayToggle } from "./QuotaDisplaySettings";
-import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,quotaNavigationBounds,quotaViewport,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
+import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,quotaNavigationBounds,quotaPreviousResets,quotaViewport,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
 import { addDaysToDateKey } from "@tracel/timeline/time-zone";
 import "@tracel/timeline/styles.css";
 import "@tracel/timeline/desktop.css";
@@ -27,7 +27,11 @@ const markerCaptionMaxSpan = 7 * 86400;
 const accountDisplayKey = "quota.account-display";
 type AccountDisplay = { name?: string; showIdentity?: boolean };
 type HistoryControls = { min: string; max: string; day?: string; onChoose: (day: string) => boolean; onReturn: () => void };
-type TimelineOptions = { embedded?: boolean; historyControls?: HistoryControls; onExportSelection?: (startMs: number, endMs: number) => void; timeZone?: string };
+type TimelineOptions = {
+  embedded?: boolean; historyControls?: HistoryControls; timeZone?: string;
+  onExportSelection?: (startMs: number, endMs: number) => void;
+  renderAccountAction?: (account: QuotaAccount, name: string) => ReactNode;
+};
 
 function readAccountDisplay(): Map<string, AccountDisplay> {
   try {
@@ -59,7 +63,7 @@ export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, ...opti
   return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={dataset} capture={capture} recorded={recorded} {...options} /></I18nProvider>;
 }
 
-function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyControls, onExportSelection, timeZone }: { dataset: QuotaDataset; capture: Capture; recorded: Capture } & TimelineOptions) {
+function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyControls, onExportSelection, timeZone, renderAccountAction }: { dataset: QuotaDataset; capture: Capture; recorded: Capture } & TimelineOptions) {
   const [accountDisplay, setAccountDisplay] = useState(readAccountDisplay);
   const [renameAccount, setRenameAccount] = useState<QuotaAccount | null>(null);
   const [draftName, setDraftName] = useState("");
@@ -162,7 +166,8 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     return null;
   }, [capture, metric]);
   const effectiveEndMs = dataset.startMs + capture.bounds.end * 1000;
-  const nextReset = dataset.resets.find(reset => reset.trackId === track.id && reset.kind === "projected" && reset.at >= effectiveEndMs);
+  const previousResets = useMemo(() => quotaPreviousResets(dataset), [dataset]);
+  const currentResets = useMemo(() => new Map(dataset.resets.filter(reset => reset.kind === "projected").map(reset => [reset.trackId, reset])), [dataset.resets]);
   const dateFormatter = useMemo(() => new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone,
   }), [timeZone]);
@@ -196,15 +201,20 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   ) : undefined;
   const resetBadge = (track: QuotaTrack) => {
     if (historical) return null;
-    const reset = dataset.resets.find(item => item.trackId === track.id && item.kind === "projected" && item.at >= effectiveEndMs);
-    if (!reset) return null;
-    const label = reset.at > now ? quotaTimeLeft(reset.at, now) : "待重置";
-    const description = `预计重置 ${date((reset.at - dataset.startMs) / 1000)}${reset.at > now ? ` · 剩余 ${label}` : " · 等待新读数确认"}`;
-    const urgency = quotaResetUrgency(reset.at, now, track.cycleMs);
+    const previous = previousResets.get(track.id);
+    const reset = previous ?? currentResets.get(track.id);
+    if (!reset || (!previous && reset.at < effectiveEndMs)) return null;
+    const remaining = reset.at > now ? quotaTimeLeft(reset.at, now) : undefined;
+    const resetTime = date((reset.at - originMs) / 1000);
+    const label = previous ? `上次 · ${remaining ?? resetTime}` : remaining ?? "待重置";
+    const description = previous ? `上次报告的重置时间 ${resetTime} · 采样于 ${date((previous.sampledAt - originMs) / 1000)} · 等待新读数确认`
+      : `预计重置 ${resetTime}${remaining ? ` · 剩余 ${remaining}` : " · 等待新读数确认"}`;
+    const urgency = previous ? 0 : quotaResetUrgency(reset.at, now, track.cycleMs);
     return <span className="quota-badge quota-reset-badge quota-deadline-muted"
       style={urgency > 0 ? { "--quota-urgency": `${Math.round(urgency * 100)}%`, "--quota-reset-hue": 34 - 31 * urgency } as CSSProperties : undefined}
       title={description} aria-label={description}><RotateCcw size={10} />{label}</span>;
   };
+  const selectedResetBadge = inspector ? resetBadge(track) : null;
   const resetCreditsBadge = (item: QuotaAccount) => {
     if (historical) return null;
     if (item.resetsRemaining === undefined) return null;
@@ -275,6 +285,10 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
           <ContextMenu><ContextMenuTrigger asChild><section className="tx-timeline-panel" aria-label="额度主时间轴">
             <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view, timeZone)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
             <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next && following) changeView(view); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} timeZone={timeZone} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} initialLabelWidth={280}
+              renderTrackAction={renderAccountAction && !historical ? row => {
+                const item = row.kind === "group" && dataset.accounts.find(account => `account:${account.id}` === row.id);
+                return item ? renderAccountAction(item, displayName(item)) : null;
+              } : undefined}
               renderTrackLabel={row => {
                 const item = row.kind === "group" ? dataset.accounts.find(item => `account:${item.id}` === row.id) : undefined;
                 if (item) {
@@ -359,7 +373,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
                 </div>
                 {!latest && <p>尚无有效采样</p>}
                 {latest && !currentTrackReading && <p className="quota-stale">最新采样缺失</p>}
-                {(nextReset || (account.resetsRemaining ?? 0) > 0) && <div className="quota-summary-resets">{nextReset && resetBadge(track)}{(account.resetsRemaining ?? 0) > 0 && resetCreditsBadge(account)}</div>}
+                {(selectedResetBadge || (account.resetsRemaining ?? 0) > 0) && <div className="quota-summary-resets">{selectedResetBadge}{(account.resetsRemaining ?? 0) > 0 && resetCreditsBadge(account)}</div>}
               </section>
               <section className="quota-range-info" aria-busy={range.start !== statsRange.start || range.end !== statsRange.end}>
                 <div className="quota-range-heading"><span className="quota-kicker">{selection ? "选中时段" : "可见时段"}</span><span className="quota-range-heading-end"><span>{quotaDuration(statsRange.end - statsRange.start)}</span><TooltipProvider delayDuration={150}><InfoTip label="范围统计说明"><div className="quota-stat-help-copy"><p>起始和结束余额取时段内首末有效采样；缺采时可能不在时段边界。</p><p>净变化包含周期重置，不能直接当作消耗。0% 表示已用尽，缺采不按零计算。</p></div></InfoTip></TooltipProvider></span></div>

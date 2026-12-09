@@ -2,12 +2,14 @@ import { useEffect, useState } from "react";
 import QuotaTimeline from "@tracel/quota";
 import { localQuotaDataset, type QuotaSnapshot } from "@tracel/quota/local";
 import { quotaDateKey } from "@tracel/quota/time";
+import type { QuotaAccount } from "@tracel/quota/model";
 import { useViewerTimeZone } from "@tracel/calendar/display-time-zone";
 import { localDayEndMs, localDayStartMs } from "@tracel/timeline/time-zone";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { nativeClient, saveQuotaCsv } from "./native";
 import { quotaCsv } from "./quotaExport";
 import { historyWindowMs, readQuotaHistory, type useQuota } from "./useQuota";
+import QuotaRefreshButton from "./QuotaRefreshButton";
 import "@tracel/quota/styles.css";
 import "./quota.css";
 
@@ -70,12 +72,25 @@ export default function QuotaPage({quota,onSources}:{quota:ReturnType<typeof use
       setExporting(false);
     }
   };
+  const renderAccountAction = (account: QuotaAccount, name: string) => {
+    const { status } = quota;
+    if (!status) return null;
+    const provider = account.provider;
+    const latest = status.latest.find(item => item.provider === provider);
+    const active = latest?.reading ?? status.previousReadings?.[provider]?.reading;
+    if (!active || `${provider}:${active.accountId}` !== account.id) return null;
+    return <QuotaRefreshButton name={name} refresh={() => quota.check(provider)}
+      lastAttemptAt={latest?.at ?? account.lastSuccessfulAtMs} lastSuccessAt={account.lastSuccessfulAtMs}
+      failed={latest?.reading === null} automatic={status.enabled.includes(provider)}
+      nextAt={status.nextCheckAt?.[provider]} busy={status.busy.includes(provider)} queued={status.queued?.includes(provider) ?? false} />;
+  };
 
   return <div className="local-quota-page">
     {(quota.error||quota.status?.storageError)&&<p className="settings-error" role="alert">{quota.error||quota.status?.storageError}</p>}
     {exportNotice && <p className="quota-export-notice" role="status">{exportNotice}</p>}
     {dataset?.tracks.length ? <QuotaTimeline key={request?.day ?? "live"} dataset={dataset}
       liveAt={request ? undefined : quota.liveAt} historyControls={historyControls} timeZone={viewerTz}
+      renderAccountAction={nativeClient && !request ? renderAccountAction : undefined}
       onExportSelection={nativeClient && !exporting ? exportSelection : undefined} embedded /> :
       <div className="quota-empty"><h2>AI 额度</h2>
         {request ? <>

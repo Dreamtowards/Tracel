@@ -22,6 +22,7 @@ export type QuotaTrack = {
   periodLabel?: string;
   quotaGroup?: string;
   lastReading?: { at: number; remaining: number; balance?: QuotaBalance };
+  lastKnownReset?: { at: number; sampledAt: number };
 };
 export type QuotaSample = {
   at: number;
