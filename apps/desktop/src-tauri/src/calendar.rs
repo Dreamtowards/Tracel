@@ -513,6 +513,7 @@ pub async fn calendar_google_connect(
     .map_err(|e| e.to_string())??;
 
     let _ = state.tx.send(WorkerMsg::Refresh(Some(account_id)));
+    let _ = state.app.emit("tasks:updated", serde_json::json!({}));
     state.emit_updated();
     Ok(bootstrap)
 }
@@ -538,6 +539,7 @@ pub async fn calendar_google_disconnect(
     })
     .await
     .map_err(|e| e.to_string())??;
+    let _ = state.app.emit("tasks:updated", serde_json::json!({}));
     state.emit_updated();
     Ok(payload)
 }

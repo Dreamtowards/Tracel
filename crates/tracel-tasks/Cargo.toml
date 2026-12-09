@@ -1,0 +1,15 @@
+[package]
+name = "tracel-tasks"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.13", features = ["blocking", "json"] }
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracel-calendar = { path = "../tracel-calendar" }
+url = "2"
+uuid = { version = "1", features = ["v4"] }

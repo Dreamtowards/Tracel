@@ -4,6 +4,7 @@ import Navigation, {
 import {
   Activity,
   CalendarDays,
+  ListTodo,
   Globe,
   Gauge,
   Database,
@@ -13,7 +14,7 @@ import {
   Settings,
 } from "lucide-react";
 import type { ComponentProps } from "react";
-export type Page = BasePage | "calendar" | "worldtime" | "quota" | "island" | "visualizer";
+export type Page = BasePage | "calendar" | "tasks" | "worldtime" | "quota" | "island" | "visualizer";
 function IslandIcon({ size = 18 }: { size?: number }) {
   return (
     <svg
@@ -42,6 +43,12 @@ const items = [
     label: "Calendar",
     text: "Calendar",
     Icon: CalendarDays,
+  },
+  {
+    page: "tasks" as const,
+    label: "Google Tasks",
+    text: "Google Tasks",
+    Icon: ListTodo,
   },
   {
     page: "worldtime" as const,

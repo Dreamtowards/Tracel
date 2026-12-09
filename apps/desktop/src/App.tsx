@@ -14,6 +14,7 @@ import Utilities from "./Utilities";
 import Settings from "./Settings";
 import SystemMetrics from "./SystemMetrics";
 import CalendarPage from "./CalendarPage";
+import TasksPage from "./TasksPage";
 import { useViewerTimeZone } from "@tracel/calendar/display-time-zone";
 import WorldTimePage from "./WorldTimePage";
 import QuotaPage from "./QuotaPage";
@@ -76,7 +77,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
     if (!nativeClient || detached) return;
     let active = true;
     const listener = listen<string>("island:navigate", event => {
-      if (active && ["timeline", "calendar", "worldtime", "quota", "metrics", "island", "visualizer"].includes(event.payload)) setPage(event.payload as Page);
+      if (active && ["timeline", "calendar", "tasks", "worldtime", "quota", "metrics", "island", "visualizer"].includes(event.payload)) setPage(event.payload as Page);
     });
     return () => { active = false; void listener.then(unlisten => unlisten()); };
   }, [detached]);
@@ -136,7 +137,7 @@ function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<t
         onShowTimeline={() => setPage("timeline")}
         captureLabel={t(nativeClient ? "Recorded metrics" : "Demo capture")}
         navigation={detached ? <></> : <Navigation page={page} expanded={appearance.expanded} width={appearance.navigationWidth} onWidth={appearance.setNavigationWidth} onToggle={appearance.toggleNavigation} onNavigate={setPage} onAbout={() => about.current?.showModal()} onOpenWindow={target => { void openPageWindow(target).catch(error => setNotice(`${t("Could not open window")}: ${String(error)}`)); }} />}
-        pageContent={page === "calendar" ? <CalendarPage /> : page === "worldtime" ? <WorldTimePage /> : page === "island" ? <IslandSettings onNavigate={setPage} /> : page === "visualizer" ? <VisualizerPage /> : page === "quota" ? <QuotaPage quota={quota} onSources={() => { setSourcesTab("ai"); setPage("metrics"); }} /> : page === "audio" ? <Audio monitor={audio} media={media} /> : page === "settings" ? <Settings categories={categories} status={collection.status} error={collection.error} onTimeline={() => setPage("timeline")} zoom={appearance.zoom} onZoom={appearance.setZoom} accent={appearance.accent} onAccent={appearance.setAccent} language={appearance.language} onLanguage={appearance.setLanguage} /> : page === "utilities" ? <Utilities status={collection.status} busy={collection.busy} error={collection.error} onAwake={collection.changeAwake} /> : page === "metrics" ? <DataSources quota={quota} initialTab={sourcesTab} onTabChange={setSourcesTab} system={<SystemMetrics group="system" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} io={<SystemMetrics group="io" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} /> : undefined}
+        pageContent={page === "calendar" ? <CalendarPage /> : page === "tasks" ? <TasksPage /> : page === "worldtime" ? <WorldTimePage /> : page === "island" ? <IslandSettings onNavigate={setPage} /> : page === "visualizer" ? <VisualizerPage /> : page === "quota" ? <QuotaPage quota={quota} onSources={() => { setSourcesTab("ai"); setPage("metrics"); }} /> : page === "audio" ? <Audio monitor={audio} media={media} /> : page === "settings" ? <Settings categories={categories} status={collection.status} error={collection.error} onTimeline={() => setPage("timeline")} zoom={appearance.zoom} onZoom={appearance.setZoom} accent={appearance.accent} onAccent={appearance.setAccent} language={appearance.language} onLanguage={appearance.setLanguage} /> : page === "utilities" ? <Utilities status={collection.status} busy={collection.busy} error={collection.error} onAwake={collection.changeAwake} /> : page === "metrics" ? <DataSources quota={quota} initialTab={sourcesTab} onTabChange={setSourcesTab} system={<SystemMetrics group="system" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} io={<SystemMetrics group="io" gpuOptions={appearance} status={collection.status} history={collection.history} error={collection.error} onSettings={() => { setPage("timeline"); setNotice("Right-click track headers to configure collection"); }} />} /> : undefined}
       />
       <div className="desktop-notice" role="status" aria-live="polite">{t(notice)}</div>
       <dialog ref={about} className="desktop-about" onClick={(event) => { if (event.target === event.currentTarget) about.current?.close(); }}>

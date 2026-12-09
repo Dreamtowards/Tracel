@@ -6,6 +6,7 @@ use tauri::{Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 pub enum Page {
     Timeline,
     Calendar,
+    Tasks,
     Worldtime,
     Quota,
     Island,
@@ -21,6 +22,7 @@ impl Page {
         match self {
             Self::Timeline => "timeline",
             Self::Calendar => "calendar",
+            Self::Tasks => "tasks",
             Self::Worldtime => "worldtime",
             Self::Quota => "quota",
             Self::Island => "island",
@@ -40,6 +42,7 @@ impl Page {
         match self {
             Self::Timeline => "Timeline",
             Self::Calendar => "Calendar",
+            Self::Tasks => "Google Tasks",
             Self::Worldtime => "World time",
             Self::Quota => "AI quota",
             Self::Island => "Island",
@@ -140,6 +143,7 @@ mod tests {
         for name in [
             "timeline",
             "calendar",
+            "tasks",
             "worldtime",
             "quota",
             "island",

@@ -18,8 +18,17 @@ use url::Url;
 const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v3/userinfo";
+pub const GOOGLE_TASKS_SCOPE: &str = "https://www.googleapis.com/auth/tasks";
 const GOOGLE_CALENDAR_SCOPE: &str =
-    "https://www.googleapis.com/auth/calendar openid email profile";
+    "https://www.googleapis.com/auth/calendar https://www.googleapis.com/auth/tasks openid email profile";
+
+pub fn has_tasks_scope(tokens: &OAuthTokens) -> bool {
+    tokens
+        .scope
+        .as_deref()
+        .map(|s| s.split_whitespace().any(|part| part == GOOGLE_TASKS_SCOPE))
+        .unwrap_or(false)
+}
 
 #[derive(Clone, Debug)]
 pub struct ConnectedGoogleUser {

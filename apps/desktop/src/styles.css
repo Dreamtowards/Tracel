@@ -60,6 +60,7 @@
 .desktop-has-page-actions .tx-toolbar,
 .desktop-has-page-actions .quota-root .quota-toolbar,
 .desktop-has-page-actions .wt-toolbar,
+.desktop-has-page-actions .gt-toolbar,
 .desktop-has-page-actions .sources-heading,
 .desktop-has-page-actions .desktop-page-heading {
   padding-right: var(--page-controls-width);
@@ -68,6 +69,7 @@
   padding-top: 48px;
 }
 .local-calendar-page,
+.local-tasks-page,
 .local-worldtime-page,
 .local-visualizer-page {
   height: 100%;
@@ -76,6 +78,7 @@
   flex-direction: column;
 }
 .local-calendar-page > .cal-root,
+.local-tasks-page > .gt-root,
 .local-worldtime-page > .wt-root {
   flex: 1;
   min-height: 0;

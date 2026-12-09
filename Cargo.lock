@@ -4318,6 +4318,7 @@ dependencies = [
  "tracel-calendar",
  "tracel-quota",
  "tracel-storage",
+ "tracel-tasks",
  "url",
  "windows",
  "windows-core",
@@ -4356,6 +4357,20 @@ dependencies = [
  "serde",
  "serde_json",
  "tracel-core",
+]
+
+[[package]]
+name = "tracel-tasks"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tracel-calendar",
+ "url",
+ "uuid",
 ]
 
 [[package]]

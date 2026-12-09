@@ -27,6 +27,7 @@ mod startup;
 mod spectrum;
 mod storage_tools;
 mod system_tools;
+mod tasks;
 mod telemetry;
 mod tools;
 use tauri::Manager;
@@ -339,6 +340,11 @@ fn main() {
                 local_data.join("calendar.sqlite3"),
                 app.handle().clone(),
             )?);
+            app.manage(tasks::TasksService::new(
+                local_data.join("tasks.sqlite3"),
+                local_data.join("calendar.sqlite3"),
+                app.handle().clone(),
+            )?);
             startup::configure_main_window(app.handle());
             startup::set_stage(app.handle(), 45, "loading_ui");
             startup::start_watchdog(app.handle());
@@ -437,6 +443,21 @@ fn main() {
             calendar::calendar_google_connect,
             calendar::calendar_google_cancel_connect,
             calendar::calendar_google_disconnect,
+            tasks::tasks_bootstrap,
+            tasks::tasks_create_list,
+            tasks::tasks_update_list,
+            tasks::tasks_delete_list,
+            tasks::tasks_create_task,
+            tasks::tasks_update_task,
+            tasks::tasks_move_task,
+            tasks::tasks_delete_task,
+            tasks::tasks_clear_completed,
+            tasks::tasks_sync_now,
+            tasks::tasks_google_oauth_config_save,
+            tasks::tasks_google_oauth_config_clear,
+            tasks::tasks_google_connect,
+            tasks::tasks_google_cancel_connect,
+            tasks::tasks_google_disconnect,
             app_info,
             autostart_status,
             set_autostart,
@@ -506,6 +527,9 @@ fn main() {
             }
             if let Some(cal) = app.try_state::<calendar::CalendarService>() {
                 cal.stop();
+            }
+            if let Some(tasks_svc) = app.try_state::<tasks::TasksService>() {
+                tasks_svc.stop();
             }
         }
     });
