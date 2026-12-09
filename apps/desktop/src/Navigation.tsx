@@ -46,8 +46,8 @@ const items = [
   },
   {
     page: "tasks" as const,
-    label: "Google Tasks",
-    text: "Google Tasks",
+    label: "Tasks",
+    text: "Tasks",
     Icon: ListTodo,
   },
   {

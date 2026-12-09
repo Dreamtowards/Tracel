@@ -64,6 +64,7 @@ pub struct TaskItem {
     pub external_parent_id: Option<String>,
     pub position: String,
     pub due_date: Option<String>,
+    pub due_time: Option<String>,
     pub completed_at_ms: Option<i64>,
     pub web_view_link: Option<String>,
     pub sync_status: String,
@@ -112,6 +113,7 @@ pub struct TaskDraft {
     pub title: String,
     pub notes: Option<String>,
     pub due_date: Option<String>,
+    pub due_time: Option<String>,
     pub parent_id: Option<String>,
     pub previous_task_id: Option<String>,
 }
@@ -125,6 +127,8 @@ pub struct TaskPatch {
     pub status: Option<String>,
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub due_date: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub due_time: Option<Option<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

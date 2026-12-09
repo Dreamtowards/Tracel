@@ -69,6 +69,7 @@ function createSeedState(): BrowserTasksState {
         externalParentId: null,
         position: "0000001000",
         dueDate: todayStr,
+        dueTime: "15:00",
         completedAtMs: null,
         webViewLink: null,
         syncStatus: "local",
@@ -88,6 +89,7 @@ function createSeedState(): BrowserTasksState {
         externalParentId: null,
         position: "0000001000",
         dueDate: null,
+        dueTime: null,
         completedAtMs: null,
         webViewLink: null,
         syncStatus: "local",
@@ -107,6 +109,7 @@ function createSeedState(): BrowserTasksState {
         externalParentId: null,
         position: "0000002000",
         dueDate: null,
+        dueTime: null,
         completedAtMs: null,
         webViewLink: null,
         syncStatus: "local",
@@ -126,6 +129,7 @@ function createSeedState(): BrowserTasksState {
         externalParentId: null,
         position: "0000002000",
         dueDate: tomorrowStr,
+        dueTime: null,
         completedAtMs: null,
         webViewLink: null,
         syncStatus: "local",
@@ -145,6 +149,7 @@ function createSeedState(): BrowserTasksState {
         externalParentId: null,
         position: "0000003000",
         dueDate: null,
+        dueTime: null,
         completedAtMs: now - 3_600_000,
         webViewLink: null,
         syncStatus: "local",
@@ -344,6 +349,7 @@ export function createBrowserTasksBackend(storageKey = "tracel.tasks.preview.v1"
         externalParentId: null,
         position: "0000000000",
         dueDate: draft.dueDate || null,
+        dueTime: draft.dueTime || null,
         completedAtMs: null,
         webViewLink: null,
         syncStatus: "local",
@@ -362,12 +368,20 @@ export function createBrowserTasksBackend(storageKey = "tracel.tasks.preview.v1"
       const tasks = state.tasks.map((t) => {
         if (t.id !== id) return t;
         const nextStatus = patch.status ?? t.status;
+        const nextDueDate = patch.dueDate !== undefined ? patch.dueDate || null : t.dueDate;
+        const nextDueTime =
+          patch.dueTime !== undefined
+            ? patch.dueTime || null
+            : nextDueDate === null
+              ? null
+              : t.dueTime;
         updated = {
           ...t,
           title: patch.title !== undefined ? patch.title.trim() : t.title,
           notes: patch.notes !== undefined ? patch.notes?.trim() || null : t.notes,
           status: nextStatus,
-          dueDate: patch.dueDate !== undefined ? patch.dueDate || null : t.dueDate,
+          dueDate: nextDueDate,
+          dueTime: nextDueTime,
           completedAtMs:
             nextStatus === "completed" ? (t.completedAtMs ?? now) : null,
           updatedAtMs: now,

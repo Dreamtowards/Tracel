@@ -42,7 +42,7 @@ impl Page {
         match self {
             Self::Timeline => "Timeline",
             Self::Calendar => "Calendar",
-            Self::Tasks => "Google Tasks",
+            Self::Tasks => "Tasks",
             Self::Worldtime => "World time",
             Self::Quota => "AI quota",
             Self::Island => "Island",

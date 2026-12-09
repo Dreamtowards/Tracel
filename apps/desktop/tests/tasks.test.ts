@@ -4,6 +4,7 @@ import { desktopZh } from "../src/messages.zh";
 import {
   buildTaskTree,
   DEFAULT_LOCAL_LIST_ID,
+  formatDueBadge,
   isSameMovePosition,
   resolveDropTarget,
   type TaskItem,
@@ -23,6 +24,7 @@ function makeTask(partial: Partial<TaskItem> & { id: string; title: string }): T
     externalParentId: null,
     position: "0000001000",
     dueDate: null,
+    dueTime: null,
     completedAtMs: null,
     webViewLink: null,
     syncStatus: "local",
@@ -190,8 +192,18 @@ test("browser tasks backend handles lists, parent-child moves, cross-list moves,
   );
 });
 
-test("desktop Chinese catalog includes Google Tasks translations", () => {
-  assert.equal(desktopZh["Google Tasks"], "Google Tasks");
+test("desktop Chinese catalog includes Tasks translations", () => {
+  assert.equal(desktopZh["Tasks"], "任务");
   assert.equal(desktopZh["Add subtask"], "添加子任务");
   assert.equal(desktopZh["Clear completed"], "清理已完成");
+  assert.equal(desktopZh["Details"], "简介");
+});
+
+test("formatDueBadge formats date and time with today and overdue tones", () => {
+  assert.deepEqual(formatDueBadge("2026-12-09", "14:30", "2026-12-09", "zh-CN"), {
+    label: "今天 · 14:30",
+    tone: "today",
+  });
+  assert.equal(formatDueBadge("2026-12-08", null, "2026-12-09", "en")?.tone, "overdue");
+  assert.equal(formatDueBadge("2026-12-11", "09:00", "2026-12-09", "en")?.tone, "upcoming");
 });

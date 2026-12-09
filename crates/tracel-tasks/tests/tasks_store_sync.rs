@@ -51,6 +51,7 @@ fn local_parent_child_move_and_depth_guard() {
             title: "Parent 1".into(),
             notes: None,
             due_date: Some("2026-12-10".into()),
+            due_time: Some("14:30".into()),
             parent_id: None,
             previous_task_id: None,
         })
@@ -61,6 +62,7 @@ fn local_parent_child_move_and_depth_guard() {
             title: "Parent 2".into(),
             notes: None,
             due_date: None,
+            due_time: None,
             parent_id: None,
             previous_task_id: Some(p1.id.clone()),
         })
@@ -83,6 +85,7 @@ fn local_parent_child_move_and_depth_guard() {
         title: "Too deep".into(),
         notes: None,
         due_date: None,
+        due_time: None,
         parent_id: Some(p2.id.clone()),
         previous_task_id: None,
     });
@@ -95,6 +98,7 @@ fn local_parent_child_move_and_depth_guard() {
             title: "Parent 3".into(),
             notes: None,
             due_date: None,
+            due_time: None,
             parent_id: None,
             previous_task_id: Some(p1.id.clone()),
         })

@@ -49,10 +49,22 @@ impl Store {
         let version: u32 = db
             .pragma_query_value(None, "user_version", |r| r.get(0))
             .map_err(|e| e.to_string())?;
-        if version > 1 {
+        if version > 2 {
             return Err("Tasks database was created by a newer Tracel version".into());
         }
+        if version == 2 {
+            return Ok(Self(db));
+        }
         if version == 1 {
+            let tx = db
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(|e| e.to_string())?;
+            tx.execute_batch(
+                "ALTER TABLE tasks ADD COLUMN due_time TEXT;
+                 PRAGMA user_version = 2;",
+            )
+            .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
             return Ok(Self(db));
         }
 
@@ -103,6 +115,7 @@ impl Store {
                 external_parent_id TEXT,
                 position TEXT NOT NULL DEFAULT '0000001000',
                 due_date TEXT,
+                due_time TEXT,
                 completed_at_ms INTEGER,
                 deleted INTEGER NOT NULL DEFAULT 0,
                 hidden INTEGER NOT NULL DEFAULT 0,
@@ -141,7 +154,7 @@ impl Store {
             CREATE INDEX IF NOT EXISTS idx_tasks_outbox_due
                 ON tasks_outbox(account_id, next_retry_at_ms, id);
 
-            PRAGMA user_version = 1;",
+            PRAGMA user_version = 2;",
         )
         .map_err(|e| e.to_string())?;
 
@@ -373,7 +386,7 @@ impl Store {
             .0
             .prepare(
                 "SELECT id, list_id, account_id, provider, external_id, etag, title, notes, status,
-                        parent_id, external_parent_id, position, due_date, completed_at_ms,
+                        parent_id, external_parent_id, position, due_date, due_time, completed_at_ms,
                         web_view_link, sync_status, updated_at_ms
                  FROM tasks
                  WHERE deleted = 0 AND hidden = 0
@@ -391,7 +404,7 @@ impl Store {
         self.0
             .query_row(
                 "SELECT id, list_id, account_id, provider, external_id, etag, title, notes, status,
-                        parent_id, external_parent_id, position, due_date, completed_at_ms,
+                        parent_id, external_parent_id, position, due_date, due_time, completed_at_ms,
                         web_view_link, sync_status, updated_at_ms
                  FROM tasks WHERE id = ?1 AND deleted = 0",
                 [id],
@@ -580,7 +593,11 @@ impl Store {
             external_parent_id = parent.external_id;
         }
 
-        let due_date = normalize_due_date(draft.due_date.as_deref());
+        let due_time = normalize_due_time(draft.due_time.as_deref());
+        let mut due_date = normalize_due_date(draft.due_date.as_deref());
+        if due_time.is_some() && due_date.is_none() {
+            due_date = Some(chrono::Local::now().format("%Y-%m-%d").to_string());
+        }
         let notes = draft.notes.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let now = now_ms();
         let id = format!("task:{}", Uuid::new_v4());
@@ -609,9 +626,9 @@ impl Store {
         tx.execute(
             "INSERT INTO tasks(
                 id, list_id, account_id, provider, external_id, etag, title, notes, status,
-                parent_id, external_parent_id, position, due_date, completed_at_ms, deleted, hidden,
+                parent_id, external_parent_id, position, due_date, due_time, completed_at_ms, deleted, hidden,
                 web_view_link, sync_status, created_at_ms, updated_at_ms
-             ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, ?7, ?8, ?9, '0000000000', ?10, NULL, 0, 0, NULL, ?11, ?12, ?12)",
+             ) VALUES (?1, ?2, ?3, ?4, NULL, NULL, ?5, ?6, ?7, ?8, ?9, '0000000000', ?10, ?11, NULL, 0, 0, NULL, ?12, ?13, ?13)",
             params![
                 id,
                 list.id,
@@ -623,6 +640,7 @@ impl Store {
                 parent_id,
                 external_parent_id,
                 due_date,
+                due_time,
                 sync_status,
                 now
             ],
@@ -677,10 +695,23 @@ impl Store {
             Some(n) => n.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
             None => existing.notes.clone(),
         };
-        let next_due = match patch.due_date {
+        let mut next_due = match patch.due_date {
             Some(d) => normalize_due_date(d.as_deref()),
             None => existing.due_date.clone(),
         };
+        let next_due_time = match patch.due_time {
+            Some(t) => normalize_due_time(t.as_deref()),
+            None => {
+                if next_due.is_none() {
+                    None
+                } else {
+                    existing.due_time.clone()
+                }
+            }
+        };
+        if next_due_time.is_some() && next_due.is_none() {
+            next_due = Some(chrono::Local::now().format("%Y-%m-%d").to_string());
+        }
         let next_status = match patch.status {
             Some(ref s) if s == STATUS_COMPLETED || s == STATUS_NEEDS_ACTION => s.clone(),
             Some(_) => return Err("无效的任务状态".into()),
@@ -703,8 +734,8 @@ impl Store {
             .map_err(|e| e.to_string())?;
         tx.execute(
             "UPDATE tasks
-             SET title = ?2, notes = ?3, status = ?4, due_date = ?5, completed_at_ms = ?6,
-                 sync_status = ?7, updated_at_ms = ?8
+             SET title = ?2, notes = ?3, status = ?4, due_date = ?5, due_time = ?6, completed_at_ms = ?7,
+                 sync_status = ?8, updated_at_ms = ?9
              WHERE id = ?1",
             params![
                 id,
@@ -712,6 +743,7 @@ impl Store {
                 next_notes,
                 next_status,
                 next_due,
+                next_due_time,
                 next_completed_at_ms,
                 sync_status,
                 now
@@ -996,7 +1028,7 @@ impl Store {
         self.0
             .query_row(
                 "SELECT id, list_id, account_id, provider, external_id, etag, title, notes, status,
-                        parent_id, external_parent_id, position, due_date, completed_at_ms,
+                        parent_id, external_parent_id, position, due_date, due_time, completed_at_ms,
                         web_view_link, sync_status, updated_at_ms
                  FROM tasks WHERE id = ?1",
                 [id],
@@ -1245,6 +1277,7 @@ impl Store {
                     external_parent_id = excluded.external_parent_id,
                     position = excluded.position,
                     due_date = excluded.due_date,
+                    due_time = CASE WHEN excluded.due_date IS NOT NULL AND excluded.due_date = tasks.due_date THEN tasks.due_time ELSE NULL END,
                     completed_at_ms = excluded.completed_at_ms,
                     deleted = 0,
                     hidden = 0,
@@ -1356,10 +1389,11 @@ fn map_task_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<TaskItem> {
         external_parent_id: row.get(10)?,
         position: row.get(11)?,
         due_date: row.get(12)?,
-        completed_at_ms: row.get(13)?,
-        web_view_link: row.get(14)?,
-        sync_status: row.get(15)?,
-        updated_at_ms: row.get(16)?,
+        due_time: row.get(13)?,
+        completed_at_ms: row.get(14)?,
+        web_view_link: row.get(15)?,
+        sync_status: row.get(16)?,
+        updated_at_ms: row.get(17)?,
     })
 }
 
@@ -1457,6 +1491,20 @@ fn normalize_due_date(raw: Option<&str>) -> Option<String> {
             && trimmed.as_bytes()[4] == b'-'
             && trimmed.as_bytes()[7] == b'-'
             && chrono::NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").is_ok()
+        {
+            Some(trimmed.to_string())
+        } else {
+            None
+        }
+    })
+}
+
+fn normalize_due_time(raw: Option<&str>) -> Option<String> {
+    raw.and_then(|s| {
+        let trimmed = s.trim();
+        if trimmed.len() == 5
+            && trimmed.as_bytes()[2] == b':'
+            && chrono::NaiveTime::parse_from_str(trimmed, "%H:%M").is_ok()
         {
             Some(trimmed.to_string())
         } else {

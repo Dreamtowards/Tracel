@@ -111,7 +111,7 @@ export function TasksGoogleConnectDialog({
       }}
     >
       <div className="gt-dialog-header">
-        <h2>{t("Connect Google Tasks")}</h2>
+        <h2>{t("Connect Google account")}</h2>
         <Button
           variant="ghost"
           className="gt-icon-btn"

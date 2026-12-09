@@ -42,6 +42,7 @@ export interface TaskItem {
   externalParentId: string | null;
   position: string;
   dueDate: string | null;
+  dueTime: string | null;
   completedAtMs: number | null;
   webViewLink: string | null;
   syncStatus: string;
@@ -80,6 +81,7 @@ export interface TaskDraft {
   title: string;
   notes?: string | null;
   dueDate?: string | null;
+  dueTime?: string | null;
   parentId?: string | null;
   previousTaskId?: string | null;
 }
@@ -89,6 +91,7 @@ export interface TaskPatch {
   notes?: string | null;
   status?: TaskStatus;
   dueDate?: string | null;
+  dueTime?: string | null;
 }
 
 export interface TaskMoveRequest {
@@ -413,9 +416,11 @@ export function isSameMovePosition(
   tasks: readonly TaskItem[],
   taskId: string,
   target: Pick<TaskDropTarget, "parentId" | "previousTaskId">,
+  destinationListId?: string | null,
 ): boolean {
   const current = tasks.find((t) => t.id === taskId);
   if (!current) return true;
+  if (destinationListId && current.listId !== destinationListId) return false;
   if ((current.parentId ?? null) !== target.parentId) return false;
 
   const siblings = tasks
@@ -434,16 +439,37 @@ export function isSameMovePosition(
 
 export function formatDueBadge(
   dueDate: string | null,
+  dueTime: string | null,
   todayKey: string,
+  locale = "en",
 ): { label: string; tone: "overdue" | "today" | "upcoming" } | null {
-  if (!dueDate) return null;
-  if (dueDate < todayKey) {
-    return { label: dueDate, tone: "overdue" };
+  if (!dueDate && !dueTime) return null;
+  let datePart = "";
+  let tone: "overdue" | "today" | "upcoming" = "upcoming";
+  if (dueDate) {
+    if (dueDate < todayKey) {
+      tone = "overdue";
+    } else if (dueDate === todayKey) {
+      tone = "today";
+    }
+    if (dueDate === todayKey) {
+      datePart = locale.startsWith("zh") ? "今天" : "Today";
+    } else {
+      const [y, m, d] = dueDate.split("-").map(Number);
+      if (y && m && d) {
+        const dt = new Date(y, m - 1, d);
+        datePart = dt.toLocaleDateString(locale.startsWith("zh") ? "zh-CN" : "en-US", {
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+        });
+      } else {
+        datePart = dueDate;
+      }
+    }
   }
-  if (dueDate === todayKey) {
-    return { label: "Today", tone: "today" };
-  }
-  return { label: dueDate.slice(5), tone: "upcoming" };
+  const label = [datePart, dueTime].filter(Boolean).join(" · ");
+  return { label, tone };
 }
 
 export function localTodayDateKey(now = new Date()): string {

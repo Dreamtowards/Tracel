@@ -1,19 +1,19 @@
 import { useI18n } from "@tracel/timeline";
 import {
-  Calendar,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Cloud,
   CornerDownRight,
   GripVertical,
   IndentDecrease,
   IndentIncrease,
-  ListTodo,
+  ListPlus,
   Loader2,
-  MoreHorizontal,
+  MoreVertical,
   PanelLeft,
-  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -30,6 +30,7 @@ import {
   useState,
 } from "react";
 import { Button } from "../components/ui/Button";
+import { Calendar } from "../components/ui/Calendar";
 import {
   Popover,
   PopoverContent,
@@ -41,7 +42,6 @@ import {
   formatDueBadge,
   isSameMovePosition,
   localTodayDateKey,
-  LOCAL_ACCOUNT_ID,
   PROVIDER_GOOGLE,
   resolveDropTarget,
   type FlatTaskRow,
@@ -56,7 +56,7 @@ import {
 import { TasksGoogleConnectDialog } from "./TasksGoogleConnectDialog";
 import "./tasks.css";
 
-const SELECTED_LIST_PREF_KEY = "tracel.tasks.selectedListId";
+const CHECKED_LISTS_PREF_KEY = "tracel.tasks.checkedListIds";
 const SIDEBAR_OPEN_PREF_KEY = "tracel.tasks.sidebarOpen";
 
 const EMPTY_BOOTSTRAP: TasksBootstrapPayload = {
@@ -77,6 +77,7 @@ const EMPTY_BOOTSTRAP: TasksBootstrapPayload = {
 
 interface ActivePointerDrag {
   taskId: string;
+  sourceListId: string;
   title: string;
   hasChildren: boolean;
   childCount: number;
@@ -88,40 +89,188 @@ interface ActivePointerDrag {
   active: boolean;
 }
 
-function readPref(key: string, fallback: string): string {
+interface BoardDropState {
+  targetListId: string;
+  target: TaskDropTarget;
+  lineTop: number;
+}
+
+function readJsonPref<T>(key: string, fallback: T): T {
   try {
     if (typeof localStorage === "undefined") return fallback;
-    return localStorage.getItem(key) ?? fallback;
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
   }
 }
 
-function savePref(key: string, value: string) {
+function saveJsonPref(key: string, value: unknown) {
   try {
     if (typeof localStorage !== "undefined") {
-      localStorage.setItem(key, value);
+      localStorage.setItem(key, JSON.stringify(value));
     }
   } catch {
     // ignore
   }
 }
 
-function ListItemRow({
+function parseYmdToDate(ymd: string | null): Date | undefined {
+  if (!ymd) return undefined;
+  const [y, m, d] = ymd.split("-").map(Number);
+  if (!y || !m || !d) return undefined;
+  return new Date(y, m - 1, d);
+}
+
+function dateToYmd(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function DueDateTimePicker({
+  dueDate,
+  dueTime,
+  todayKey,
+  onChange,
+  triggerLabel,
+  compact = false,
+}: {
+  dueDate: string | null;
+  dueTime: string | null;
+  todayKey: string;
+  onChange: (nextDate: string | null, nextTime: string | null) => void;
+  triggerLabel?: string;
+  compact?: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const badge = formatDueBadge(dueDate, dueTime, todayKey, locale);
+  const selectedDate = parseYmdToDate(dueDate);
+
+  const tomorrowKey = useMemo(() => {
+    const dt = new Date();
+    dt.setDate(dt.getDate() + 1);
+    return dateToYmd(dt);
+  }, []);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <div className="gt-due-chip-wrap" data-no-drag="true">
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={`gt-due-chip${badge ? ` is-${badge.tone}` : " is-empty"}${compact ? " is-compact" : ""}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Clock size={11} />
+            <span>{badge ? badge.label : (triggerLabel ?? t("Date & time"))}</span>
+          </button>
+        </PopoverTrigger>
+        {(dueDate || dueTime) && (
+          <button
+            type="button"
+            className="gt-due-clear"
+            aria-label={t("Clear date")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onChange(null, null);
+            }}
+          >
+            <X size={11} />
+          </button>
+        )}
+      </div>
+
+      <PopoverContent
+        className="gt-datetime-popover"
+        align="start"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="gt-datetime-presets">
+          <button
+            type="button"
+            className={`gt-preset-btn${dueDate === todayKey ? " is-active" : ""}`}
+            onClick={() => onChange(todayKey, dueTime)}
+          >
+            {t("Today")}
+          </button>
+          <button
+            type="button"
+            className={`gt-preset-btn${dueDate === tomorrowKey ? " is-active" : ""}`}
+            onClick={() => onChange(tomorrowKey, dueTime)}
+          >
+            {t("Tomorrow")}
+          </button>
+          {(dueDate || dueTime) && (
+            <button
+              type="button"
+              className="gt-preset-btn is-muted"
+              onClick={() => {
+                onChange(null, null);
+                setOpen(false);
+              }}
+            >
+              {t("Clear date")}
+            </button>
+          )}
+        </div>
+
+        <Calendar
+          mode="single"
+          selected={selectedDate}
+          onSelect={(day) => {
+            if (!day) return;
+            onChange(dateToYmd(day), dueTime);
+          }}
+        />
+
+        <div className="gt-time-row">
+          <label className="gt-time-label">
+            <Clock size={12} />
+            <span>{t("Time")}</span>
+          </label>
+          <input
+            type="time"
+            className="gt-time-input"
+            value={dueTime ?? ""}
+            onChange={(e) => {
+              const val = e.target.value || null;
+              onChange(dueDate ?? (val ? todayKey : null), val);
+            }}
+          />
+          {dueTime && (
+            <button
+              type="button"
+              className="gt-time-clear"
+              onClick={() => onChange(dueDate, null)}
+              aria-label={t("Clear")}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function SidebarListRow({
   list,
+  checked,
   activeCount,
-  selected,
   dropHighlight,
-  onSelect,
+  onToggle,
   onRename,
   onDelete,
   setItemRef,
 }: {
   list: TaskList;
+  checked: boolean;
   activeCount: number;
-  selected: boolean;
   dropHighlight: boolean;
-  onSelect: () => void;
+  onToggle: () => void;
   onRename: (id: string, title: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   setItemRef: (el: HTMLDivElement | null) => void;
@@ -137,31 +286,26 @@ function ListItemRow({
   return (
     <div
       ref={setItemRef}
-      className={`gt-list-item${selected ? " is-selected" : ""}${dropHighlight ? " is-drop-target" : ""}`}
+      className={`gt-sidebar-list-row${dropHighlight ? " is-drop-target" : ""}`}
     >
-      <button
-        type="button"
-        className="gt-list-btn"
-        onClick={onSelect}
-        title={list.title}
-      >
-        <ListTodo size={14} className="gt-list-icon" />
-        <span className="gt-list-title">{list.title}</span>
-        {dropHighlight ? (
-          <span className="gt-list-drop-pill">{t("Move to list")}</span>
-        ) : (
-          <span className="gt-list-count">{activeCount}</span>
-        )}
-      </button>
+      <label className="gt-sidebar-check-label" title={list.title}>
+        <input type="checkbox" checked={checked} onChange={onToggle} />
+        <span className={`gt-sidebar-checkbox${checked ? " is-checked" : ""}`}>
+          {checked && <Check size={10} strokeWidth={3} />}
+        </span>
+        <span className="gt-sidebar-list-name">{list.title}</span>
+      </label>
+
+      {dropHighlight ? (
+        <span className="gt-list-drop-pill">{t("Move to list")}</span>
+      ) : (
+        activeCount > 0 && <span className="gt-sidebar-list-count">{activeCount}</span>
+      )}
 
       <Popover open={menuOpen} onOpenChange={setMenuOpen}>
         <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="gt-list-more"
-            aria-label={list.title}
-          >
-            <MoreHorizontal size={13} />
+          <button type="button" className="gt-sidebar-list-more" aria-label={list.title}>
+            <MoreVertical size={13} />
           </button>
         </PopoverTrigger>
         <PopoverContent className="gt-list-popover" align="start">
@@ -205,57 +349,488 @@ function ListItemRow({
   );
 }
 
+function InlineTaskRow({
+  row,
+  expanded,
+  focusField,
+  activeChildCount,
+  isDraggingSelf,
+  isDropParentTarget,
+  canIndent,
+  todayKey,
+  sameAccountLists,
+  addingSubtask,
+  subtaskDraft,
+  onSubtaskDraftChange,
+  onCancelSubtask,
+  onSubmitSubtask,
+  onStartAddingSubtask,
+  onExpand,
+  onToggleCollapse,
+  onToggleStatus,
+  onUpdateTask,
+  onIndent,
+  onPromote,
+  onMoveToList,
+  onDelete,
+  onStartDrag,
+  setRowRef,
+}: {
+  row: FlatTaskRow;
+  expanded: boolean;
+  focusField: "title" | "notes" | null;
+  activeChildCount: number;
+  isDraggingSelf: boolean;
+  isDropParentTarget: boolean;
+  canIndent: boolean;
+  todayKey: string;
+  sameAccountLists: readonly TaskList[];
+  addingSubtask: boolean;
+  subtaskDraft: string;
+  onSubtaskDraftChange: (v: string) => void;
+  onCancelSubtask: () => void;
+  onSubmitSubtask: () => void;
+  onStartAddingSubtask: () => void;
+  onExpand: (field: "title" | "notes") => void;
+  onToggleCollapse: () => void;
+  onToggleStatus: () => void;
+  onUpdateTask: (patch: {
+    title?: string;
+    notes?: string | null;
+    dueDate?: string | null;
+    dueTime?: string | null;
+  }) => Promise<void>;
+  onIndent: () => void;
+  onPromote: () => void;
+  onMoveToList: (listId: string) => void;
+  onDelete: () => void;
+  onStartDrag: (e: React.PointerEvent<HTMLElement>, force: boolean) => void;
+  setRowRef: (el: HTMLDivElement | null) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { task, depth } = row;
+  const [titleDraft, setTitleDraft] = useState(task.title);
+  const [notesDraft, setNotesDraft] = useState(task.notes ?? "");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const notesInputRef = useRef<HTMLTextAreaElement>(null);
+  const dueBadge = formatDueBadge(task.dueDate, task.dueTime, todayKey, locale);
+
+  useEffect(() => {
+    setTitleDraft(task.title);
+  }, [task.id, task.title]);
+
+  useEffect(() => {
+    setNotesDraft(task.notes ?? "");
+  }, [task.id, task.notes]);
+
+  useLayoutEffect(() => {
+    if (!expanded || !focusField) return;
+    if (focusField === "notes") {
+      const el = notesInputRef.current;
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      }
+      return;
+    }
+    const el = titleInputRef.current;
+    if (el) {
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    }
+  }, [expanded, focusField]);
+
+  const commitTitle = () => {
+    const trimmed = titleDraft.trim();
+    if (!trimmed) {
+      setTitleDraft(task.title);
+      return;
+    }
+    if (trimmed !== task.title) {
+      void onUpdateTask({ title: trimmed });
+    }
+  };
+
+  const commitNotes = () => {
+    const trimmed = notesDraft.trim();
+    const next = trimmed || null;
+    if (next !== (task.notes ?? null)) {
+      void onUpdateTask({ notes: next });
+    }
+  };
+
+  return (
+    <div className="gt-row-wrapper">
+      <div
+        ref={setRowRef}
+        className={`gt-task-row${depth === 1 ? " is-subtask" : ""}${row.isLastChild ? " is-last-subtask" : ""}${expanded ? " is-expanded" : ""}${isDraggingSelf ? " is-dragging" : ""}${isDropParentTarget ? " is-nest-target" : ""}`}
+        onPointerDown={(e) => onStartDrag(e, false)}
+        onClick={(e) => {
+          const targetEl = e.target as HTMLElement;
+          if (targetEl.closest("button, [data-no-expand='true']")) return;
+          if (!expanded) {
+            const field = targetEl.closest(".gt-task-notes-preview") ? "notes" : "title";
+            onExpand(field);
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Tab" && !e.shiftKey && canIndent) {
+            e.preventDefault();
+            onIndent();
+          } else if (e.key === "Tab" && e.shiftKey && depth === 1) {
+            e.preventDefault();
+            onPromote();
+          }
+        }}
+        tabIndex={0}
+      >
+        <button
+          type="button"
+          className="gt-drag-grip"
+          aria-label={t("Drag to reorder or drag right to make subtask")}
+          onPointerDown={(e) => onStartDrag(e, true)}
+        >
+          <GripVertical size={13} />
+        </button>
+
+        {depth === 0 ? (
+          activeChildCount > 0 ? (
+            <button
+              type="button"
+              className="gt-collapse-btn"
+              data-no-drag="true"
+              aria-label={row.isCollapsed ? t("Expand subtasks") : t("Collapse subtasks")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCollapse();
+              }}
+            >
+              {row.isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+            </button>
+          ) : null
+        ) : (
+          <span className="gt-subtask-connector" aria-hidden="true">
+            <CornerDownRight size={11} />
+          </span>
+        )}
+
+        <button
+          type="button"
+          className="gt-check-circle"
+          data-no-drag="true"
+          aria-label={t("Mark completed")}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleStatus();
+          }}
+        >
+          <Check size={10} strokeWidth={2.6} className="gt-check-preview" />
+        </button>
+
+        <div className="gt-task-body">
+          {expanded ? (
+            <>
+              <div className="gt-task-head-line">
+                <input
+                  ref={titleInputRef}
+                  type="text"
+                  className="gt-inline-title-edit"
+                  data-no-drag="true"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={commitTitle}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.currentTarget.blur();
+                    } else if (e.key === "Escape") {
+                      setTitleDraft(task.title);
+                      e.currentTarget.blur();
+                    }
+                  }}
+                />
+                {row.totalChildCount > 0 && (
+                  <span className="gt-subtask-badge" title={t("Subtask")}>
+                    {row.completedChildCount}/{row.totalChildCount}
+                  </span>
+                )}
+              </div>
+
+              <textarea
+                ref={notesInputRef}
+                className="gt-inline-notes-edit"
+                data-no-drag="true"
+                rows={notesDraft.includes("\n") ? Math.min(4, notesDraft.split("\n").length) : 1}
+                placeholder={t("Details")}
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                onBlur={commitNotes}
+              />
+
+              <div className="gt-inline-footer-row" data-no-drag="true">
+                <DueDateTimePicker
+                  dueDate={task.dueDate}
+                  dueTime={task.dueTime}
+                  todayKey={todayKey}
+                  onChange={(nextDate, nextTime) => {
+                    void onUpdateTask({ dueDate: nextDate, dueTime: nextTime });
+                  }}
+                />
+
+                <div className="gt-expanded-tools">
+                  {depth === 0 && (
+                    <button
+                      type="button"
+                      className="gt-tool-btn"
+                      title={t("Add subtask")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onStartAddingSubtask();
+                      }}
+                    >
+                      <Plus size={13} />
+                    </button>
+                  )}
+                  {canIndent && (
+                    <button
+                      type="button"
+                      className="gt-tool-btn"
+                      title={t("Indent as subtask")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onIndent();
+                      }}
+                    >
+                      <IndentIncrease size={13} />
+                    </button>
+                  )}
+                  {depth === 1 && (
+                    <button
+                      type="button"
+                      className="gt-tool-btn"
+                      title={t("Promote to top level")}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onPromote();
+                      }}
+                    >
+                      <IndentDecrease size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="gt-task-head-line">
+                <span className="gt-task-title">{task.title}</span>
+                {row.totalChildCount > 0 && (
+                  <span className="gt-subtask-badge" title={t("Subtask")}>
+                    {row.completedChildCount}/{row.totalChildCount}
+                  </span>
+                )}
+              </div>
+              {task.notes && <div className="gt-task-notes-preview">{task.notes}</div>}
+              {dueBadge && (
+                <div className="gt-task-due-line">
+                  <DueDateTimePicker
+                    dueDate={task.dueDate}
+                    dueTime={task.dueTime}
+                    todayKey={todayKey}
+                    compact
+                    onChange={(nextDate, nextTime) => {
+                      void onUpdateTask({ dueDate: nextDate, dueTime: nextTime });
+                    }}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className="gt-row-menu-btn"
+              data-no-drag="true"
+              aria-label={task.title}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <MoreVertical size={13} />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            className="gt-task-menu-popover"
+            align="end"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {depth === 0 && (
+              <button
+                type="button"
+                className="gt-menu-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onStartAddingSubtask();
+                }}
+              >
+                <Plus size={13} />
+                <span>{t("Add subtask")}</span>
+              </button>
+            )}
+            {canIndent && (
+              <button
+                type="button"
+                className="gt-menu-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onIndent();
+                }}
+              >
+                <IndentIncrease size={13} />
+                <span>{t("Indent as subtask")}</span>
+              </button>
+            )}
+            {depth === 1 && (
+              <button
+                type="button"
+                className="gt-menu-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onPromote();
+                }}
+              >
+                <IndentDecrease size={13} />
+                <span>{t("Promote to top level")}</span>
+              </button>
+            )}
+            {sameAccountLists.length > 1 && (
+              <div className="gt-menu-move-section">
+                <span className="gt-menu-section-label">{t("Move to list")}</span>
+                {sameAccountLists
+                  .filter((l) => l.id !== task.listId)
+                  .map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      className="gt-menu-item"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onMoveToList(l.id);
+                      }}
+                    >
+                      <span>{l.title}</span>
+                    </button>
+                  ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="gt-menu-item is-danger"
+              onClick={() => {
+                setMenuOpen(false);
+                onDelete();
+              }}
+            >
+              <Trash2 size={13} />
+              <span>{t("Delete task")}</span>
+            </button>
+          </PopoverContent>
+        </Popover>
+      </div>
+
+      {addingSubtask && (
+        <form
+          className="gt-subtask-add-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSubmitSubtask();
+          }}
+        >
+          <CornerDownRight size={11} className="gt-subtask-connector" />
+          <input
+            type="text"
+            autoFocus
+            placeholder={t("Add a subtask...")}
+            value={subtaskDraft}
+            onChange={(e) => onSubtaskDraftChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") onCancelSubtask();
+            }}
+          />
+          <Button
+            type="submit"
+            variant="secondary"
+            className="gt-mini-btn"
+            disabled={!subtaskDraft.trim()}
+          >
+            {t("Save")}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="gt-mini-btn"
+            onClick={onCancelSubtask}
+          >
+            {t("Cancel")}
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export default function TasksView({ backend }: { backend: TasksBackend }) {
   const { t } = useI18n();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const taskListBodyRef = useRef<HTMLDivElement>(null);
+  const columnBodyRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const columnRefs = useRef<Map<string, HTMLElement>>(new Map());
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const listItemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const sidebarListRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   const [bootstrap, setBootstrap] = useState<TasksBootstrapPayload>(EMPTY_BOOTSTRAP);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState("");
-  const [sidebarOpen, setSidebarOpen] = useState(
-    () => readPref(SIDEBAR_OPEN_PREF_KEY, "true") !== "false",
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(
+    () => readJsonPref<boolean>(SIDEBAR_OPEN_PREF_KEY, true),
   );
-  const [selectedListId, setSelectedListId] = useState<string>(() =>
-    readPref(SELECTED_LIST_PREF_KEY, ""),
+  const [checkedListIds, setCheckedListIds] = useState<string[]>(() =>
+    readJsonPref<string[]>(CHECKED_LISTS_PREF_KEY, []),
   );
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [expandedTaskId, setExpandedTaskId] = useState<string | null>(null);
+  const [expandedFocusField, setExpandedFocusField] = useState<"title" | "notes" | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
-  const [completedOpen, setCompletedOpen] = useState(true);
+  const [completedOpenByList, setCompletedOpenByList] = useState<Record<string, boolean>>({});
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
 
-  // Quick-add form state
-  const [quickTitle, setQuickTitle] = useState("");
-  const [quickDueDate, setQuickDueDate] = useState("");
-  const [quickNotes, setQuickNotes] = useState("");
-  const [quickNotesOpen, setQuickNotesOpen] = useState(false);
+  // Per-column inline composer state
+  const [addingListId, setAddingListId] = useState<string | null>(null);
+  const [composerTitle, setComposerTitle] = useState("");
+  const [composerNotes, setComposerNotes] = useState("");
+  const [composerDueDate, setComposerDueDate] = useState<string | null>(null);
+  const [composerDueTime, setComposerDueTime] = useState<string | null>(null);
 
-  // Inline subtask creation state
+  // Column menu rename state
+  const [renamingListId, setRenamingListId] = useState<string | null>(null);
+  const [renamingListTitle, setRenamingListTitle] = useState("");
+  const [openColumnMenuId, setOpenColumnMenuId] = useState<string | null>(null);
+
+  // Inline subtask creation
   const [addingSubtaskFor, setAddingSubtaskFor] = useState<string | null>(null);
   const [subtaskTitle, setSubtaskTitle] = useState("");
 
-  // Inline new list state per account
+  // Sidebar new list creation
   const [creatingListAccount, setCreatingListAccount] = useState<string | null>(null);
   const [newListTitle, setNewListTitle] = useState("");
-
-  // Inline title rename in list
-  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
-  const [editingTaskTitle, setEditingTaskTitle] = useState("");
-
-  // Inspector detail draft
-  const [detailTitle, setDetailTitle] = useState("");
-  const [detailNotes, setDetailNotes] = useState("");
-  const [detailDue, setDetailDue] = useState("");
 
   // Drag & drop state
   const pointerDragRef = useRef<ActivePointerDrag | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActivePointerDrag | null>(null);
-  const [dropTarget, setDropTarget] = useState<TaskDropTarget | null>(null);
-  const [hoverListId, setHoverListId] = useState<string | null>(null);
-  const [dropLineTop, setDropLineTop] = useState<number | null>(null);
+  const [boardDrop, setBoardDrop] = useState<BoardDropState | null>(null);
+  const [hoverSidebarListId, setHoverSidebarListId] = useState<string | null>(null);
 
   const todayKey = useMemo(() => localTodayDateKey(), []);
 
@@ -278,30 +853,34 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     });
   }, [backend, refresh]);
 
-  // Keep selectedListId valid as lists change (prefer Google default list when available).
+  // Seed checked lists on first load or clean up deleted list IDs.
   useEffect(() => {
     if (bootstrap.lists.length === 0) return;
-    if (bootstrap.lists.some((l) => l.id === selectedListId)) return;
-    const preferred =
-      bootstrap.lists.find((l) => l.provider === PROVIDER_GOOGLE) ?? bootstrap.lists[0];
-    if (preferred) {
-      setSelectedListId(preferred.id);
-      savePref(SELECTED_LIST_PREF_KEY, preferred.id);
-    }
-  }, [bootstrap.lists, selectedListId]);
-
-  const activeList = useMemo(
-    () => bootstrap.lists.find((l) => l.id === selectedListId) ?? bootstrap.lists[0] ?? null,
-    [bootstrap.lists, selectedListId],
-  );
-
-  const activeAccount = useMemo(
-    () =>
-      activeList
-        ? bootstrap.accounts.find((a) => a.id === activeList.accountId) ?? null
-        : null,
-    [bootstrap.accounts, activeList],
-  );
+    const validIds = new Set(bootstrap.lists.map((l) => l.id));
+    setCheckedListIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      if (filtered.length > 0) {
+        if (filtered.length !== prev.length) {
+          saveJsonPref(CHECKED_LISTS_PREF_KEY, filtered);
+        }
+        return filtered;
+      }
+      if (
+        prev.length === 0 &&
+        typeof localStorage !== "undefined" &&
+        localStorage.getItem(CHECKED_LISTS_PREF_KEY) === null
+      ) {
+        const googleLists = bootstrap.lists.filter((l) => l.provider === PROVIDER_GOOGLE);
+        const initial =
+          googleLists.length > 0
+            ? googleLists.slice(0, 3).map((l) => l.id)
+            : [bootstrap.lists[0].id];
+        saveJsonPref(CHECKED_LISTS_PREF_KEY, initial);
+        return initial;
+      }
+      return filtered;
+    });
+  }, [bootstrap.lists]);
 
   const googleAccounts = useMemo(
     () => bootstrap.accounts.filter((a) => a.provider === PROVIDER_GOOGLE),
@@ -311,10 +890,28 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
   const accountMissingTasksScope = useMemo(
     () =>
       googleAccounts.find(
-        (a) => !a.hasTasksScope || a.status === "missing_tasks_scope" || a.status === "reauth_required",
+        (a) =>
+          !a.hasTasksScope ||
+          a.status === "missing_tasks_scope" ||
+          a.status === "reauth_required",
       ) ?? null,
     [googleAccounts],
   );
+
+  const checkedListSet = useMemo(() => new Set(checkedListIds), [checkedListIds]);
+
+  const visibleLists = useMemo(
+    () => bootstrap.lists.filter((l) => checkedListSet.has(l.id)),
+    [bootstrap.lists, checkedListSet],
+  );
+
+  const treesByListId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof buildTaskTree>>();
+    for (const list of bootstrap.lists) {
+      map.set(list.id, buildTaskTree(bootstrap.tasks, list.id, collapsedIds, searchQuery));
+    }
+    return map;
+  }, [bootstrap.lists, bootstrap.tasks, collapsedIds, searchQuery]);
 
   const activeCountsByList = useMemo(() => {
     const counts = new Map<string, number>();
@@ -326,55 +923,18 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     return counts;
   }, [bootstrap.tasks]);
 
-  const tree = useMemo(() => {
-    if (!activeList) {
-      return {
-        flatActiveRows: [] as FlatTaskRow[],
-        activeTasks: [] as TaskItem[],
-        completedTasks: [] as TaskItem[],
-        activeCount: 0,
-        completedCount: 0,
-      };
-    }
-    return buildTaskTree(bootstrap.tasks, activeList.id, collapsedIds, searchQuery);
-  }, [bootstrap.tasks, activeList, collapsedIds, searchQuery]);
-
-  const selectedTask = useMemo(
-    () =>
-      selectedTaskId
-        ? bootstrap.tasks.find((t) => t.id === selectedTaskId) ?? null
-        : null,
-    [bootstrap.tasks, selectedTaskId],
-  );
-
-  useEffect(() => {
-    if (!selectedTask) {
-      setDetailTitle("");
-      setDetailNotes("");
-      setDetailDue("");
-      return;
-    }
-    setDetailTitle(selectedTask.title);
-    setDetailNotes(selectedTask.notes ?? "");
-    setDetailDue(selectedTask.dueDate ?? "");
-  }, [selectedTask?.id, selectedTask?.title, selectedTask?.notes, selectedTask?.dueDate]);
-
-  const sameAccountLists = useMemo(() => {
-    if (!selectedTask) return [];
-    return bootstrap.lists.filter((l) => l.accountId === selectedTask.accountId);
-  }, [bootstrap.lists, selectedTask]);
-
-  const selectList = (id: string) => {
-    setSelectedListId(id);
-    setSelectedTaskId(null);
-    setAddingSubtaskFor(null);
-    savePref(SELECTED_LIST_PREF_KEY, id);
+  const toggleListChecked = (id: string) => {
+    setCheckedListIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      saveJsonPref(CHECKED_LISTS_PREF_KEY, next);
+      return next;
+    });
   };
 
   const toggleSidebar = () => {
     const next = !sidebarOpen;
     setSidebarOpen(next);
-    savePref(SIDEBAR_OPEN_PREF_KEY, String(next));
+    saveJsonPref(SIDEBAR_OPEN_PREF_KEY, next);
   };
 
   const toggleCollapse = (parentId: string) => {
@@ -386,6 +946,14 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     });
   };
 
+  const openComposerForList = (listId: string) => {
+    setAddingListId(listId);
+    setComposerTitle("");
+    setComposerNotes("");
+    setComposerDueDate(null);
+    setComposerDueTime(null);
+  };
+
   const handleCreateList = async (accountId: string) => {
     const title = newListTitle.trim();
     if (!title) return;
@@ -394,8 +962,12 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
       const created = await backend.createList({ accountId, title });
       setNewListTitle("");
       setCreatingListAccount(null);
+      setCheckedListIds((prev) => {
+        const next = prev.includes(created.id) ? prev : [...prev, created.id];
+        saveJsonPref(CHECKED_LISTS_PREF_KEY, next);
+        return next;
+      });
       await refresh();
-      selectList(created.id);
     } catch (err) {
       setErrorMsg(String(err));
     }
@@ -421,43 +993,43 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     }
   };
 
-  const handleQuickCreateTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeList) return;
-    const title = quickTitle.trim();
+  const handleSubmitComposer = async (listId: string) => {
+    const title = composerTitle.trim();
     if (!title) return;
     setErrorMsg("");
     try {
       await backend.createTask({
-        listId: activeList.id,
+        listId,
         title,
-        notes: quickNotes.trim() || null,
-        dueDate: quickDueDate || null,
+        notes: composerNotes.trim() || null,
+        dueDate: composerDueDate,
+        dueTime: composerDueTime,
         parentId: null,
         previousTaskId: null,
       });
-      setQuickTitle("");
-      setQuickDueDate("");
-      setQuickNotes("");
-      setQuickNotesOpen(false);
+      setComposerTitle("");
+      setComposerNotes("");
+      setComposerDueDate(null);
+      setComposerDueTime(null);
+      setAddingListId(null);
       await refresh();
     } catch (err) {
       setErrorMsg(String(err));
     }
   };
 
-  const handleCreateSubtask = async (parentId: string) => {
-    if (!activeList) return;
+  const handleCreateSubtask = async (listId: string, parentId: string) => {
     const title = subtaskTitle.trim();
     if (!title) return;
     setErrorMsg("");
     try {
-      const siblings = tree.activeTasks
+      const tree = treesByListId.get(listId);
+      const siblings = (tree?.activeTasks ?? [])
         .filter((t) => t.parentId === parentId)
         .sort(compareTasksOrder);
       const lastSibling = siblings.length > 0 ? siblings[siblings.length - 1].id : null;
       await backend.createTask({
-        listId: activeList.id,
+        listId,
         title,
         parentId,
         previousTaskId: lastSibling,
@@ -480,22 +1052,10 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     setErrorMsg("");
     try {
       const nextStatus = task.status === "completed" ? "needsAction" : "completed";
+      if (expandedTaskId === task.id && nextStatus === "completed") {
+        setExpandedTaskId(null);
+      }
       await backend.updateTask(task.id, { status: nextStatus });
-      await refresh();
-    } catch (err) {
-      setErrorMsg(String(err));
-    }
-  };
-
-  const handleCommitTitleEdit = async (taskId: string) => {
-    const trimmed = editingTaskTitle.trim();
-    setEditingTaskId(null);
-    if (!trimmed) return;
-    const existing = bootstrap.tasks.find((t) => t.id === taskId);
-    if (!existing || existing.title === trimmed) return;
-    setErrorMsg("");
-    try {
-      await backend.updateTask(taskId, { title: trimmed });
       await refresh();
     } catch (err) {
       setErrorMsg(String(err));
@@ -515,8 +1075,9 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     [backend, refresh],
   );
 
-  const handleIndentUnderPrevious = async (row: FlatTaskRow) => {
-    if (row.depth === 1 || row.totalChildCount > 0) return;
+  const handleIndentUnderPrevious = async (listId: string, row: FlatTaskRow) => {
+    const tree = treesByListId.get(listId);
+    if (!tree || row.depth === 1 || row.totalChildCount > 0) return;
     const idx = tree.flatActiveRows.findIndex((r) => r.task.id === row.task.id);
     if (idx <= 0) return;
     let prevRoot: FlatTaskRow | null = null;
@@ -557,51 +1118,29 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     setErrorMsg("");
     try {
       await backend.deleteTask(id);
-      if (selectedTaskId === id) setSelectedTaskId(null);
+      if (expandedTaskId === id) setExpandedTaskId(null);
       await refresh();
     } catch (err) {
       setErrorMsg(String(err));
     }
   };
 
-  const handleClearCompleted = async () => {
-    if (!activeList) return;
+  const handleClearCompleted = async (listId: string) => {
     setErrorMsg("");
     try {
-      await backend.clearCompleted(activeList.id);
+      await backend.clearCompleted(listId);
       await refresh();
     } catch (err) {
       setErrorMsg(String(err));
     }
   };
 
-  const handleSaveDetails = async () => {
-    if (!selectedTask) return;
-    const trimmedTitle = detailTitle.trim();
-    if (!trimmedTitle) return;
-    setErrorMsg("");
-    try {
-      await backend.updateTask(selectedTask.id, {
-        title: trimmedTitle,
-        notes: detailNotes.trim() || null,
-        dueDate: detailDue || null,
-      });
-      await refresh();
-    } catch (err) {
-      setErrorMsg(String(err));
-    }
-  };
-
-  // Pointer-based drag-and-drop calculation for parent-child structure & cross-list moves.
   const evaluatePointerDrop = useCallback(
     (drag: ActivePointerDrag) => {
-      const listRect = taskListBodyRef.current?.getBoundingClientRect();
-      if (!listRect) return;
-
-      // 1. Check if pointer is hovering over a sidebar List for cross-list drop.
-      let matchedListId: string | null = null;
-      for (const [listId, el] of listItemRefs.current.entries()) {
-        if (listId === activeList?.id) continue;
+      // 1. Check sidebar list hover first
+      let matchedSidebarListId: string | null = null;
+      for (const [listId, el] of sidebarListRefs.current.entries()) {
+        if (listId === drag.sourceListId) continue;
         const listObj = bootstrap.lists.find((l) => l.id === listId);
         if (!listObj || listObj.accountId !== drag.accountId) continue;
         const rect = el.getBoundingClientRect();
@@ -611,23 +1150,50 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
           drag.clientY >= rect.top &&
           drag.clientY <= rect.bottom
         ) {
-          matchedListId = listId;
+          matchedSidebarListId = listId;
           break;
         }
       }
-      setHoverListId(matchedListId);
-      if (matchedListId) {
-        setDropTarget(null);
-        setDropLineTop(null);
+      setHoverSidebarListId(matchedSidebarListId);
+      if (matchedSidebarListId) {
+        setBoardDrop(null);
         return;
       }
 
-      const scale =
-        taskListBodyRef.current && taskListBodyRef.current.offsetWidth > 0
-          ? listRect.width / taskListBodyRef.current.offsetWidth
-          : 1;
+      // 2. Find which board column the cursor is over (same account)
+      let hoveredListId: string | null = null;
+      for (const list of visibleLists) {
+        if (list.accountId !== drag.accountId) continue;
+        const colEl = columnRefs.current.get(list.id);
+        if (!colEl) continue;
+        const rect = colEl.getBoundingClientRect();
+        if (
+          drag.clientX >= rect.left &&
+          drag.clientX <= rect.right &&
+          drag.clientY >= rect.top &&
+          drag.clientY <= rect.bottom
+        ) {
+          hoveredListId = list.id;
+          break;
+        }
+      }
 
+      if (!hoveredListId) {
+        setBoardDrop(null);
+        return;
+      }
+
+      const bodyEl = columnBodyRefs.current.get(hoveredListId);
+      const tree = treesByListId.get(hoveredListId);
+      if (!bodyEl || !tree) {
+        setBoardDrop(null);
+        return;
+      }
+
+      const bodyRect = bodyEl.getBoundingClientRect();
+      const scale = bodyEl.offsetWidth > 0 ? bodyRect.width / bodyEl.offsetWidth : 1;
       const rows = tree.flatActiveRows;
+
       let rawGapIndex = 0;
       for (let i = 0; i < rows.length; i += 1) {
         const el = rowRefs.current.get(rows[i].task.id);
@@ -639,43 +1205,55 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
         }
       }
 
-      // Indenting triggers when dragging into the child column (>= 62px from list left)
-      // or dragging significantly rightward relative to drag start (>= 28px).
-      const indentThresholdX = listRect.left + 62 * scale;
+      const indentThresholdX = bodyRect.left + 58 * scale;
       const indented =
-        drag.clientX >= indentThresholdX || drag.clientX - drag.startX >= 28 * scale;
+        drag.clientX >= indentThresholdX ||
+        (hoveredListId === drag.sourceListId && drag.clientX - drag.startX >= 28 * scale);
+
+      const draggedActiveTasks =
+        hoveredListId === drag.sourceListId
+          ? tree.activeTasks
+          : [
+              ...tree.activeTasks,
+              ...bootstrap.tasks.filter(
+                (t) => t.parentId === drag.taskId && t.status !== "completed",
+              ),
+            ];
 
       const target = resolveDropTarget({
         rows,
-        activeTasks: tree.activeTasks,
+        activeTasks: draggedActiveTasks,
         draggedTaskId: drag.taskId,
         rawGapIndex,
         indented,
       });
-      setDropTarget(target);
 
-      // Compute exact Y offset inside taskListBodyRef for the drop line.
-      let topPx = 0;
+      let lineTop = 0;
       if (rows.length > 0) {
         if (target.gapIndex === 0) {
           const firstEl = rowRefs.current.get(rows[0].task.id);
-          topPx = firstEl ? (firstEl.getBoundingClientRect().top - listRect.top) / scale : 0;
+          lineTop = firstEl ? (firstEl.getBoundingClientRect().top - bodyRect.top) / scale : 0;
         } else if (target.gapIndex >= rows.length) {
           const lastEl = rowRefs.current.get(rows[rows.length - 1].task.id);
-          topPx = lastEl ? (lastEl.getBoundingClientRect().bottom - listRect.top) / scale : 0;
+          lineTop = lastEl ? (lastEl.getBoundingClientRect().bottom - bodyRect.top) / scale : 0;
         } else {
           const aboveEl = rowRefs.current.get(rows[target.gapIndex - 1].task.id);
           const belowEl = rowRefs.current.get(rows[target.gapIndex].task.id);
           if (aboveEl && belowEl) {
             const midScreen =
               (aboveEl.getBoundingClientRect().bottom + belowEl.getBoundingClientRect().top) / 2;
-            topPx = (midScreen - listRect.top) / scale;
+            lineTop = (midScreen - bodyRect.top) / scale;
           }
         }
       }
-      setDropLineTop(topPx);
+
+      setBoardDrop({
+        targetListId: hoveredListId,
+        target,
+        lineTop,
+      });
     },
-    [activeList?.id, bootstrap.lists, tree.activeTasks, tree.flatActiveRows],
+    [bootstrap.lists, bootstrap.tasks, treesByListId, visibleLists],
   );
 
   useEffect(() => {
@@ -701,45 +1279,54 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
       if (!current) return;
       pointerDragRef.current = null;
       const wasActive = current.active;
-      const finalHoverList = hoverListId;
-      const finalDrop = dropTarget;
+      const finalSidebarList = hoverSidebarListId;
+      const finalBoardDrop = boardDrop;
 
       setActiveDrag(null);
-      setDropTarget(null);
-      setHoverListId(null);
-      setDropLineTop(null);
+      setBoardDrop(null);
+      setHoverSidebarListId(null);
 
       if (!wasActive) return;
 
-      if (finalHoverList) {
+      if (finalSidebarList) {
         void handleMoveTask({
           taskId: current.taskId,
-          destinationListId: finalHoverList,
+          destinationListId: finalSidebarList,
           parentId: null,
           previousTaskId: null,
         });
         return;
       }
 
-      if (
-        finalDrop &&
-        finalDrop.valid &&
-        !isSameMovePosition(tree.activeTasks, current.taskId, finalDrop)
-      ) {
-        if (finalDrop.depth === 1 && finalDrop.parentId) {
-          const targetParentId = finalDrop.parentId;
-          setCollapsedIds((prev) => {
-            if (!prev.has(targetParentId)) return prev;
-            const next = new Set(prev);
-            next.delete(targetParentId);
-            return next;
+      if (finalBoardDrop && finalBoardDrop.target.valid) {
+        const destListId =
+          finalBoardDrop.targetListId !== current.sourceListId
+            ? finalBoardDrop.targetListId
+            : null;
+        if (
+          !isSameMovePosition(
+            bootstrap.tasks,
+            current.taskId,
+            finalBoardDrop.target,
+            destListId,
+          )
+        ) {
+          if (finalBoardDrop.target.depth === 1 && finalBoardDrop.target.parentId) {
+            const pid = finalBoardDrop.target.parentId;
+            setCollapsedIds((prev) => {
+              if (!prev.has(pid)) return prev;
+              const next = new Set(prev);
+              next.delete(pid);
+              return next;
+            });
+          }
+          void handleMoveTask({
+            taskId: current.taskId,
+            destinationListId: destListId,
+            parentId: finalBoardDrop.target.parentId,
+            previousTaskId: finalBoardDrop.target.previousTaskId,
           });
         }
-        void handleMoveTask({
-          taskId: current.taskId,
-          parentId: finalDrop.parentId,
-          previousTaskId: finalDrop.previousTaskId,
-        });
       }
     };
 
@@ -751,7 +1338,7 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
       window.removeEventListener("pointerup", handleUp);
       window.removeEventListener("pointercancel", handleUp);
     };
-  }, [dropTarget, evaluatePointerDrop, handleMoveTask, hoverListId, tree.activeTasks]);
+  }, [boardDrop, bootstrap.tasks, evaluatePointerDrop, handleMoveTask, hoverSidebarListId]);
 
   useLayoutEffect(() => {
     if (activeDrag?.active) {
@@ -771,11 +1358,12 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
       e.preventDefault();
       e.stopPropagation();
     }
-    const activeChildrenCount = tree.activeTasks.filter(
-      (t) => t.parentId === row.task.id,
+    const activeChildrenCount = bootstrap.tasks.filter(
+      (t) => t.parentId === row.task.id && t.status !== "completed",
     ).length;
     pointerDragRef.current = {
       taskId: row.task.id,
+      sourceListId: row.task.listId,
       title: row.task.title,
       hasChildren: activeChildrenCount > 0,
       childCount: activeChildrenCount,
@@ -788,7 +1376,7 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     };
   };
 
-  const renderAccountSection = (account: TaskAccount) => {
+  const renderSidebarAccount = (account: TaskAccount) => {
     const accountLists = bootstrap.lists.filter((l) => l.accountId === account.id);
     const isGoogle = account.provider === PROVIDER_GOOGLE;
     const needsScope =
@@ -798,41 +1386,26 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
         account.status === "reauth_required");
 
     return (
-      <div key={account.id} className="gt-account-section">
-        <div className="gt-account-header">
-          <div className="gt-account-title">
+      <div key={account.id} className="gt-sidebar-account">
+        <div className="gt-sidebar-account-head">
+          <div className="gt-sidebar-account-name" title={account.email ?? account.displayName}>
             {isGoogle && <Cloud size={12} />}
-            <span title={account.email ?? account.displayName}>
-              {isGoogle ? account.email ?? account.displayName : t("Local lists")}
-            </span>
+            <span>{isGoogle ? account.email ?? account.displayName : t("Local lists")}</span>
           </div>
-          <div className="gt-account-actions">
+          {isGoogle && (
             <button
               type="button"
               className="gt-mini-icon-btn"
-              title={t("New list")}
-              onClick={() => {
-                setCreatingListAccount(account.id);
-                setNewListTitle("");
-              }}
+              title={t("Disconnect")}
+              onClick={() => void backend.disconnectGoogle(account.id).then(refresh)}
             >
-              <Plus size={13} />
+              <Unplug size={12} />
             </button>
-            {isGoogle && (
-              <button
-                type="button"
-                className="gt-mini-icon-btn"
-                title={t("Disconnect")}
-                onClick={() => void backend.disconnectGoogle(account.id).then(refresh)}
-              >
-                <Unplug size={12} />
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
         {needsScope && (
-          <div className="gt-account-warning">
+          <div className="gt-sidebar-reauth">
             <span>{t("Google Tasks permission needed")}</span>
             <Button
               variant="secondary"
@@ -844,26 +1417,26 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
           </div>
         )}
 
-        <div className="gt-list-group">
+        <div className="gt-sidebar-lists">
           {accountLists.map((list) => (
-            <ListItemRow
+            <SidebarListRow
               key={list.id}
               list={list}
+              checked={checkedListSet.has(list.id)}
               activeCount={activeCountsByList.get(list.id) ?? 0}
-              selected={activeList?.id === list.id}
-              dropHighlight={hoverListId === list.id}
-              onSelect={() => selectList(list.id)}
+              dropHighlight={hoverSidebarListId === list.id}
+              onToggle={() => toggleListChecked(list.id)}
               onRename={handleRenameList}
               onDelete={handleDeleteList}
               setItemRef={(el) => {
-                if (el) listItemRefs.current.set(list.id, el);
-                else listItemRefs.current.delete(list.id);
+                if (el) sidebarListRefs.current.set(list.id, el);
+                else sidebarListRefs.current.delete(list.id);
               }}
             />
           ))}
         </div>
 
-        {creatingListAccount === account.id && (
+        {creatingListAccount === account.id ? (
           <form
             className="gt-new-list-form"
             onSubmit={(e) => {
@@ -895,6 +1468,18 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
               </Button>
             </div>
           </form>
+        ) : (
+          <button
+            type="button"
+            className="gt-create-list-btn"
+            onClick={() => {
+              setCreatingListAccount(account.id);
+              setNewListTitle("");
+            }}
+          >
+            <Plus size={13} />
+            <span>{t("Create new list")}</span>
+          </button>
         )}
       </div>
     );
@@ -911,7 +1496,7 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
           : t("Local only");
 
   return (
-    <div ref={rootRef} className="gt-root">
+    <div className="gt-root">
       <header className="gt-toolbar">
         <div className="gt-toolbar-left">
           <Button
@@ -923,15 +1508,7 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
           >
             <PanelLeft size={15} />
           </Button>
-          <div className="gt-heading-group">
-            <h1 className="gt-page-title">{activeList ? activeList.title : t("Google Tasks")}</h1>
-            {activeList && (
-              <span className="gt-count-chip">
-                {tree.activeCount}
-                {tree.completedCount > 0 ? ` / ${tree.activeCount + tree.completedCount}` : ""}
-              </span>
-            )}
-          </div>
+          <h1 className="gt-page-title">{t("Tasks")}</h1>
           <div className="gt-search-box">
             <Search size={13} className="gt-search-icon" />
             <input
@@ -974,52 +1551,38 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
               <RefreshCw size={14} className={bootstrap.sync.syncing ? "gt-spin" : undefined} />
             </Button>
           )}
-
-          <Button
-            variant="secondary"
-            className="gt-connect-btn"
-            onClick={() => setConnectDialogOpen(true)}
-          >
-            <Cloud size={13} />
-            <span>
-              {googleAccounts.length > 0
-                ? googleAccounts[0].email ?? t("Google Tasks")
-                : t("Connect Google Tasks")}
-            </span>
-          </Button>
         </div>
       </header>
 
       <div className="gt-body">
         {sidebarOpen && (
           <aside className="gt-sidebar">
-            <div className="gt-sidebar-head">
-              <span className="gt-sidebar-label">{t("Task lists")}</span>
-            </div>
             <div className="gt-sidebar-scroll">
-              {bootstrap.accounts.map(renderAccountSection)}
+              <div className="gt-sidebar-section-label">{t("Lists")}</div>
+              {bootstrap.accounts.map(renderSidebarAccount)}
+
               {googleAccounts.length === 0 && (
                 <div className="gt-sidebar-connect-card">
-                  <p>{t("Connect Google Tasks")}</p>
-                  <Button
-                    variant="secondary"
-                    className="gt-mini-btn"
+                  <button
+                    type="button"
+                    className="gt-sidebar-connect-btn"
                     onClick={() => setConnectDialogOpen(true)}
                   >
-                    <Cloud size={12} />
-                    <span>{t("Sign in with Google")}</span>
-                  </Button>
+                    <Cloud size={13} />
+                    <span>{t("Connect Google account")}</span>
+                  </button>
                 </div>
               )}
             </div>
+
             <div className="gt-sidebar-foot">
               <span>{t("Drag to reorder or drag right to make subtask")}</span>
             </div>
           </aside>
         )}
 
-        <main className="gt-main">
-          {accountMissingTasksScope && activeAccount?.id === accountMissingTasksScope.id && (
+        <main className="gt-board-wrap">
+          {accountMissingTasksScope && (
             <div className="gt-scope-banner" role="status">
               <span>
                 {t(
@@ -1045,504 +1608,363 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
             </div>
           )}
 
-          {activeList && (
-            <form className="gt-quick-add" onSubmit={(e) => void handleQuickCreateTask(e)}>
-              <div className="gt-quick-add-row">
-                <Plus size={15} className="gt-quick-plus" />
-                <input
-                  type="text"
-                  value={quickTitle}
-                  onChange={(e) => setQuickTitle(e.target.value)}
-                  placeholder={t("Add a task...")}
-                  aria-label={t("Add a task...")}
-                />
-                <label className="gt-quick-date-btn" title={t("Due date")}>
-                  <Calendar size={13} />
-                  <input
-                    type="date"
-                    value={quickDueDate}
-                    onChange={(e) => setQuickDueDate(e.target.value)}
-                    aria-label={t("Due date")}
-                  />
-                  {quickDueDate && <span className="gt-quick-date-val">{quickDueDate.slice(5)}</span>}
-                </label>
-                <button
-                  type="button"
-                  className={`gt-quick-notes-toggle${quickNotesOpen ? " active" : ""}`}
-                  onClick={() => setQuickNotesOpen((v) => !v)}
-                  title={t("Notes")}
-                >
-                  {t("Notes")}
-                </button>
-                <Button
-                  type="submit"
-                  variant="secondary"
-                  className="gt-mini-btn"
-                  disabled={!quickTitle.trim()}
-                >
-                  {t("Add task")}
-                </Button>
+          <div
+            className="gt-board"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setExpandedTaskId(null);
+            }}
+          >
+            {!loading && visibleLists.length === 0 && (
+              <div className="gt-board-empty">
+                <CheckCircle2 size={24} />
+                <p>{t("Select a list from the left to view tasks")}</p>
               </div>
-              {quickNotesOpen && (
-                <textarea
-                  className="gt-quick-notes-input"
-                  rows={2}
-                  value={quickNotes}
-                  onChange={(e) => setQuickNotes(e.target.value)}
-                  placeholder={t("Add notes...")}
-                />
-              )}
-            </form>
-          )}
+            )}
 
-          <div className="gt-main-scroll">
-            <div ref={taskListBodyRef} className="gt-task-list">
-              {dropTarget && dropLineTop !== null && !hoverListId && (
-                <div
-                  className={`gt-drop-indicator${dropTarget.depth === 1 ? " is-indented" : ""}${dropTarget.reason === "parent_has_children" ? " is-restricted" : ""}`}
-                  style={{ top: `${dropLineTop}px` }}
+            {visibleLists.map((list) => {
+              const tree = treesByListId.get(list.id) ?? {
+                flatActiveRows: [],
+                activeTasks: [],
+                completedTasks: [],
+                activeCount: 0,
+                completedCount: 0,
+              };
+              const isDropColumn = boardDrop?.targetListId === list.id;
+              const completedOpen = completedOpenByList[list.id] ?? false;
+              const sameAccountLists = bootstrap.lists.filter(
+                (l) => l.accountId === list.accountId,
+              );
+              const singleMode = visibleLists.length === 1;
+
+              return (
+                <section
+                  key={list.id}
+                  ref={(el) => {
+                    if (el) columnRefs.current.set(list.id, el);
+                    else columnRefs.current.delete(list.id);
+                  }}
+                  className={`gt-list-column${singleMode ? " is-single" : ""}${isDropColumn && activeDrag?.active ? " is-drag-over" : ""}`}
                 >
-                  <span className="gt-drop-dot" />
-                  <span className="gt-drop-line" />
-                  {dropTarget.depth === 1 && dropTarget.targetParentTitle && (
-                    <span className="gt-drop-badge">
-                      {t("Subtask of {title}").replace("{title}", dropTarget.targetParentTitle)}
-                    </span>
-                  )}
-                  {dropTarget.reason === "parent_has_children" && (
-                    <span className="gt-drop-badge is-warn">
-                      {t("Tasks with subtasks stay at top level")}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {!loading && tree.flatActiveRows.length === 0 && (
-                <div className="gt-empty-state">
-                  <ListTodo size={22} />
-                  <p>{searchQuery ? t("No matching tasks") : t("No tasks in this list")}</p>
-                </div>
-              )}
-
-              {tree.flatActiveRows.map((row, idx) => {
-                const { task, depth } = row;
-                const activeChildCount = tree.activeTasks.filter(
-                  (t) => t.parentId === task.id,
-                ).length;
-                const isDraggingSelf =
-                  activeDrag?.active &&
-                  (activeDrag.taskId === task.id || row.parentId === activeDrag.taskId);
-                const isDropParentTarget =
-                  activeDrag?.active &&
-                  dropTarget?.depth === 1 &&
-                  dropTarget.parentId === task.id;
-                const due = formatDueBadge(task.dueDate, todayKey);
-                const canIndent =
-                  depth === 0 &&
-                  activeChildCount === 0 &&
-                  idx > 0 &&
-                  searchQuery.trim() === "";
-                const isEditingInline = editingTaskId === task.id;
-
-                return (
-                  <div key={task.id} className="gt-row-wrapper">
-                    <div
-                      ref={(el) => {
-                        if (el) rowRefs.current.set(task.id, el);
-                        else rowRefs.current.delete(task.id);
-                      }}
-                      className={`gt-task-row${depth === 1 ? " is-subtask" : ""}${row.isLastChild ? " is-last-subtask" : ""}${selectedTaskId === task.id ? " is-selected" : ""}${isDraggingSelf ? " is-dragging" : ""}${isDropParentTarget ? " is-nest-target" : ""}`}
-                      onPointerDown={(e) => startRowDrag(e, row, false)}
-                      onClick={(e) => {
-                        if ((e.target as HTMLElement).closest("button, input")) return;
-                        setSelectedTaskId(task.id);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.target !== e.currentTarget) return;
-                        if (e.key === "Tab" && !e.shiftKey && canIndent) {
-                          e.preventDefault();
-                          void handleIndentUnderPrevious(row);
-                        } else if (e.key === "Tab" && e.shiftKey && depth === 1) {
-                          e.preventDefault();
-                          void handlePromoteToRoot(row);
-                        }
-                      }}
-                      tabIndex={0}
-                    >
-                      <button
-                        type="button"
-                        className="gt-drag-grip"
-                        aria-label={t("Drag to reorder or drag right to make subtask")}
-                        onPointerDown={(e) => startRowDrag(e, row, true)}
-                      >
-                        <GripVertical size={13} />
-                      </button>
-
-                      {depth === 0 ? (
-                        activeChildCount > 0 ? (
-                          <button
-                            type="button"
-                            className="gt-collapse-btn"
-                            data-no-drag="true"
-                            aria-label={
-                              row.isCollapsed ? t("Expand subtasks") : t("Collapse subtasks")
-                            }
-                            onClick={() => toggleCollapse(task.id)}
-                          >
-                            {row.isCollapsed ? (
-                              <ChevronRight size={13} />
-                            ) : (
-                              <ChevronDown size={13} />
-                            )}
-                          </button>
-                        ) : (
-                          <span className="gt-collapse-spacer" />
-                        )
-                      ) : (
-                        <span className="gt-subtask-connector" aria-hidden="true">
-                          <CornerDownRight size={12} />
-                        </span>
-                      )}
-
-                      <button
-                        type="button"
-                        className="gt-check-circle"
-                        data-no-drag="true"
-                        aria-label={t("Mark completed")}
-                        onClick={() => void handleToggleTaskStatus(task)}
-                      >
-                        <Check size={11} className="gt-check-preview" />
-                      </button>
-
-                      <div className="gt-task-content">
-                        {isEditingInline ? (
-                          <input
-                            type="text"
-                            className="gt-inline-title-input"
-                            autoFocus
-                            value={editingTaskTitle}
-                            onChange={(e) => setEditingTaskTitle(e.target.value)}
-                            onBlur={() => void handleCommitTitleEdit(task.id)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                void handleCommitTitleEdit(task.id);
-                              } else if (e.key === "Escape") {
-                                setEditingTaskId(null);
-                              }
-                            }}
-                          />
-                        ) : (
-                          <span
-                            className="gt-task-title"
-                            onDoubleClick={() => {
-                              setEditingTaskId(task.id);
-                              setEditingTaskTitle(task.title);
-                            }}
-                          >
-                            {task.title}
-                          </span>
-                        )}
-                        {task.notes && !isEditingInline && (
-                          <span className="gt-task-notes-preview">{task.notes}</span>
-                        )}
-                      </div>
-
-                      <div className="gt-task-meta">
-                        {row.totalChildCount > 0 && (
-                          <span className="gt-subtask-badge" title={t("Subtask")}>
-                            {row.completedChildCount}/{row.totalChildCount}
-                          </span>
-                        )}
-                        {due && (
-                          <span className={`gt-due-badge is-${due.tone}`}>
-                            {due.tone === "today" ? t("Today") : due.label}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="gt-row-actions" data-no-drag="true">
-                        {depth === 0 && (
-                          <button
-                            type="button"
-                            className="gt-row-action-btn"
-                            title={t("Add subtask")}
-                            onClick={() => {
-                              setAddingSubtaskFor(task.id);
-                              setSubtaskTitle("");
-                            }}
-                          >
-                            <Plus size={13} />
-                          </button>
-                        )}
-                        {canIndent && (
-                          <button
-                            type="button"
-                            className="gt-row-action-btn"
-                            title={t("Indent as subtask")}
-                            onClick={() => void handleIndentUnderPrevious(row)}
-                          >
-                            <IndentIncrease size={13} />
-                          </button>
-                        )}
-                        {depth === 1 && (
-                          <button
-                            type="button"
-                            className="gt-row-action-btn"
-                            title={t("Promote to top level")}
-                            onClick={() => void handlePromoteToRoot(row)}
-                          >
-                            <IndentDecrease size={13} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="gt-row-action-btn"
-                          title={t("Rename")}
-                          onClick={() => {
-                            setEditingTaskId(task.id);
-                            setEditingTaskTitle(task.title);
-                          }}
-                        >
-                          <Pencil size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          className="gt-row-action-btn is-danger"
-                          title={t("Delete task")}
-                          onClick={() => void handleDeleteTask(task.id)}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
-                    </div>
-
-                    {addingSubtaskFor === task.id && (
+                  <div className="gt-col-header">
+                    {renamingListId === list.id ? (
                       <form
-                        className="gt-subtask-add-form"
+                        className="gt-col-rename-form"
                         onSubmit={(e) => {
                           e.preventDefault();
-                          void handleCreateSubtask(task.id);
+                          const trimmed = renamingListTitle.trim();
+                          setRenamingListId(null);
+                          if (trimmed && trimmed !== list.title) {
+                            void handleRenameList(list.id, trimmed);
+                          }
                         }}
                       >
-                        <CornerDownRight size={12} className="gt-subtask-connector" />
                         <input
                           type="text"
                           autoFocus
-                          placeholder={t("Add a subtask...")}
-                          value={subtaskTitle}
-                          onChange={(e) => setSubtaskTitle(e.target.value)}
+                          value={renamingListTitle}
+                          onChange={(e) => setRenamingListTitle(e.target.value)}
+                          onBlur={() => setRenamingListId(null)}
                           onKeyDown={(e) => {
-                            if (e.key === "Escape") setAddingSubtaskFor(null);
+                            if (e.key === "Escape") setRenamingListId(null);
                           }}
                         />
-                        <Button
-                          type="submit"
-                          variant="secondary"
-                          className="gt-mini-btn"
-                          disabled={!subtaskTitle.trim()}
-                        >
-                          {t("Save")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          className="gt-mini-btn"
-                          onClick={() => setAddingSubtaskFor(null)}
-                        >
-                          {t("Cancel")}
-                        </Button>
                       </form>
+                    ) : (
+                      <h2 className="gt-col-title">{list.title}</h2>
                     )}
-                  </div>
-                );
-              })}
-            </div>
 
-            {tree.completedTasks.length > 0 && (
-              <section className="gt-completed-section">
-                <div className="gt-completed-header">
-                  <button
-                    type="button"
-                    className="gt-completed-toggle"
-                    onClick={() => setCompletedOpen((v) => !v)}
-                  >
-                    {completedOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    <span>
-                      {t("Completed")} ({tree.completedTasks.length})
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="gt-clear-completed-btn"
-                    onClick={() => void handleClearCompleted()}
-                  >
-                    {t("Clear completed")}
-                  </button>
-                </div>
-
-                {completedOpen && (
-                  <div className="gt-completed-list">
-                    {tree.completedTasks.map((task) => (
-                      <div
-                        key={task.id}
-                        className={`gt-task-row is-completed${selectedTaskId === task.id ? " is-selected" : ""}`}
-                        onClick={(e) => {
-                          if ((e.target as HTMLElement).closest("button")) return;
-                          setSelectedTaskId(task.id);
-                        }}
-                      >
+                    <Popover
+                      open={openColumnMenuId === list.id}
+                      onOpenChange={(open) => setOpenColumnMenuId(open ? list.id : null)}
+                    >
+                      <PopoverTrigger asChild>
                         <button
                           type="button"
-                          className="gt-check-circle is-checked"
-                          aria-label={t("Mark incomplete")}
-                          onClick={() => void handleToggleTaskStatus(task)}
+                          className="gt-col-menu-btn"
+                          aria-label={list.title}
                         >
-                          <Check size={11} />
+                          <MoreVertical size={14} />
                         </button>
-                        <div className="gt-task-content">
-                          <span className="gt-task-title">{task.title}</span>
-                          {task.notes && (
-                            <span className="gt-task-notes-preview">{task.notes}</span>
-                          )}
-                        </div>
-                        <div className="gt-row-actions">
+                      </PopoverTrigger>
+                      <PopoverContent className="gt-task-menu-popover" align="end">
+                        <button
+                          type="button"
+                          className="gt-menu-item"
+                          onClick={() => {
+                            setOpenColumnMenuId(null);
+                            setRenamingListId(list.id);
+                            setRenamingListTitle(list.title);
+                          }}
+                        >
+                          <span>{t("Rename list")}</span>
+                        </button>
+                        {tree.completedCount > 0 && (
                           <button
                             type="button"
-                            className="gt-row-action-btn is-danger"
-                            title={t("Delete task")}
-                            onClick={() => void handleDeleteTask(task.id)}
+                            className="gt-menu-item"
+                            onClick={() => {
+                              setOpenColumnMenuId(null);
+                              void handleClearCompleted(list.id);
+                            }}
                           >
-                            <Trash2 size={12} />
+                            <span>{t("Clear completed")}</span>
                           </button>
-                        </div>
-                      </div>
-                    ))}
+                        )}
+                        {!list.isDefault && (
+                          <button
+                            type="button"
+                            className="gt-menu-item is-danger"
+                            onClick={() => {
+                              setOpenColumnMenuId(null);
+                              void handleDeleteList(list.id);
+                            }}
+                          >
+                            <Trash2 size={13} />
+                            <span>{t("Delete list")}</span>
+                          </button>
+                        )}
+                      </PopoverContent>
+                    </Popover>
                   </div>
-                )}
-              </section>
-            )}
-          </div>
-        </main>
 
-        {selectedTask && (
-          <aside className="gt-inspector">
-            <div className="gt-inspector-head">
-              <span>{t("Task details")}</span>
-              <button
-                type="button"
-                className="gt-mini-icon-btn"
-                onClick={() => setSelectedTaskId(null)}
-                aria-label={t("Close")}
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <div className="gt-inspector-body">
-              <div className="gt-field">
-                <label htmlFor="gt-detail-title">{t("Title")}</label>
-                <input
-                  id="gt-detail-title"
-                  type="text"
-                  value={detailTitle}
-                  onChange={(e) => setDetailTitle(e.target.value)}
-                  onBlur={() => void handleSaveDetails()}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void handleSaveDetails();
-                  }}
-                />
-              </div>
-
-              <div className="gt-field">
-                <label htmlFor="gt-detail-notes">{t("Notes")}</label>
-                <textarea
-                  id="gt-detail-notes"
-                  rows={4}
-                  value={detailNotes}
-                  placeholder={t("Add notes...")}
-                  onChange={(e) => setDetailNotes(e.target.value)}
-                  onBlur={() => void handleSaveDetails()}
-                />
-              </div>
-
-              <div className="gt-field">
-                <label htmlFor="gt-detail-due">{t("Due date")}</label>
-                <div className="gt-due-input-row">
-                  <input
-                    id="gt-detail-due"
-                    type="date"
-                    value={detailDue}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setDetailDue(val);
-                      void backend
-                        .updateTask(selectedTask.id, { dueDate: val || null })
-                        .then(refresh);
-                    }}
-                  />
-                  {detailDue && (
-                    <Button
-                      variant="ghost"
-                      className="gt-mini-btn"
-                      onClick={() => {
-                        setDetailDue("");
-                        void backend
-                          .updateTask(selectedTask.id, { dueDate: null })
-                          .then(refresh);
+                  {addingListId === list.id ? (
+                    <form
+                      className="gt-inline-composer"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleSubmitComposer(list.id);
                       }}
                     >
-                      {t("Clear date")}
-                    </Button>
+                      <input
+                        type="text"
+                        autoFocus
+                        className="gt-inline-title-edit"
+                        placeholder={t("Add a task...")}
+                        value={composerTitle}
+                        onChange={(e) => setComposerTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setAddingListId(null);
+                        }}
+                      />
+                      <textarea
+                        rows={1}
+                        className="gt-inline-notes-edit"
+                        placeholder={t("Details")}
+                        value={composerNotes}
+                        onChange={(e) => setComposerNotes(e.target.value)}
+                      />
+                      <div className="gt-composer-footer">
+                        <DueDateTimePicker
+                          dueDate={composerDueDate}
+                          dueTime={composerDueTime}
+                          todayKey={todayKey}
+                          onChange={(d, tm) => {
+                            setComposerDueDate(d);
+                            setComposerDueTime(tm);
+                          }}
+                        />
+                        <div className="gt-composer-actions">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            className="gt-mini-btn"
+                            onClick={() => setAddingListId(null)}
+                          >
+                            {t("Cancel")}
+                          </Button>
+                          <Button
+                            type="submit"
+                            variant="secondary"
+                            className="gt-mini-btn gt-primary-chip-btn"
+                            disabled={!composerTitle.trim()}
+                          >
+                            {t("Add task")}
+                          </Button>
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      className="gt-add-task-trigger"
+                      onClick={() => openComposerForList(list.id)}
+                    >
+                      <ListPlus size={15} />
+                      <span>{t("Add a task")}</span>
+                    </button>
                   )}
-                </div>
-              </div>
 
-              {sameAccountLists.length > 1 && selectedTask.status !== "completed" && (
-                <div className="gt-field">
-                  <label htmlFor="gt-detail-list">{t("Move to list")}</label>
-                  <select
-                    id="gt-detail-list"
-                    value={selectedTask.listId}
-                    onChange={(e) => {
-                      const dest = e.target.value;
-                      if (dest !== selectedTask.listId) {
-                        void handleMoveTask({
-                          taskId: selectedTask.id,
-                          destinationListId: dest,
-                          parentId: null,
-                          previousTaskId: null,
-                        });
-                      }
-                    }}
-                  >
-                    {sameAccountLists.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+                  <div className="gt-col-scroll">
+                    <div
+                      ref={(el) => {
+                        if (el) columnBodyRefs.current.set(list.id, el);
+                        else columnBodyRefs.current.delete(list.id);
+                      }}
+                      className="gt-task-list"
+                    >
+                      {isDropColumn && boardDrop && !hoverSidebarListId && (
+                        <div
+                          className={`gt-drop-indicator${boardDrop.target.depth === 1 ? " is-indented" : ""}${boardDrop.target.reason === "parent_has_children" ? " is-restricted" : ""}`}
+                          style={{ top: `${boardDrop.lineTop}px` }}
+                        >
+                          <span className="gt-drop-dot" />
+                          <span className="gt-drop-line" />
+                          {boardDrop.target.depth === 1 && boardDrop.target.targetParentTitle && (
+                            <span className="gt-drop-badge">
+                              {t("Subtask of {title}").replace(
+                                "{title}",
+                                boardDrop.target.targetParentTitle,
+                              )}
+                            </span>
+                          )}
+                          {boardDrop.target.reason === "parent_has_children" && (
+                            <span className="gt-drop-badge is-warn">
+                              {t("Tasks with subtasks stay at top level")}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
-              <div className="gt-inspector-actions">
-                <Button
-                  variant="secondary"
-                  className="gt-mini-btn"
-                  onClick={() => void handleSaveDetails()}
-                >
-                  {t("Save")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="gt-mini-btn gt-danger-text"
-                  onClick={() => void handleDeleteTask(selectedTask.id)}
-                >
-                  <Trash2 size={12} />
-                  <span>{t("Delete task")}</span>
-                </Button>
-              </div>
-            </div>
-          </aside>
-        )}
+                      {tree.flatActiveRows.length === 0 && addingListId !== list.id && (
+                        <div className="gt-col-empty">
+                          {searchQuery ? (
+                            <p className="gt-col-empty-sub">{t("No matching tasks")}</p>
+                          ) : (
+                            <>
+                              <CheckCircle2 size={28} className="gt-col-empty-icon" />
+                              <p className="gt-col-empty-title">{t("All tasks complete")}</p>
+                              <p className="gt-col-empty-sub">{t("Nice work!")}</p>
+                            </>
+                          )}
+                        </div>
+                      )}
+
+                      {tree.flatActiveRows.map((row, idx) => {
+                        const activeChildCount = tree.activeTasks.filter(
+                          (t) => t.parentId === row.task.id,
+                        ).length;
+                        const isDraggingSelf =
+                          !!activeDrag?.active &&
+                          (activeDrag.taskId === row.task.id || row.parentId === activeDrag.taskId);
+                        const isDropParentTarget =
+                          !!activeDrag?.active &&
+                          isDropColumn &&
+                          boardDrop?.target.depth === 1 &&
+                          boardDrop.target.parentId === row.task.id;
+                        const canIndent =
+                          row.depth === 0 &&
+                          activeChildCount === 0 &&
+                          idx > 0 &&
+                          searchQuery.trim() === "";
+
+                        return (
+                          <InlineTaskRow
+                            key={row.task.id}
+                            row={row}
+                            expanded={expandedTaskId === row.task.id}
+                            focusField={expandedTaskId === row.task.id ? expandedFocusField : null}
+                            activeChildCount={activeChildCount}
+                            isDraggingSelf={isDraggingSelf}
+                            isDropParentTarget={isDropParentTarget}
+                            canIndent={canIndent}
+                            todayKey={todayKey}
+                            sameAccountLists={sameAccountLists}
+                            addingSubtask={addingSubtaskFor === row.task.id}
+                            subtaskDraft={subtaskTitle}
+                            onSubtaskDraftChange={setSubtaskTitle}
+                            onCancelSubtask={() => setAddingSubtaskFor(null)}
+                            onSubmitSubtask={() => void handleCreateSubtask(list.id, row.task.id)}
+                            onStartAddingSubtask={() => {
+                              setAddingSubtaskFor(row.task.id);
+                              setSubtaskTitle("");
+                            }}
+                            onExpand={(field) => {
+                              setExpandedTaskId(row.task.id);
+                              setExpandedFocusField(field);
+                            }}
+                            onToggleCollapse={() => toggleCollapse(row.task.id)}
+                            onToggleStatus={() => void handleToggleTaskStatus(row.task)}
+                            onUpdateTask={async (patch) => {
+                              await backend.updateTask(row.task.id, patch);
+                              await refresh();
+                            }}
+                            onIndent={() => void handleIndentUnderPrevious(list.id, row)}
+                            onPromote={() => void handlePromoteToRoot(row)}
+                            onMoveToList={(destId) =>
+                              void handleMoveTask({
+                                taskId: row.task.id,
+                                destinationListId: destId,
+                                parentId: null,
+                                previousTaskId: null,
+                              })
+                            }
+                            onDelete={() => void handleDeleteTask(row.task.id)}
+                            onStartDrag={(e, force) => startRowDrag(e, row, force)}
+                            setRowRef={(el) => {
+                              if (el) rowRefs.current.set(row.task.id, el);
+                              else rowRefs.current.delete(row.task.id);
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    <div className="gt-completed-section">
+                      <div className="gt-completed-header">
+                        <button
+                          type="button"
+                          className={`gt-completed-toggle${tree.completedTasks.length === 0 ? " is-empty" : ""}`}
+                          disabled={tree.completedTasks.length === 0}
+                          onClick={() =>
+                            setCompletedOpenByList((prev) => ({
+                              ...prev,
+                              [list.id]: !completedOpen,
+                            }))
+                          }
+                        >
+                          {completedOpen && tree.completedTasks.length > 0 ? (
+                            <ChevronDown size={13} />
+                          ) : (
+                            <ChevronRight size={13} />
+                          )}
+                          <span>
+                            {t("Completed")} ({tree.completedCount})
+                          </span>
+                        </button>
+                      </div>
+
+                      {completedOpen && tree.completedTasks.length > 0 && (
+                        <div className="gt-completed-list">
+                          {tree.completedTasks.map((task) => (
+                            <div key={task.id} className="gt-completed-row">
+                              <button
+                                type="button"
+                                className="gt-check-circle is-checked"
+                                aria-label={t("Mark incomplete")}
+                                onClick={() => void handleToggleTaskStatus(task)}
+                              >
+                                <Check size={10} strokeWidth={2.8} />
+                              </button>
+                              <span className="gt-completed-title">{task.title}</span>
+                              <button
+                                type="button"
+                                className="gt-completed-delete"
+                                title={t("Delete task")}
+                                onClick={() => void handleDeleteTask(task.id)}
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+        </main>
       </div>
 
       {activeDrag?.active && (
@@ -1557,11 +1979,11 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
           {activeDrag.hasChildren && (
             <span className="gt-drag-ghost-count">+{activeDrag.childCount}</span>
           )}
-          {hoverListId && (
+          {hoverSidebarListId && (
             <span className="gt-drag-ghost-dest">
               {t("Move to {title}").replace(
                 "{title}",
-                bootstrap.lists.find((l) => l.id === hoverListId)?.title ?? "",
+                bootstrap.lists.find((l) => l.id === hoverSidebarListId)?.title ?? "",
               )}
             </span>
           )}
