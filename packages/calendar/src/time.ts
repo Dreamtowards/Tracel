@@ -14,16 +14,10 @@ export function snapCalendarMinute(minute: number, direction: "floor" | "ceil" |
   return Math.max(0, Math.min(1440, Math[direction](minute / step) * step));
 }
 
-export function getCreationMinuteRange(anchorMinute: number, currentMinute: number, step: CalendarDragStep = 15) {
-  if (currentMinute < anchorMinute) {
-    return {
-      startMinute: Math.min(currentMinute, snapCalendarMinute(anchorMinute - 1, "floor", step)),
-      endMinute: anchorMinute,
-    };
-  }
+export function getCreationMinuteRange(anchorStartMinute: number, anchorEndMinute: number, currentMinute: number) {
   return {
-    startMinute: anchorMinute,
-    endMinute: Math.max(currentMinute, snapCalendarMinute(anchorMinute + 1, "ceil", step)),
+    startMinute: Math.min(anchorStartMinute, currentMinute),
+    endMinute: Math.max(anchorEndMinute, currentMinute),
   };
 }
 

@@ -48,7 +48,8 @@ type DragState = DragPointer & (
       mode: "create";
       pointerId: number;
       col: number;
-      anchorMinute: number;
+      anchorStartMinute: number;
+      anchorEndMinute: number;
       currentMinute: number;
     }
   | {
@@ -424,7 +425,7 @@ export function TimeGrid({
       case "create": {
         const dateKey = renderDateKeys[current.col];
         if (!dateKey) return null;
-        const { startMinute, endMinute } = getCreationMinuteRange(current.anchorMinute, current.currentMinute, current.step);
+        const { startMinute, endMinute } = getCreationMinuteRange(current.anchorStartMinute, current.anchorEndMinute, current.currentMinute);
         return { startMs: minuteToUtcMs(dateKey, startMinute, viewerTz), endMs: minuteToUtcMs(dateKey, endMinute, viewerTz) };
       }
       case "move":
@@ -487,14 +488,16 @@ export function TimeGrid({
     const { col, minute } = pointerToSlot(e.clientX, e.clientY);
     const pointer = dragPointer(e);
     const snappedAnchor = Math.min(1440 - pointer.step, snapCalendarMinute(minute, "floor", pointer.step));
+    const anchorEndMinute = snappedAnchor + pointer.step;
     gridColsRef.current.setPointerCapture(e.pointerId);
     setDrag({
       ...pointer,
       mode: "create",
       pointerId: e.pointerId,
       col,
-      anchorMinute: snappedAnchor,
-      currentMinute: snappedAnchor + pointer.step,
+      anchorStartMinute: snappedAnchor,
+      anchorEndMinute,
+      currentMinute: anchorEndMinute,
     });
   };
 
@@ -505,7 +508,7 @@ export function TimeGrid({
     if (drag.mode === "create") {
       return {
         ...drag,
-        currentMinute: snapCalendarMinute(minute, minute >= drag.anchorMinute ? "ceil" : "floor", step),
+        currentMinute: snapCalendarMinute(minute, minute >= drag.anchorStartMinute ? "ceil" : "floor", step),
       };
     }
     if (drag.mode === "move" || drag.mode === "move-creation") {
@@ -1118,7 +1121,7 @@ export function TimeGrid({
                   {drag?.mode === "create" && drag.col === colIdx && (
                     <DragGhost
                       anchorRef={dragGhostRef}
-                      {...getCreationMinuteRange(drag.anchorMinute, drag.currentMinute, drag.step)}
+                      {...getCreationMinuteRange(drag.anchorStartMinute, drag.anchorEndMinute, drag.currentMinute)}
                       title={t("New event")}
                       color={
                         eventStyle === "solid"

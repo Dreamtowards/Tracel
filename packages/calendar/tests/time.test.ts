@@ -34,12 +34,12 @@ test("creation and resize boundaries include the hovered quarter-hour without a 
   assert.equal(snapCalendarMinute(607.6, "round"), 615);
 });
 
-test("creation ranges keep the initial 15 minutes, match a drag back to its anchor, and retain longer or reverse selections", () => {
-  assert.deepEqual(getCreationMinuteRange(540, 555), { startMinute: 540, endMinute: 555 });
-  assert.deepEqual(getCreationMinuteRange(540, 540), getCreationMinuteRange(540, 555));
-  assert.deepEqual(getCreationMinuteRange(540, 630), { startMinute: 540, endMinute: 630 });
-  assert.deepEqual(getCreationMinuteRange(540, 510), { startMinute: 510, endMinute: 540 });
-  assert.deepEqual(getCreationMinuteRange(1425, 1440), { startMinute: 1425, endMinute: 1440 });
+test("creation ranges keep the initial slot when dragging up, down, or back to it", () => {
+  assert.deepEqual(getCreationMinuteRange(540, 555, 555), { startMinute: 540, endMinute: 555 });
+  assert.deepEqual(getCreationMinuteRange(540, 555, 540), { startMinute: 540, endMinute: 555 });
+  assert.deepEqual(getCreationMinuteRange(540, 555, 630), { startMinute: 540, endMinute: 630 });
+  assert.deepEqual(getCreationMinuteRange(540, 555, 525), { startMinute: 525, endMinute: 555 });
+  assert.deepEqual(getCreationMinuteRange(540, 555, 510), { startMinute: 510, endMinute: 555 });
 });
 
 test("drag modifiers choose a finer grid or use Ctrl's one-minute step when combined", () => {
@@ -53,12 +53,13 @@ test("drag modifiers choose a finer grid or use Ctrl's one-minute step when comb
   assert.equal(snapCalendarMinute(607.6, "round", 1), 608);
 });
 
-test("fine creation keeps the anchored edge and clips the minimum at midnight", () => {
-  assert.deepEqual(getCreationMinuteRange(601, 601, 1), { startMinute: 601, endMinute: 602 });
-  assert.deepEqual(getCreationMinuteRange(601, 605, 5), { startMinute: 601, endMinute: 605 });
-  assert.deepEqual(getCreationMinuteRange(601, 600, 5), { startMinute: 600, endMinute: 601 });
-  assert.deepEqual(getCreationMinuteRange(1439, 1440, 15), { startMinute: 1439, endMinute: 1440 });
-  assert.deepEqual(getCreationMinuteRange(1, 0, 15), { startMinute: 0, endMinute: 1 });
+test("changing precision during creation preserves the initial slot and midnight boundaries", () => {
+  assert.deepEqual(getCreationMinuteRange(540, 555, 539), { startMinute: 539, endMinute: 555 });
+  assert.deepEqual(getCreationMinuteRange(540, 555, 550), { startMinute: 540, endMinute: 555 });
+  assert.deepEqual(getCreationMinuteRange(601, 602, 605), { startMinute: 601, endMinute: 605 });
+  assert.deepEqual(getCreationMinuteRange(601, 602, 600), { startMinute: 600, endMinute: 602 });
+  assert.deepEqual(getCreationMinuteRange(1425, 1440, 1420), { startMinute: 1420, endMinute: 1440 });
+  assert.deepEqual(getCreationMinuteRange(1, 2, 0), { startMinute: 0, endMinute: 2 });
 });
 
 const cal: CalendarSource = {
