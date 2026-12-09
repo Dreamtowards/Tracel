@@ -182,7 +182,7 @@ impl GoogleTasksProvider {
                 let mut q = url.query_pairs_mut();
                 q.append_pair("maxResults", "100");
                 q.append_pair("showCompleted", "true");
-                q.append_pair("showHidden", "false");
+                q.append_pair("showHidden", "true");
                 q.append_pair("showDeleted", "false");
                 if let Some(ref pt) = page_token {
                     q.append_pair("pageToken", pt);
@@ -197,7 +197,7 @@ impl GoogleTasksProvider {
             let body: GoogleTasksResponse = parse_json_response(resp)?;
             for raw in body.items {
                 let parsed = parse_remote_task(raw);
-                if !parsed.deleted && !parsed.hidden {
+                if !parsed.deleted {
                     items.push(parsed);
                 }
             }

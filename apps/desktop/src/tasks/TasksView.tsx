@@ -7,7 +7,6 @@ import {
   Clock,
   Cloud,
   CornerDownRight,
-  GripVertical,
   IndentDecrease,
   IndentIncrease,
   ListPlus,
@@ -353,7 +352,6 @@ function InlineTaskRow({
   row,
   expanded,
   focusField,
-  activeChildCount,
   isDraggingSelf,
   isDropParentTarget,
   canIndent,
@@ -379,7 +377,6 @@ function InlineTaskRow({
   row: FlatTaskRow;
   expanded: boolean;
   focusField: "title" | "notes" | null;
-  activeChildCount: number;
   isDraggingSelf: boolean;
   isDropParentTarget: boolean;
   canIndent: boolean;
@@ -404,7 +401,7 @@ function InlineTaskRow({
   onPromote: () => void;
   onMoveToList: (listId: string) => void;
   onDelete: () => void;
-  onStartDrag: (e: React.PointerEvent<HTMLElement>, force: boolean) => void;
+  onStartDrag: (e: React.PointerEvent<HTMLElement>) => void;
   setRowRef: (el: HTMLDivElement | null) => void;
 }) {
   const { t, locale } = useI18n();
@@ -467,7 +464,7 @@ function InlineTaskRow({
       <div
         ref={setRowRef}
         className={`gt-task-row${depth === 1 ? " is-subtask" : ""}${row.isLastChild ? " is-last-subtask" : ""}${expanded ? " is-expanded" : ""}${isDraggingSelf ? " is-dragging" : ""}${isDropParentTarget ? " is-nest-target" : ""}`}
-        onPointerDown={(e) => onStartDrag(e, false)}
+        onPointerDown={(e) => onStartDrag(e)}
         onClick={(e) => {
           const targetEl = e.target as HTMLElement;
           if (targetEl.closest("button, [data-no-expand='true']")) return;
@@ -488,36 +485,6 @@ function InlineTaskRow({
         }}
         tabIndex={0}
       >
-        <button
-          type="button"
-          className="gt-drag-grip"
-          aria-label={t("Drag to reorder or drag right to make subtask")}
-          onPointerDown={(e) => onStartDrag(e, true)}
-        >
-          <GripVertical size={13} />
-        </button>
-
-        {depth === 0 ? (
-          activeChildCount > 0 ? (
-            <button
-              type="button"
-              className="gt-collapse-btn"
-              data-no-drag="true"
-              aria-label={row.isCollapsed ? t("Expand subtasks") : t("Collapse subtasks")}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleCollapse();
-              }}
-            >
-              {row.isCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-            </button>
-          ) : null
-        ) : (
-          <span className="gt-subtask-connector" aria-hidden="true">
-            <CornerDownRight size={11} />
-          </span>
-        )}
-
         <button
           type="button"
           className="gt-check-circle"
@@ -553,9 +520,22 @@ function InlineTaskRow({
                   }}
                 />
                 {row.totalChildCount > 0 && (
-                  <span className="gt-subtask-badge" title={t("Subtask")}>
-                    {row.completedChildCount}/{row.totalChildCount}
-                  </span>
+                  <button
+                    type="button"
+                    className="gt-subtask-badge-btn"
+                    data-no-drag="true"
+                    aria-label={row.isCollapsed ? t("Expand subtasks") : t("Collapse subtasks")}
+                    title={row.isCollapsed ? t("Expand subtasks") : t("Collapse subtasks")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleCollapse();
+                    }}
+                  >
+                    <span>
+                      {row.completedChildCount}/{row.totalChildCount}
+                    </span>
+                    {row.isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                  </button>
                 )}
               </div>
 
@@ -628,9 +608,22 @@ function InlineTaskRow({
               <div className="gt-task-head-line">
                 <span className="gt-task-title">{task.title}</span>
                 {row.totalChildCount > 0 && (
-                  <span className="gt-subtask-badge" title={t("Subtask")}>
-                    {row.completedChildCount}/{row.totalChildCount}
-                  </span>
+                  <button
+                    type="button"
+                    className="gt-subtask-badge-btn"
+                    data-no-drag="true"
+                    aria-label={row.isCollapsed ? t("Expand subtasks") : t("Collapse subtasks")}
+                    title={row.isCollapsed ? t("Expand subtasks") : t("Collapse subtasks")}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleCollapse();
+                    }}
+                  >
+                    <span>
+                      {row.completedChildCount}/{row.totalChildCount}
+                    </span>
+                    {row.isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                  </button>
                 )}
               </div>
               {task.notes && <div className="gt-task-notes-preview">{task.notes}</div>}
@@ -1205,10 +1198,10 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
         }
       }
 
-      const indentThresholdX = bodyRect.left + 58 * scale;
+      const indentThresholdX = bodyRect.left + 44 * scale;
       const indented =
         drag.clientX >= indentThresholdX ||
-        (hoveredListId === drag.sourceListId && drag.clientX - drag.startX >= 28 * scale);
+        (hoveredListId === drag.sourceListId && drag.clientX - drag.startX >= 24 * scale);
 
       const draggedActiveTasks =
         hoveredListId === drag.sourceListId
@@ -1348,15 +1341,11 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
     return undefined;
   }, [activeDrag?.active]);
 
-  const startRowDrag = (e: React.PointerEvent<HTMLElement>, row: FlatTaskRow, force = false) => {
+  const startRowDrag = (e: React.PointerEvent<HTMLElement>, row: FlatTaskRow) => {
     if (e.button !== 0 || searchQuery.trim() !== "") return;
     const target = e.target as HTMLElement;
-    if (!force && target.closest("button, input, textarea, a, select, [data-no-drag='true']")) {
+    if (target.closest("button, input, textarea, a, select, [data-no-drag='true']")) {
       return;
-    }
-    if (force) {
-      e.preventDefault();
-      e.stopPropagation();
     }
     const activeChildrenCount = bootstrap.tasks.filter(
       (t) => t.parentId === row.task.id && t.status !== "completed",
@@ -1863,7 +1852,6 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
                             row={row}
                             expanded={expandedTaskId === row.task.id}
                             focusField={expandedTaskId === row.task.id ? expandedFocusField : null}
-                            activeChildCount={activeChildCount}
                             isDraggingSelf={isDraggingSelf}
                             isDropParentTarget={isDropParentTarget}
                             canIndent={canIndent}
@@ -1899,7 +1887,7 @@ export default function TasksView({ backend }: { backend: TasksBackend }) {
                               })
                             }
                             onDelete={() => void handleDeleteTask(row.task.id)}
-                            onStartDrag={(e, force) => startRowDrag(e, row, force)}
+                            onStartDrag={(e) => startRowDrag(e, row)}
                             setRowRef={(el) => {
                               if (el) rowRefs.current.set(row.task.id, el);
                               else rowRefs.current.delete(row.task.id);

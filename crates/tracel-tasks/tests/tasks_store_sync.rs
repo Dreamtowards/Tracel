@@ -192,9 +192,12 @@ fn google_tasks_sync_pulls_lists_and_parent_child_tasks_and_pushes_moves() {
             let body = if first_line.starts_with("GET /users/@me/lists") {
                 r#"{"items":[{"id":"glist-1","title":"Inbox","updated":"2026-12-09T10:00:00.000Z"}]}"#
             } else if first_line.starts_with("GET /lists/glist-1/tasks") {
+                assert!(first_line.contains("showCompleted=true"));
+                assert!(first_line.contains("showHidden=true"));
                 r#"{"items":[
                     {"id":"gtask-parent","title":"Plan trip","position":"00000000000000000001","status":"needsAction","due":"2026-12-15T00:00:00.000Z","updated":"2026-12-09T10:00:00.000Z"},
-                    {"id":"gtask-child","title":"Book flight","parent":"gtask-parent","position":"00000000000000000001","status":"needsAction","updated":"2026-12-09T10:00:00.000Z"}
+                    {"id":"gtask-child","title":"Book flight","parent":"gtask-parent","position":"00000000000000000001","status":"needsAction","updated":"2026-12-09T10:00:00.000Z"},
+                    {"id":"gtask-done-hidden","title":"Past completed task","position":"00000000000000000002","status":"completed","hidden":true,"completed":"2026-12-08T10:00:00.000Z","updated":"2026-12-08T10:00:00.000Z"}
                 ]}"#
             } else if first_line.starts_with("POST /lists/glist-1/tasks/gtask-child/move") {
                 r#"{"id":"gtask-child","title":"Book flight","position":"00000000000000000002","status":"needsAction","updated":"2026-12-09T10:05:00.000Z"}"#
@@ -222,9 +225,11 @@ fn google_tasks_sync_pulls_lists_and_parent_child_tasks_and_pushes_moves() {
     let glist = boot.lists.iter().find(|l| l.external_id == "glist-1").unwrap();
     let parent = boot.tasks.iter().find(|t| t.external_id.as_deref() == Some("gtask-parent")).unwrap();
     let child = boot.tasks.iter().find(|t| t.external_id.as_deref() == Some("gtask-child")).unwrap();
+    let done_hidden = boot.tasks.iter().find(|t| t.external_id.as_deref() == Some("gtask-done-hidden")).unwrap();
     assert_eq!(child.parent_id.as_deref(), Some(parent.id.as_str()));
     assert_eq!(parent.due_date.as_deref(), Some("2026-12-15"));
     assert_eq!(parent.status, STATUS_NEEDS_ACTION);
+    assert_eq!(done_hidden.status, STATUS_COMPLETED);
 
     // Promote child to root after parent locally, then sync to flush move outbox.
     store
