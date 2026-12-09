@@ -1727,6 +1727,20 @@
 .cal-scope-option:hover {
   background: var(--fill-hover);
 }
+.cal-scope-option.is-following {
+  color: #e4bc84;
+  background: rgba(201, 152, 78, 0.16);
+}
+.cal-scope-option.is-following:hover {
+  background: rgba(201, 152, 78, 0.26);
+}
+.cal-scope-option.is-all {
+  color: #e58e82;
+  background: rgba(213, 88, 77, 0.16);
+}
+.cal-scope-option.is-all:hover {
+  background: rgba(213, 88, 77, 0.28);
+}
 
 .cal-oauth-configured {
   display: flex;

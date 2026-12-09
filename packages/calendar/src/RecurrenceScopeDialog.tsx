@@ -45,10 +45,10 @@ export function RecurrenceScopeDialog({
         <button type="button" className="cal-scope-option" onClick={() => onChoose("this")}>
           {t("This event")}
         </button>
-        <button type="button" className="cal-scope-option" onClick={() => onChoose("following")}>
+        <button type="button" className="cal-scope-option is-following" onClick={() => onChoose("following")}>
           {t("This and following events")}
         </button>
-        <button type="button" className="cal-scope-option" onClick={() => onChoose("all")}>
+        <button type="button" className="cal-scope-option is-all" onClick={() => onChoose("all")}>
           {t("All events")}
         </button>
       </div>
