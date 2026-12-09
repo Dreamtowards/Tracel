@@ -804,8 +804,10 @@ export function TimeGrid({
                       className={`cal-day-head${isToday ? " is-today" : ""}`}
                       onClick={() => onSelectDateKey(dateKey)}
                     >
-                      <span className="cal-day-weekday">{weekday}</span>
-                      <span className="cal-day-num">{p.day}</span>
+                      <span className="cal-day-label">
+                        <span className="cal-day-weekday">{weekday}</span>
+                        <span className="cal-day-num">{p.day}</span>
+                      </span>
                     </button>
                   );
                 })}

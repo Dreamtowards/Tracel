@@ -720,16 +720,29 @@
 }
 
 .cal-day-head {
+  container: cal-day / inline-size;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 36px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
   border: 0;
   border-right: 1px solid var(--border-hairline);
   background: transparent;
   color: var(--text-secondary, #b4b4be);
   font-size: 12px;
+}
+.cal-day-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.cal-day-weekday {
+  white-space: nowrap;
 }
 .cal-day-head:last-child {
   border-right: 0;
@@ -1870,13 +1883,11 @@
   }
 }
 
-@container calendar-grid (max-width: 580px) {
-  .cal-scroll-area[data-multiple-days] .cal-day-head {
+@container cal-day (max-width: 72px) {
+  .cal-day-label {
     flex-direction: column;
-    gap: 0;
-    height: 42px;
-    min-width: 0;
-    padding-inline: 0;
+    gap: 1px;
+    padding-block: 3px;
     line-height: 1;
   }
 }
