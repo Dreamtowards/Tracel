@@ -633,6 +633,13 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   margin-top: 3px;
   color: var(--tx-label-muted, #77878f);
 }
+.tx-apps-overflow {
+  display: inline-block;
+  margin-inline-start: 6px;
+  color: var(--tx-label-muted, #91a0a7);
+  font-size: 10px;
+  white-space: nowrap;
+}
 .tx-track-label button > i {
   width: 5px;
   height: 5px;

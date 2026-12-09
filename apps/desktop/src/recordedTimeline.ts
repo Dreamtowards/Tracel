@@ -1,5 +1,5 @@
 import type { Capture, MetricKey, MetricSample, MediaInterval } from "@tracel/timeline/model";
-import { gpuDisplayNames, gpuIdentity, isGpuFallbackName, type GpuDisplayOptions } from "./gpuNames";
+import { gpuDisplayNames, gpuEngineColor, gpuIdentity, isGpuFallbackName, type GpuDisplayOptions } from "./gpuNames";
 import type { StoredObservation, ObservedProcess, StateIntervals } from "./native";
 import { inheritMetricIndex } from "@tracel/timeline/metric-index";
 import { getLocalTimeZone, localDayEndMs, localDayStartMs, utcMsToDateKey } from "@tracel/timeline/time-zone";
@@ -33,16 +33,15 @@ export function recordedRangeCapture({ startMs, endMs }: { startMs: number; endM
     gpus.set(gpuIdentity(gpu.id),device);
   }
   const gpuKey = (id: string, field: string): MetricKey => `gpu:${gpuIdentity(id)}:${field}`;
-  const engineColors = ["#54bdd6", "#ae9bdd", "#83bc68", "#d783c3", "#5485df", "#d4ab72"];
   const hasBattery = samples.some(({sample}) => sample.battery?.present === true);
   const hasPower = samples.some(({sample}) => sample.battery?.pluggedIn != null);
   for (const [id, device] of gpus) {
     const total = gpuKey(id,"total"), dedicated = gpuKey(id,"dedicated"), shared = gpuKey(id,"shared");
     const engines = [...device.engines].sort(([a],[b]) => a.localeCompare(b,undefined,{numeric:true}));
     metricOverrides[total] = { name: "GPU utilization", color: "#d4ab72", max: 100, unit: "%" };
-    const details = engines.map(([engine,name],index) => {
+    const details = engines.map(([engine,name]) => {
       const key = gpuKey(id,`engine:${engine}`);
-      metricOverrides[key] = { name, color: engineColors[index % engineColors.length], max: 100, unit: "%" };
+      metricOverrides[key] = { name, color: gpuEngineColor(engine), max: 100, unit: "%" };
       return key;
     });
     metricOverrides[dedicated] = { name: "Dedicated GPU memory", color: "#5485df", unit: "GiB", max: 1 };

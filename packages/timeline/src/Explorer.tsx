@@ -54,6 +54,7 @@ import {
   overlap,
 } from "./model";
 import { Timeline, type TimelinePalette } from "./Timeline";
+import type { LiveGpuSnapshot } from "./liveGpuTimeline";
 import { OverviewViewport } from "./OverviewViewport";
 import { overviewPath } from "./overview";
 import { RecordedOverview } from "./RecordedOverview";
@@ -113,12 +114,14 @@ export default function Explorer({
   renderAppIcon,
   renderTrackHeaders,
   hiddenSources,
+  liveGpu,
   history,
   timeZone,
 }: {
   history?: HistoryControls;
   timeZone?: string;
   hiddenSources?: readonly TrackSource[];
+  liveGpu?: LiveGpuSnapshot | null;
   provider: DataProvider;
   categories?: CategoryConfig;
   /** Host-owned context menu for the label column, without native/shared dependencies. */
@@ -656,6 +659,7 @@ export default function Explorer({
                 appearance={appearance}
                 palette={palette}
                 hiddenSources={hiddenSources}
+                liveGpu={liveGpu}
                 onView={changeView}
                 onSelect={(range) => { setSelection(range); if (range) setFollow(false); }}
                 onFocus={setFocus}

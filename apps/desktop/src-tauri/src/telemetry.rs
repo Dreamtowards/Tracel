@@ -62,6 +62,13 @@ pub struct IslandStatus {
     latest: Option<SystemObservation>,
 }
 
+fn history_sample(mut sample: SystemObservation) -> SystemObservation {
+    for gpu in sample.gpus.iter_mut().flatten() {
+        gpu.engines = Vec::new();
+    }
+    sample
+}
+
 impl Telemetry {
     /// Read the existing in-memory snapshot without database metadata I/O or new sampling.
     pub fn island_status(&self) -> IslandStatus {
@@ -173,6 +180,7 @@ impl Telemetry {
                             inner.samples.pop_front();
                         }
                         inner.latest = Some(sample.clone());
+                        let sample = history_sample(sample);
                         inner.samples.push_back(sample.clone());
                         drop(inner);
                         let saved = store.as_mut().map(|store| store.append(&[sample]));
@@ -303,6 +311,29 @@ impl Drop for Telemetry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_engines_are_only_kept_in_the_live_snapshot() {
+        let gpus = serde_json::from_value(serde_json::json!([{
+            "id": "gpu-a",
+            "name": "GPU A",
+            "utilizationPercent": 24.0,
+            "dedicatedUsedBytes": 1024,
+            "engines": [{ "id": "0", "name": "3D #0", "utilizationPercent": 24.0 }]
+        }]))
+        .unwrap();
+        let live = SystemObservation {
+            gpus: Some(gpus),
+            ..Default::default()
+        };
+        let history = history_sample(live.clone());
+        let gpu = &history.gpus.unwrap()[0];
+        assert!(gpu.engines.is_empty());
+        assert_eq!(gpu.utilization_percent, Some(24.0));
+        assert_eq!(gpu.dedicated_used_bytes, Some(1024));
+        assert_eq!(live.gpus.unwrap()[0].engines.len(), 1);
+    }
+
     #[test]
     fn failed_preference_write_does_not_enable_collection() {
         let folder = std::env::temp_dir().join(format!(

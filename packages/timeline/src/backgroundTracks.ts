@@ -1,7 +1,7 @@
 import { intervalIndex } from "./intervalIndex";
 import type { Application, BackgroundLifetime } from "./model";
 
-const maxBackgroundTracks = 20;
+const maxBackgroundTracks = 50;
 
 export function backgroundTracks(apps: Application[], lifetimes: BackgroundLifetime[]) {
   const groups = new Map<string, { intervals: BackgroundLifetime[]; duration: number }>();

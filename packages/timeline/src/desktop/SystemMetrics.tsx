@@ -1,5 +1,5 @@
 import { usePlatform } from "./platform";
-import { gpuDisplayNames, gpuIdentity, type GpuDisplayOptions } from "./gpuNames";
+import { gpuDisplayNames, gpuEngineColor, gpuIdentity, type GpuDisplayOptions } from "./gpuNames";
 import { useI18n, type Locale } from "@tracel/timeline";
 import { Button } from "./components/ui/Button";
 import { useState } from "react";
@@ -31,7 +31,6 @@ function MetricChart({ history, field, second, max, color, label }: { history: S
   if (second) series.push({ label: second, color: "#a0a0ab", dashed: true, value: (sample) => sample[second] });
   return <SeriesChart history={history} series={series} max={max} label={label ?? (field === "cpuPercent" ? "CPU" : "RAM")} />;
 }
-const engineColors = ["#54bdd6", "#ae9bdd", "#83bc68", "#d783c3", "#5485df", "#d4ab72"];
 
 function rate(value: number | null | undefined): string {
   if (value == null) return "—";
@@ -101,14 +100,12 @@ export default function SystemMetrics({ status, history, error, onSettings, gpuO
       {Array.from(gpuDevices.values()).map((device) => {
         const current = settings?.enabled && settings.gpu ? latest?.gpus?.find((gpu)=>gpuIdentity(gpu.id)===device.id) : undefined;
         const read = (sample: SystemObservation) => sample.gpus?.find((gpu)=>gpuIdentity(gpu.id)===device.id);
-        const engines = new Map<string,string>();
-        for (const point of hardwareHistory) for (const engine of read(point)?.engines ?? []) engines.set(engine.id,engine.name);
-        const series: ChartSeries[] = [{label:"GPU utilization",color:"#d4ab72",value:(sample)=>read(sample)?.utilizationPercent}, ...Array.from(engines,([id,label],index)=>({label,color:engineColors[index%engineColors.length],value:(sample: SystemObservation)=>read(sample)?.engines.find((engine)=>engine.id===id)?.utilizationPercent}))];
+        const series: ChartSeries[] = [{label:"GPU utilization",color:"#d4ab72",value:(sample)=>read(sample)?.utilizationPercent}];
         const memoryMax = Math.max(1024**3,...hardwareHistory.flatMap((point)=>[read(point)?.dedicatedUsedBytes ?? 0,read(point)?.sharedUsedBytes ?? 0]));
         return <section className="settings-card" key={device.id}><h2>{gpuNames.get(device.id)}</h2><div className="metrics-value">{current?.utilizationPercent?.toFixed(1) ?? "—"}<small>%</small></div>
           <p>{t("Busiest engine · expand GPU on Timeline for individual engines")}</p>
           <SeriesChart history={hardwareHistory} series={series} max={100} label={gpuNames.get(device.id) ?? "GPU"} />
-          <dl className="metrics-engine-list">{series.map((item,index)=><div key={item.label}><dt><i style={{background:item.color}} />{t(item.label)}</dt><dd>{index===0 ? current?.utilizationPercent?.toFixed(1) ?? "—" : current?.engines.find((engine)=>engine.name===item.label)?.utilizationPercent.toFixed(1) ?? "—"}%</dd></div>)}</dl>
+          {!!current?.engines.length && <dl className="metrics-engine-list">{current.engines.map((engine)=><div key={engine.id}><dt><i style={{background:gpuEngineColor(engine.id)}} />{engine.name}</dt><dd>{engine.utilizationPercent.toFixed(1)}%</dd></div>)}</dl>}
           <div className="metrics-duplex"><div><small>{t("Dedicated GPU memory")}</small><strong>{current?.dedicatedUsedBytes == null ? "—" : (current.dedicatedUsedBytes/1024**3).toFixed(2)} GiB</strong></div><div><small>{t("Shared GPU memory")}</small><strong>{current?.sharedUsedBytes == null ? "—" : (current.sharedUsedBytes/1024**3).toFixed(2)} GiB</strong></div></div>
           <p>{t("Dedicated / shared · solid / dashed")}</p><SeriesChart history={hardwareHistory} series={[{label:"Dedicated GPU memory",color:"#5485df",value:(sample)=>read(sample)?.dedicatedUsedBytes},{label:"Shared GPU memory",color:"#ae9bdd",dashed:true,value:(sample)=>read(sample)?.sharedUsedBytes}]} max={memoryMax} label="GPU memory" />
         </section>;

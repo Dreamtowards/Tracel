@@ -25,7 +25,7 @@ export const desktopPlatform: PlatformServices = {
     const samples = await native.getSystemHistory();
     const path = await save({ title, defaultPath: "tracel-system-metrics.json", filters: [{ name: "JSON", extensions: ["json"] }] });
     if (!path) return null;
-    await writeTextFile(path, JSON.stringify({ source: "Tracel native system metrics", timestampUnit: "UTC Unix milliseconds", cpuUnit: "percent", memoryUnit: "bytes", networkUnit: "bytes per second", diskUnit: "bytes per second", audioUnit: "percent peak amplitude", audioInputUnit: "percent input peak amplitude", gpuUnit: "percent per engine; overall busiest engine", gpuMemoryUnit: "bytes", cpuFrequencyUnit: "Windows-reported MHz", batteryUnit: "percent; nullable power state booleans", mediaSource: "Windows SMTC", nominalPeriodMs: 2000, samples }, null, 2));
+    await writeTextFile(path, JSON.stringify({ source: "Tracel native system metrics", timestampUnit: "UTC Unix milliseconds", cpuUnit: "percent", memoryUnit: "bytes", networkUnit: "bytes per second", diskUnit: "bytes per second", audioUnit: "percent peak amplitude", audioInputUnit: "percent input peak amplitude", gpuUnit: "percent of busiest engine per adapter", gpuMemoryUnit: "bytes", cpuFrequencyUnit: "Windows-reported MHz", batteryUnit: "percent; nullable power state booleans", mediaSource: "Windows SMTC", nominalPeriodMs: 2000, samples }, null, 2));
     return samples.length;
   },
 };

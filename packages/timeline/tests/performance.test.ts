@@ -4,8 +4,9 @@ import { inheritMetricIndex, metricSamples, metricSeries } from "../src/metricIn
 import { frameQueue } from "../src/frameQueue";
 import { intervalIndex } from "../src/intervalIndex";
 import { backgroundTracks } from "../src/backgroundTracks";
+import { projectLiveGpuTimeline, updateLiveGpuHistory, type LiveGpuHistory } from "../src/liveGpuTimeline";
 import { analyze } from "../src/analytics";
-import { sampleEnd, type Capture, type MetricKey, type MetricSample } from "../src/model";
+import { getMetricInfo, metricAt, sampleEnd, type Capture, type MetricKey, type MetricSample } from "../src/model";
 
 function capture(metrics: MetricSample[], samplePeriod = 2): Capture {
   return { epoch: "2026-10-18T00:00:00Z", bounds: { start: 0, end: 86400 }, samplePeriod,
@@ -22,10 +23,62 @@ test("Apps preview and expanded rows share a bounded list ranked by presence dur
   lifetimes.push({ appId: apps[0].id, start: 4000, end: 8000 });
   const shown = backgroundTracks(apps, lifetimes);
   assert.equal(shown.total, 3000);
-  assert.deepEqual(shown.apps, [apps[0], ...apps.slice(-20, -1).reverse()]);
+  assert.deepEqual(shown.apps, [apps[0], ...apps.slice(-50, -1).reverse()]);
   assert.deepEqual([...shown.intervals.keys()], shown.apps.map(app => app.id));
   assert.equal(shown.intervals.get(apps[0].id)?.at(3999), undefined);
   assert.equal(shown.intervals.get(apps[0].id)?.at(4000), lifetimes.at(-1));
+  const fits = backgroundTracks(apps, lifetimes.slice(0, 50));
+  assert.equal(fits.total, fits.apps.length);
+  assert.equal(fits.apps.length, 50);
+});
+
+function gpuSnapshot(capturedAtMs: number, intervalStartMs: number | null, utilizationPercent: number) {
+  return { capturedAtMs, intervalStartMs, gpus: [{
+    id: "GPU-A", name: "GPU A", utilizationPercent, dedicatedUsedBytes: null, sharedUsedBytes: null,
+    engines: [{ id: "0", name: "3D #0", utilizationPercent }, { id: "1", name: "Copy #1", utilizationPercent: 18 }],
+  }] };
+}
+
+test("live GPU tracks align to the archive axis, preserve gaps and leave archived metrics untouched", () => {
+  const archived: Capture = { ...capture([]), metricEnd: 1, detailLevel: "aggregate" };
+  const origin = Date.parse(archived.epoch);
+  const first = gpuSnapshot(origin + 2000, origin, 0);
+  const duplicate = updateLiveGpuHistory(new Map(), first, ["gpu-a"], origin + 2000);
+  assert.equal(updateLiveGpuHistory(duplicate, first, ["gpu-a"], origin + 2100), duplicate);
+  const warmup = gpuSnapshot(origin + 6000, null, 99);
+  const gap = updateLiveGpuHistory(duplicate, warmup, ["gpu-a"], origin + 6000);
+  assert.equal(gap, duplicate);
+  const second = gpuSnapshot(origin + 8000, origin + 6000, 36);
+  const history = updateLiveGpuHistory(gap, second, ["gpu-a"], origin + 8000);
+  const live = projectLiveGpuTimeline(history, archived);
+  const key = "gpu:gpu-a:engine:0";
+  assert.deepEqual(live.details.get("gpu-a"), [key, "gpu:gpu-a:engine:1"]);
+  assert.equal(getMetricInfo(live.data, key).name, "3D #0");
+  assert.equal(getMetricInfo(live.data, key).color, "#54bdd6");
+  assert.equal(getMetricInfo(live.data, "gpu:gpu-a:engine:1").color, "#ae9bdd");
+  assert.equal(metricAt(live.data, 1, key), 0);
+  assert.equal(metricAt(live.data, 5, key), null);
+  assert.equal(metricAt(live.data, 7, key), 36);
+  assert.equal(metricAt(archived, 7, key), null);
+  assert.deepEqual(archived.metrics, []);
+});
+
+test("live GPU buffers reject stale and future samples, stay bounded, and clear on collapse", () => {
+  const empty: LiveGpuHistory = new Map();
+  const first = gpuSnapshot(2000, 0, 22);
+  assert.equal(updateLiveGpuHistory(empty, first, ["gpu-a"], 10_000), empty);
+  assert.equal(updateLiveGpuHistory(empty, first, ["gpu-a"], 1999), empty);
+  assert.equal(updateLiveGpuHistory(empty, first, ["gpu-b"], 2000), empty);
+  let history = empty;
+  for (let end = 1000; end <= 200_000; end += 1000) {
+    history = updateLiveGpuHistory(history, gpuSnapshot(end, end - 1000, 12), ["gpu-a"], end);
+  }
+  assert.equal(history.get("gpu-a")?.length, 150);
+  const latest = gpuSnapshot(200_000, 199_000, 12);
+  const collapsed = updateLiveGpuHistory(history, latest, [], 200_000);
+  assert.equal(collapsed.size, 0);
+  assert.equal(updateLiveGpuHistory(collapsed, latest, ["gpu-a"], 200_000).get("gpu-a")?.length, 1);
+  assert.equal(updateLiveGpuHistory(history, latest, ["gpu-a"], 501_000).size, 0);
 });
 
 test("interval lookup keeps overlapping activities and matches half-open painting and hover", () => {

@@ -10,6 +10,7 @@ import { CurrentTimeLine } from "./CurrentTimeLine";
 import { placeMarkerLabels } from "./markerLabels";
 import { foregroundAppIntervals } from "./foreground";
 import { backgroundTracks } from "./backgroundTracks";
+import { projectLiveGpuTimeline, updateLiveGpuHistory, type LiveGpuHistory, type LiveGpuSnapshot } from "./liveGpuTimeline";
 import { intervalIndex } from "./intervalIndex";
 import { metricSamples } from "./metricIndex";
 import { frameQueue } from "./frameQueue";
@@ -47,6 +48,8 @@ type Track = {
   details?: MetricKey[];
   appId?: string;
   group?: string;
+  liveGpuDetails?: boolean;
+  liveGpuMetric?: boolean;
 };
 export type TimelinePalette = {
   background: string; grid: string; divider: string; group: string; focus: string; selection: string;
@@ -67,6 +70,7 @@ type Props = {
   showWeekDividers?: boolean;
   showAxisWeekdays?: boolean;
   hiddenSources?: readonly TrackSource[];
+  liveGpu?: LiveGpuSnapshot | null;
   data: Capture;
   view: Range;
   selection: Range | null;
@@ -99,6 +103,7 @@ export function Timeline({
   showWeekDividers = false,
   showAxisWeekdays = false,
   hiddenSources = noHiddenSources,
+  liveGpu,
   data,
   view,
   selection,
@@ -150,6 +155,15 @@ export function Timeline({
   const activity = useMemo(() => intervalIndex(data.activity), [data.activity]);
   const idle = useMemo(() => intervalIndex(data.afk), [data.afk]);
   const media = useMemo(() => intervalIndex(data.media), [data.media]);
+  const hasLiveGpu = liveGpu !== undefined;
+  const expandedGpuIds = useMemo(() => hasLiveGpu && !closed.includes("performance") && !isTrackHidden("gpu", hiddenSources)
+    ? expanded.filter(id => id.startsWith("adapter:")).map(id => id.slice("adapter:".length)) : [], [expanded, closed, hiddenSources, hasLiveGpu]);
+  const [liveGpuHistory, setLiveGpuHistory] = useState<LiveGpuHistory>(() => new Map());
+  useEffect(() => {
+    const now = Date.now();
+    setLiveGpuHistory(previous => updateLiveGpuHistory(previous, liveGpu, expandedGpuIds, now));
+  }, [liveGpu, expandedGpuIds]);
+  const liveGpuTimeline = useMemo(() => projectLiveGpuTimeline(liveGpuHistory, data), [liveGpuHistory, data]);
   const tracks = useMemo(() => {
     let all: Track[] = [
       {
@@ -180,7 +194,7 @@ export function Timeline({
         id: "background",
         name: "Apps",
         subtitle: data.kind === "recorded" ? "Apps with desktop windows" : "Running applications",
-        height: 20 + appearance.padding * 2,
+        height: Math.max(20, presenceApps.length) + appearance.padding * 2,
         kind: "background",
       });
       if (expanded.includes("background"))
@@ -277,11 +291,20 @@ export function Timeline({
       );
     if (!closed.includes("performance")) {
       for (const track of data.metricTracks ?? []) {
-        const row: Track = { ...track, kind: "metric", height: 56 };
+        const gpuAdapterId = hasLiveGpu && track.id.startsWith("adapter:") ? track.id.slice("adapter:".length) : undefined;
+        const row: Track = { ...track, kind: "metric", height: 56, liveGpuDetails: gpuAdapterId !== undefined };
         const index = track.after ? all.findIndex((r) => r.id === track.after) + 1 : all.findIndex((r) => r.id === "sound");
         all.splice(index > 0 ? index : all.length, 0, row);
-        if (track.details?.length && expanded.includes(track.id)) {
-          const parent = all.indexOf(row);
+        if (!expanded.includes(track.id)) continue;
+        const parent = all.indexOf(row);
+        if (gpuAdapterId !== undefined) {
+          const keys = liveGpuTimeline.details.get(gpuAdapterId) ?? [];
+          if (!keys.length) row.subtitle = "Live GPU engine readings unavailable";
+          all.splice(parent + 1, 0, ...keys.map((key): Track => ({
+            id: `${track.id}:live:${key}`, name: getMetricInfo(liveGpuTimeline.data, key).name,
+            kind: "metric", keys: [key], height: 44, subtitle: "Live only", liveGpuMetric: true,
+          })));
+        } else if (track.details?.length) {
           all.splice(parent + 1, 0, ...track.details.map((key): Track => ({ id: `${track.id}:${key}`, name: getMetricInfo(data,key).name, keys: [key], kind: "metric", height: 44, subtitle: "0 – 100%" })));
         }
       }
@@ -301,7 +324,7 @@ export function Timeline({
       y += height;
       return row;
     });
-  }, [closed, expanded, heights, data, appearance, presenceApps, hiddenSources]);
+  }, [closed, expanded, heights, data, appearance, presenceApps, hiddenSources, hasLiveGpu, liveGpuTimeline]);
   const totalHeight = tracks.reduce((s, t) => s + t.height, 32);
   const paintTop = Math.min(totalHeight - 1, Math.max(0, viewport.top - 64));
   const paintEnd = Math.min(totalHeight, Math.max(paintTop + 1, viewport.bottom + 64));
@@ -585,17 +608,18 @@ export function Timeline({
             );
           }
         if (row.kind === "metric") {
+          const metricData = row.liveGpuMetric ? liveGpuTimeline.data : data;
           for (const [keyIndex, key] of row.keys!.entries()) {
-            const info = getMetricInfo(data,key);
+            const info = getMetricInfo(metricData,key);
             const top = y + Math.max(3, pad),
               bottom = y + height - Math.max(2, pad),
               h = bottom - top;
             // One time-weighted value per pixel; the fill and outline use the same curve.
             const totals = new Float64Array(Math.ceil(width)), weights = new Float64Array(totals.length);
             let gapWeights: Float64Array | undefined;
-            for (const sample of metricSamples(data, key, view)) {
+            for (const sample of metricSamples(metricData, key, view)) {
               const value = sample.values?.[key];
-              const end = sampleEnd(sample, data.samplePeriod);
+              const end = sampleEnd(sample, metricData.samplePeriod);
               if (end <= view.start || value == null || !Number.isFinite(value)) continue;
               const startX = x(sample.time), endX = x(end);
               const left = Math.max(0, Math.floor(startX)),
@@ -667,14 +691,14 @@ export function Timeline({
             }
             ctx.setLineDash([]);
           }
-          const scale = getMetricInfo(data, row.keys![0]);
+          const scale = getMetricInfo(metricData, row.keys![0]);
           ctx.font = '9px "Segoe UI", "Microsoft YaHei UI", sans-serif';
           ctx.textAlign = "right";
           ctx.fillStyle = palette.muted ?? "#839198";
           const scaleLabel=scale.boolean ? t("Yes / No") : `${Number(scale.max.toFixed(2))} ${scale.unit}`;
           ctx.fillText(scaleLabel, width - 7, y + 13);
           ctx.textAlign = "left";
-          const visibleMarkers=(data.metricMarkers??[]).filter(marker=>row.keys?.includes(marker.key) && marker.time>=view.start && marker.time<view.end);
+          const visibleMarkers=(metricData.metricMarkers??[]).filter(marker=>row.keys?.includes(marker.key) && marker.time>=view.start && marker.time<view.end);
           for (const marker of visibleMarkers) {
             const px = x(marker.time);
             ctx.strokeStyle = marker.kind === "estimated" ? "#a1d0c577" : marker.icon ? markerColors[marker.icon] : marker.kind === "confirmed" ? "#c4c4cf" : "#d4ab72";
@@ -707,7 +731,7 @@ export function Timeline({
     return () => {
       window.removeEventListener("resize", draw);
     };
-  }, [data, view, tracks, width, paintTop, paintHeight, paintEnd, focus, focusIds, appearance, palette, duration, clock, dateLabel, apps, presenceApps, presence, foreground, activity, idle, media, compactMarkerLabels, calendarAxis, timeZone, showWeekDividers, showAxisWeekdays, shortWeekday]);
+  }, [data, liveGpuTimeline, view, tracks, width, paintTop, paintHeight, paintEnd, focus, focusIds, appearance, palette, duration, clock, dateLabel, apps, presenceApps, presence, foreground, activity, idle, media, compactMarkerLabels, calendarAxis, timeZone, showWeekDividers, showAxisWeekdays, shortWeekday]);
 
   useEffect(() => {
     const element = surface.current!;
@@ -770,18 +794,19 @@ export function Timeline({
         timing = intervalTiming(interval);
         lines = [...new Set([event.windowTitle, context?.value].filter(Boolean))].join("\n");
       } else if (row.keys) {
-        const sample = metricSampleAt(data, time, row.keys[0]);
+        const metricData = row.liveGpuMetric ? liveGpuTimeline.data : data;
+        const sample = metricSampleAt(metricData, time, row.keys[0]);
         if (formatMetricSample) timing = sample && !sample.estimated && !sample.interpolation ? `${dateLabel(sample.time)} · ${clock(sample.time, true)} · ${t("Sample")}` : `${dateLabel(time)} · ${clock(time, true)}`;
         lines +=
           "\n" +
           row.keys
             .map((key) => {
-              if (formatMetricSample) return formatMetricSample(key, metricSampleAt(data, time, key));
-              const info = getMetricInfo(data, key), value = metricAt(data, time, key);
-              return `${t(info.name)}: ${value != null ? (info.boolean ? data.detailLevel ? `${(value*100).toFixed(0)}%` : t(value ? "Yes" : "No") : value.toFixed(2) + " " + info.unit) : t("No sample · asleep / capture gap")}`;
+              if (formatMetricSample) return formatMetricSample(key, metricSampleAt(metricData, time, key));
+              const info = getMetricInfo(metricData, key), value = metricAt(metricData, time, key);
+              return `${t(info.name)}: ${value != null ? (info.boolean ? metricData.detailLevel ? `${(value*100).toFixed(0)}%` : t(value ? "Yes" : "No") : value.toFixed(2) + " " + info.unit) : t("No sample · asleep / capture gap")}`;
             })
             .join("\n");
-        const nearby=(data.metricMarkers ?? []).filter(marker=>{
+        const nearby=(metricData.metricMarkers ?? []).filter(marker=>{
           const overLabel = markerLabels.some(label => label.marker.id === marker.id && label.rowId === row.id
             && localY >= label.y && localY <= label.y + 16 && localX >= label.x && localX <= label.x + label.width);
           return row.keys!.includes(marker.key) && marker.time>=view.start && marker.time<view.end && (overLabel || Math.abs(marker.time - time) / (view.end - view.start) * rect.width <= 6);
@@ -822,7 +847,7 @@ export function Timeline({
         timing = intervalTiming(interval);
       }
       else lines += "\n" + t("No foreground activity");
-      if (data.detailLevel) timing = t("Aggregated display · Zoom in for precise intervals. Statistics use original records.");
+      if (data.detailLevel && !row.liveGpuMetric) timing = t("Aggregated display · Zoom in for precise intervals. Statistics use original records.");
       const heading = document.createElement("div");
       heading.className = "tx-tooltip-heading";
       const name = document.createElement("strong");
@@ -885,7 +910,9 @@ export function Timeline({
         <div className="tx-axis-label">
           {t("TRACKS")}{" "}<span>UTC+08:00</span>
         </div>
-        {tracks.map((row) => (
+        {tracks.map((row) => {
+          const expandable = row.kind === "group" || row.id === "foreground" || row.id === "background" || row.liveGpuDetails || !!row.details?.length;
+          return (
           <div
             key={row.id}
             className={`tx-track-label ${row.kind === "group" ? "tx-group" : ""} ${activeMetric && row.keys?.includes(activeMetric) ? "tx-metric-active" : ""}`}
@@ -894,9 +921,7 @@ export function Timeline({
             <button
               aria-pressed={row.keys && onMetricFocus ? activeMetric !== undefined && row.keys.includes(activeMetric) : undefined}
               onClick={() =>
-                row.keys && onMetricFocus ? onMetricFocus(row.keys[0]) : row.kind === "group" ||
-                row.id === "foreground" ||
-                row.id === "background" || !!row.details?.length
+                row.keys && onMetricFocus ? onMetricFocus(row.keys[0]) : expandable
                   ? toggle(row.id, row.kind === "group")
                   : setHeights((h) => {
                       const next = { ...h };
@@ -908,7 +933,7 @@ export function Timeline({
               aria-expanded={
                 row.kind === "group"
                   ? !closed.includes(row.id)
-                  : row.keys && onMetricFocus ? undefined : expanded.includes(row.id)
+                  : (row.keys && onMetricFocus) || !expandable ? undefined : expanded.includes(row.id)
               }
             >
               {row.kind === "group" ? (
@@ -917,7 +942,7 @@ export function Timeline({
                 ) : (
                   <ChevronDown size={12} />
                 )
-              ) : row.id === "foreground" || row.id === "background" || !!row.details?.length ? (
+              ) : expandable ? (
                 expanded.includes(row.id) ? (
                   <ChevronDown size={12} />
                 ) : (
@@ -927,16 +952,15 @@ export function Timeline({
                 <i
                   style={{
                     background: row.keys
-                      ? getMetricInfo(data,row.keys[0]).color
+                      ? getMetricInfo(row.liveGpuMetric ? liveGpuTimeline.data : data,row.keys[0]).color
                       : ((row.appId ? apps.get(row.appId)?.color : undefined) ??
                         "#78868c"),
                   }}
                 />
               )}
               {renderTrackLabel ? renderTrackLabel(row) : <span>
-                {row.id === "background" && presenceCount > presenceApps.length
-                  ? t("Apps ({shown} of {total})", { shown: presenceApps.length, total: presenceCount })
-                  : row.appId ? row.name : t(row.name)}
+                {row.appId ? row.name : t(row.name)}
+                {row.id === "background" && presenceCount > presenceApps.length && <span className="tx-apps-overflow">{t("{count} more", { count: presenceCount - presenceApps.length })}</span>}
                 {row.subtitle && row.height >= 38 && (
                   <small>{t(row.subtitle)}</small>
                 )}
@@ -991,7 +1015,7 @@ export function Timeline({
               </div>
             )}
           </div>
-        ))}
+        ); })}
   </div>;
   return (
     <div className="tx-timeline-scroll">
