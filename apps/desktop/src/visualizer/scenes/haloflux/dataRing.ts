@@ -329,6 +329,10 @@ function pickBlock(h: number): string {
 export class DataRingLayer {
   private slots: RingSlot[] = [];
   ringRot = 0;
+  private ringVelTarget = 0;
+  private ringVel = 0;
+  private elapsed = 0;
+  private lastImpulseAt = -Infinity;
   private rot = {
     from: 0,
     to: 0,
@@ -350,6 +354,10 @@ export class DataRingLayer {
       this.slots.push({ a: a + da / 2, da, hpx, c: null, flash: 0 });
       a += da + gap;
     }
+    this.ringVelTarget = 0;
+    this.ringVel = 0;
+    this.elapsed = 0;
+    this.lastImpulseAt = -Infinity;
     Object.assign(this.rot, { from: 0, to: 0, t: 1, dur: 1, hold: 0 });
   }
 
@@ -359,39 +367,51 @@ export class DataRingLayer {
     });
   }
 
-  triggerMove(params: HalofluxParams) {
+  triggerMove(
+    params: HalofluxParams,
+    bpm: number | null = null,
+    audioMode = false,
+  ) {
     if (this.rot.t < this.rot.dur || this.rot.hold > 0) return;
+    const beatScale = bpm ? clamp(120 / bpm, 0.7, 1.4) : 1;
     const r = rnd();
     let d: number;
     let dur: number;
     let ease: (t: number) => number;
     if (r < 0.22) {
       d = rr(1.1, 2.1);
-      dur = rr(0.7, 1.05);
+      dur = rr(0.7, 1.05) * beatScale;
       ease = easeIO;
     } else if (r < 0.64) {
       d = rr(0.14, 0.48);
-      dur = rr(0.18, 0.38);
+      dur = rr(0.18, 0.38) * beatScale;
       ease = easeOX;
     } else {
       d = rr(0.05, 0.18);
-      dur = rr(0.3, 0.6);
+      dur = rr(0.3, 0.6) * beatScale;
       ease = easeIO;
     }
     if (rnd() < 0.08) d = -d * 0.5;
-    d *= params.ringSpeed;
+    d *= audioMode
+      ? Math.sqrt(Math.max(0.1, params.ringSpeed)) *
+        Math.max(0.2, params.ringAudioDrive)
+      : params.ringSpeed;
+    if (audioMode) {
+      d = clamp(d, -0.75, 0.95);
+    }
+    const baseHold = rr(0.04, 0.4) * params.ringPause * beatScale;
     Object.assign(this.rot, {
       from: this.ringRot,
       to: this.ringRot + d,
       t: 0,
       dur,
       ease,
-      hold: rr(0.04, 0.4) * params.ringPause,
+      hold: audioMode ? Math.max(0.55, baseHold) : baseHold,
     });
   }
 
   onDemoBeat(params: HalofluxParams) {
-    this.triggerMove(params);
+    this.triggerMove(params, 124, false);
     if (this.slots.length === 0) return;
     for (let i = 0; i < Math.round(6 * params.dataFlicker); i++) {
       pick(this.slots).c = null;
@@ -401,16 +421,40 @@ export class DataRingLayer {
     }
   }
 
-  onAudioOnset(onset: number, params: HalofluxParams) {
-    if (onset > 0.35) this.triggerMove(params);
+  onAudioOnset(
+    onset: number,
+    params: HalofluxParams,
+    isDownbeat = false,
+    bpm: number | null = null,
+  ) {
+    const drive = params.ringAudioDrive;
+    if (
+      drive > 0 &&
+      (isDownbeat || onset > 0.28) &&
+      this.elapsed - this.lastImpulseAt >= 0.38
+    ) {
+      const sign = !isDownbeat && rnd() < 0.14 ? -0.6 : 1;
+      const speedScale = Math.sqrt(Math.max(0.1, params.ringSpeed));
+      const impulse =
+        sign *
+        rr(0.08, 0.2) *
+        speedScale *
+        drive *
+        (isDownbeat ? 1.3 : 1);
+      this.ringVelTarget = clamp(this.ringVelTarget + impulse, -0.42, 0.42);
+      this.lastImpulseAt = this.elapsed;
+    }
+    if (isDownbeat || onset > 0.65) {
+      this.triggerMove(params, bpm, true);
+    }
     if (this.slots.length === 0) return;
-    const flickers = Math.round(4 * onset * params.dataFlicker);
+    const flickers = Math.round(4 * Math.max(0.3, onset) * params.dataFlicker);
     for (let i = 0; i < flickers; i++) {
       pick(this.slots).c = null;
     }
-    if (onset > 0.45) {
+    if (isDownbeat || onset > 0.45) {
       for (let i = 0; i < Math.max(1, Math.round(2 * params.dataFlicker)); i++) {
-        pick(this.slots).flash = rr(0.35, 0.75);
+        pick(this.slots).flash = rr(0.35, 0.8);
       }
     }
   }
@@ -428,16 +472,34 @@ export class DataRingLayer {
     if (best && bd < 0.08) best.flash = Math.max(best.flash, 0.8);
   }
 
-  update(dt: number) {
+  update(dtRaw: number, audio: AudioSignalFrame, params: HalofluxParams) {
+    const dt = Number.isFinite(dtRaw) && dtRaw > 0 ? dtRaw : 0;
+    this.elapsed += dt;
+
+    const speedScale = Math.sqrt(Math.max(0.1, params.ringSpeed));
+    const drift = audio.active
+      ? audio.audible
+        ? Math.min(
+            0.14,
+            (0.02 + 0.065 * audio.loudness + 0.035 * audio.levels.mid) *
+              speedScale *
+              params.ringAudioDrive,
+          )
+        : 0.012
+      : 0.02;
+
+    this.ringVelTarget *= Math.exp(-dt * 3.6);
+    this.ringVel += (this.ringVelTarget - this.ringVel) * (1 - Math.exp(-dt * 8));
+
     if (this.rot.t < this.rot.dur) {
+      const prevStep = this.rot.ease(Math.min(1, this.rot.t / this.rot.dur));
       this.rot.t += dt;
-      this.ringRot =
-        this.rot.from +
-        (this.rot.to - this.rot.from) *
-          this.rot.ease(Math.min(1, this.rot.t / this.rot.dur));
+      const nextStep = this.rot.ease(Math.min(1, this.rot.t / this.rot.dur));
+      const deltaRot = (this.rot.to - this.rot.from) * (nextStep - prevStep);
+      this.ringRot += deltaRot + (drift * 0.25 + this.ringVel * 0.4) * dt;
     } else {
       this.rot.hold -= dt;
-      this.ringRot += 0.02 * dt;
+      this.ringRot += (drift + this.ringVel) * dt;
     }
   }
 
@@ -608,11 +670,19 @@ export class DataRingLayer {
       S.arc(0, 0, r, -thV, thV);
       S.stroke();
     };
+    const rimGlowAlpha =
+      0.1 +
+      (audio.audible || !audio.active
+        ? 0.2 * audio.bassPunch * params.audioReact
+        : 0);
+    const rimGlowWidth =
+      3.5 +
+      (audio.audible || !audio.active ? 1.5 * audio.bassPunch : 0);
     arc(R, 1.5, 1);
     arc(R + RB + 3, 0.6, 0.6);
     arc(RO - RB - 3, 0.6, 0.55);
     S.globalCompositeOperation = "lighter";
-    arc(RO, 3.5, 0.1);
+    arc(RO, rimGlowWidth, Math.min(0.65, rimGlowAlpha));
     S.globalCompositeOperation = "source-over";
     arc(RO, 1.3, 0.95);
 

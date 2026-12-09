@@ -109,12 +109,33 @@ class HalofluxInstance implements SceneInstance<HalofluxParams> {
   private updateBeat(dt: number, audio: AudioSignalFrame, params: HalofluxParams) {
     if (!this.geo) return;
     if (audio.active) {
-      if (audio.audible && audio.onset > 0) {
-        this.dataRing.onAudioOnset(audio.onset, params);
-        this.innerWeb.onAudioOnset(audio.onset, this.geo, this.dataRing.ringRot, params);
-        this.outerField.onAudioOnset(audio.onset, this.geo, this.dataRing.ringRot, params);
+      if (audio.audible && (audio.isBeat || audio.onset > 0)) {
+        const strength = Math.max(
+          audio.onset,
+          audio.isDownbeat ? 0.72 : audio.isBeat ? 0.45 : 0,
+        );
+        this.dataRing.onAudioOnset(
+          strength,
+          params,
+          audio.isDownbeat,
+          audio.bpm,
+        );
+        this.innerWeb.onAudioOnset(
+          strength,
+          this.geo,
+          this.dataRing.ringRot,
+          params,
+        );
+        this.outerField.onAudioOnset(
+          strength,
+          this.geo,
+          this.dataRing.ringRot,
+          params,
+        );
       }
-      this.env = audio.audible ? Math.max(audio.mesh, audio.motion * 0.85) : 0;
+      this.env = audio.audible
+        ? Math.max(audio.mesh, audio.motion * 0.85, audio.bassPunch * 0.9)
+        : 0;
       return;
     }
 
@@ -137,7 +158,7 @@ class HalofluxInstance implements SceneInstance<HalofluxParams> {
     dt: number,
     totalTime: number,
     audio: AudioSignalFrame,
-    _media: VisualizerMediaInfo,
+    media: VisualizerMediaInfo,
     params: HalofluxParams,
   ) {
     if (!this.geo) return;
@@ -146,10 +167,11 @@ class HalofluxInstance implements SceneInstance<HalofluxParams> {
     const S = this.ctx2d;
 
     this.updateBeat(dt, audio, params);
-    this.camera.update(dt, params.camera > 0, params.camZoom);
+    this.camera.update(dt, params.camera > 0, params.camZoom, audio, params.beatZoom);
+    this.outerField.updatePalette(S, geo, media.accentRgb, params.coverTint);
     this.outerField.update(dt, totalTime, this.env, audio, geo, this.dataRing.ringRot, params);
     this.innerWeb.update(dt, this.env, audio, geo, this.camera.cam, this.dataRing.ringRot, params);
-    this.dataRing.update(dt);
+    this.dataRing.update(dt, audio, params);
 
     S.setTransform(geo.DPR, 0, 0, geo.DPR, 0, 0);
     S.globalCompositeOperation = "source-over";
@@ -206,7 +228,7 @@ class HalofluxInstance implements SceneInstance<HalofluxParams> {
       S.restore();
     }
 
-    this.post.drawAtmosphere(S, geo, params);
+    this.post.drawAtmosphere(S, geo, params, media.accentRgb, audio.bassPunch);
     this.outerField.drawNear(
       S,
       totalTime,
@@ -227,6 +249,7 @@ class HalofluxInstance implements SceneInstance<HalofluxParams> {
       this.camera.cam,
       this.hasFilter,
       params,
+      audio.bassPunch,
     );
   }
 

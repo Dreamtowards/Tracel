@@ -57,12 +57,25 @@ export default function VisualizerPage() {
   const [uiPrefs, setUiPrefs] = useState(loadUiPrefs);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isIdle, setIsIdle] = useState(false);
+
+  const bpmTextRef = useRef<HTMLSpanElement>(null);
+  const beatDotsRef = useRef<(HTMLSpanElement | null)[]>([]);
+  const lastTrackKeyRef = useRef<string | null>(null);
 
   const audio = useVisualizerAudio(true);
   const media = useMedia(true);
   const track = media.snapshot?.track ?? null;
   const artwork = useArtwork(track?.artwork ?? undefined);
   const lyrics = useLyrics(track);
+
+  useEffect(() => {
+    const nextKey = track?.key ?? null;
+    if (lastTrackKeyRef.current !== null && nextKey !== lastTrackKeyRef.current) {
+      audio.engine.resetBeat();
+    }
+    lastTrackKeyRef.current = nextKey;
+  }, [track?.key, audio.engine]);
 
   const valuesRef = useRef(values);
   valuesRef.current = values;
@@ -112,10 +125,36 @@ export default function VisualizerPage() {
   }, []);
 
   useEffect(() => {
-    const onFs = () => setIsFullscreen(!!document.fullscreenElement);
+    const onFs = () => {
+      const fs = !!document.fullscreenElement;
+      setIsFullscreen(fs);
+      if (!fs) setIsIdle(false);
+    };
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
+
+  useEffect(() => {
+    if (!isFullscreen || consoleOpen) {
+      setIsIdle(false);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      setIsIdle(false);
+      clearTimeout(timer);
+      timer = setTimeout(() => setIsIdle(true), 2500);
+    };
+    arm();
+    const el = rootRef.current;
+    el?.addEventListener("pointermove", arm);
+    el?.addEventListener("pointerdown", arm);
+    return () => {
+      clearTimeout(timer);
+      el?.removeEventListener("pointermove", arm);
+      el?.removeEventListener("pointerdown", arm);
+    };
+  }, [isFullscreen, consoleOpen]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -176,6 +215,7 @@ export default function VisualizerPage() {
     let raf = 0;
     let last = performance.now();
     let totalTime = 0;
+    let lastBpmLabel = "";
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       if (document.hidden) {
@@ -188,6 +228,25 @@ export default function VisualizerPage() {
       const params = valuesRef.current;
       const signal = audio.engine.step(dt, params.audioSense ?? 1.5, now);
       instance.updateAndRender(dt, totalTime, signal, mediaInfoRef.current, params);
+
+      // Update zero-rerender Beat & BPM telemetry pill
+      if (bpmTextRef.current) {
+        const nextBpm = signal.bpm ? `${Math.round(signal.bpm)} BPM` : "-- BPM";
+        if (nextBpm !== lastBpmLabel) {
+          lastBpmLabel = nextBpm;
+          bpmTextRef.current.textContent = nextBpm;
+        }
+      }
+      const beatActive = !signal.active || signal.audible;
+      const pulseGlow = beatActive ? Math.max(0.22, 1 - signal.beatPhase * 0.78) : 0.2;
+      for (let i = 0; i < 4; i++) {
+        const dot = beatDotsRef.current[i];
+        if (!dot) continue;
+        const isCurrent = beatActive && signal.beatIndex === i;
+        dot.classList.toggle("is-active", isCurrent);
+        dot.classList.toggle("is-downbeat", isCurrent && i === 0);
+        dot.style.opacity = isCurrent ? String(pulseGlow.toFixed(2)) : "";
+      }
     };
     raf = requestAnimationFrame(frame);
 
@@ -267,7 +326,10 @@ export default function VisualizerPage() {
   );
 
   return (
-    <div ref={rootRef} className="local-visualizer-page">
+    <div
+      ref={rootRef}
+      className={`local-visualizer-page${isIdle ? " is-idle" : ""}`}
+    >
       <header className="vis-topbar" data-tauri-drag-region>
         <div className="vis-title-group" data-tauri-drag-region>
           <span className="vis-badge" title={audio.error || statusText}>
@@ -282,6 +344,27 @@ export default function VisualizerPage() {
             />
             <span>{statusText}</span>
           </span>
+
+          <div
+            className="vis-beat-pill"
+            aria-label="节拍与 BPM 监测"
+            title="实时检测到的音乐节拍与速度 (BPM)"
+          >
+            <span ref={bpmTextRef} className="vis-bpm">
+              -- BPM
+            </span>
+            <span className="vis-beat-dots" aria-hidden="true">
+              {[0, 1, 2, 3].map((idx) => (
+                <span
+                  key={idx}
+                  ref={(el) => {
+                    beatDotsRef.current[idx] = el;
+                  }}
+                  className="vis-beat-dot"
+                />
+              ))}
+            </span>
+          </div>
         </div>
 
         <div className="vis-controls">
@@ -360,9 +443,12 @@ export default function VisualizerPage() {
       <div ref={stageWrapRef} className="vis-stage-wrap">
         <canvas ref={canvasRef} className="vis-canvas" />
 
-        {uiPrefs.showMediaHud && (
-          <MediaHud media={media} artwork={artwork} lyrics={lyrics} />
-        )}
+        <MediaHud
+          visible={uiPrefs.showMediaHud}
+          media={media}
+          artwork={artwork}
+          lyrics={lyrics}
+        />
 
         {consoleOpen && (
           <ParamConsole

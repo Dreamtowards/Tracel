@@ -86,12 +86,39 @@ export class PostEffectsLayer {
     S: CanvasRenderingContext2D,
     geo: StageGeometry,
     params: HalofluxParams,
+    accentRgb: string | null = null,
+    bassPunch = 0,
   ) {
     if (params.atmos <= 0) return;
     const { cx, cy, RO, RMAX } = geo;
+    let c0: [number, number, number] = [190, 180, 240];
+    let c1: [number, number, number] = [150, 145, 210];
+    if (accentRgb && params.coverTint > 0) {
+      const parts = accentRgb.split(",").map((v) => Number(v.trim()));
+      if (parts.length === 3 && parts.every(Number.isFinite)) {
+        const k = Math.max(0, Math.min(1, params.coverTint));
+        c0 = [
+          Math.round(c0[0] + (parts[0] - c0[0]) * k),
+          Math.round(c0[1] + (parts[1] - c0[1]) * k),
+          Math.round(c0[2] + (parts[2] - c0[2]) * k),
+        ];
+        c1 = [
+          Math.round(c1[0] + (parts[0] - c1[0]) * k * 0.85),
+          Math.round(c1[1] + (parts[1] - c1[1]) * k * 0.85),
+          Math.round(c1[2] + (parts[2] - c1[2]) * k * 0.85),
+        ];
+      }
+    }
+    const punchBoost = 1 + bassPunch * 0.45 * params.audioReact;
     const ag = S.createRadialGradient(cx, cy, RO, cx, cy, RO + (RMAX - RO) * 0.7);
-    ag.addColorStop(0, `rgba(190,180,240,${Math.min(1, 0.07 * params.atmos)})`);
-    ag.addColorStop(0.4, `rgba(150,145,210,${Math.min(1, 0.028 * params.atmos)})`);
+    ag.addColorStop(
+      0,
+      `rgba(${c0[0]},${c0[1]},${c0[2]},${Math.min(0.45, 0.07 * params.atmos * punchBoost)})`,
+    );
+    ag.addColorStop(
+      0.4,
+      `rgba(${c1[0]},${c1[1]},${c1[2]},${Math.min(0.22, 0.028 * params.atmos * punchBoost)})`,
+    );
     ag.addColorStop(1, "rgba(0,0,0,0)");
     S.globalAlpha = 1;
     S.fillStyle = ag;
@@ -110,13 +137,15 @@ export class PostEffectsLayer {
     cam: { x: number; y: number; z: number },
     hasFilter: boolean,
     params: HalofluxParams,
+    bassPunch = 0,
   ) {
     const { W, H, DPR } = geo;
     if (this.glowC) {
       S.setTransform(DPR, 0, 0, DPR, 0, 0);
       S.globalCompositeOperation = "lighter";
       if (hasFilter) S.filter = "blur(6px)";
-      S.globalAlpha = Math.min(1, 0.9 * params.glow);
+      const bloomScale = 1 + bassPunch * 0.25 * params.audioReact;
+      S.globalAlpha = Math.min(1, 0.9 * params.glow * bloomScale);
       S.drawImage(
         this.glowC,
         0,

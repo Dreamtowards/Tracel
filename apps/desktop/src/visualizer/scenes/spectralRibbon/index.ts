@@ -53,6 +53,7 @@ class HorizonInstance implements SceneInstance<HorizonParams> {
   private dpr = 1;
   private phase = 0;
   private pulse = 0;
+  private shockwaves: { age: number; strength: number }[] = [];
 
   constructor(sceneCtx: SceneContext) {
     const context = sceneCtx.canvas.getContext("2d");
@@ -81,10 +82,25 @@ class HorizonInstance implements SceneInstance<HorizonParams> {
     if (W < 20 || H < 20) return;
 
     this.phase += dt * params.speed * (0.8 + audio.motion * 1.4);
-    if (audio.onset > 0) {
-      this.pulse = Math.max(this.pulse, audio.onset);
+    if (audio.isBeat || audio.onset > 0) {
+      this.pulse = Math.max(
+        this.pulse,
+        audio.onset,
+        audio.isDownbeat ? 0.85 : 0.55,
+      );
     }
     this.pulse *= Math.exp(-dt * 6);
+
+    if (audio.isDownbeat || audio.accent) {
+      this.shockwaves.push({
+        age: 0,
+        strength: Math.max(0.6, audio.onset, audio.bassPunch),
+      });
+    }
+    for (const sw of this.shockwaves) sw.age += dt;
+    while (this.shockwaves.length && this.shockwaves[0].age >= 0.75) {
+      this.shockwaves.shift();
+    }
 
     S.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     S.globalCompositeOperation = "source-over";
@@ -95,12 +111,13 @@ class HorizonInstance implements SceneInstance<HorizonParams> {
     const mixTint = params.coverTint;
     const cx = W * 0.5;
     const cy = H * 0.48;
-    const baseR = Math.min(W, H) * 0.22 * params.ringScale;
+    const punchScale = 1 + audio.bassPunch * 0.08 + Math.sin(audio.beatPhase * Math.PI) * 0.025;
+    const baseR = Math.min(W, H) * 0.22 * params.ringScale * punchScale;
 
     // Ambient backdrop bloom
-    const glowR = baseR * (2.2 + 0.7 * this.pulse);
+    const glowR = baseR * (2.2 + 0.7 * this.pulse + 0.3 * audio.bassPunch);
     const bg = S.createRadialGradient(cx, cy, baseR * 0.15, cx, cy, glowR);
-    bg.addColorStop(0, `rgba(${accent}, ${0.14 * mixTint + 0.05})`);
+    bg.addColorStop(0, `rgba(${accent}, ${0.14 * mixTint + 0.05 + 0.08 * audio.bassPunch})`);
     bg.addColorStop(0.55, `rgba(180, 175, 240, ${0.06 * params.glow})`);
     bg.addColorStop(1, "rgba(8, 9, 11, 0)");
     S.fillStyle = bg;
@@ -163,16 +180,27 @@ class HorizonInstance implements SceneInstance<HorizonParams> {
       S.lineTo(ca * r1, sa * r1);
       S.stroke();
     }
-    S.strokeStyle = `rgba(244, 245, 247, ${0.35 + 0.4 * this.pulse})`;
-    S.lineWidth = 1.1;
+    S.strokeStyle = `rgba(244, 245, 247, ${0.35 + 0.4 * this.pulse + 0.2 * audio.bassPunch})`;
+    S.lineWidth = 1.1 + audio.bassPunch * 0.8;
     S.beginPath();
     S.arc(0, 0, baseR * 0.94, 0, Math.PI * 2);
     S.stroke();
+
+    // Expanding shockwave rings on downbeat / accent
+    for (const sw of this.shockwaves) {
+      const t = sw.age / 0.75;
+      const r = baseR * (0.98 + 1.65 * (1 - (1 - t) ** 2));
+      S.strokeStyle = `rgba(${accent}, ${sw.strength * 0.65 * (1 - t)})`;
+      S.lineWidth = 1.6 * (1 - t * 0.5);
+      S.beginPath();
+      S.arc(0, 0, r, 0, Math.PI * 2);
+      S.stroke();
+    }
     S.restore();
   }
 
   dispose() {
-    // No persistent offscreen surfaces to release.
+    this.shockwaves = [];
   }
 }
 

@@ -1,4 +1,5 @@
-import { easeIO, type Point2D, type StageGeometry } from "./math";
+import type { AudioSignalFrame } from "../../types";
+import { clamp, easeIO, type Point2D, type StageGeometry } from "./math";
 
 type Shot = { x: number; y: number; z: number; hold: number };
 
@@ -10,6 +11,15 @@ export class CameraRig {
   private phase: "hold" | "move" = "hold";
   private from = { x: 0, y: 0, z: 1 };
   private geo: StageGeometry | null = null;
+
+  private baseX = 0;
+  private baseY = 0;
+  private baseZ = 1;
+  private targetPunchZ = 0;
+  private punchZ = 0;
+  private breathZ = 0;
+  private elapsed = 0;
+  private lastPunchAt = -Infinity;
 
   build(geo: StageGeometry) {
     this.geo = geo;
@@ -31,57 +41,116 @@ export class CameraRig {
     this.shotI = 0;
     this.shotT = 0;
     this.phase = "hold";
+    this.baseX = this.shots[0].x;
+    this.baseY = this.shots[0].y;
+    this.baseZ = this.shots[0].z;
+    this.targetPunchZ = 0;
+    this.punchZ = 0;
+    this.breathZ = 0;
+    this.elapsed = 0;
+    this.lastPunchAt = -Infinity;
     Object.assign(this.cam, {
-      x: this.shots[0].x,
-      y: this.shots[0].y,
-      z: this.shots[0].z,
+      x: this.baseX,
+      y: this.baseY,
+      z: this.baseZ,
     });
   }
 
-  update(dt: number, enabled: boolean, camZoom: number) {
+  update(
+    dtRaw: number,
+    enabled: boolean,
+    camZoom: number,
+    audio?: AudioSignalFrame,
+    beatZoom = 0.5,
+  ) {
     if (!this.geo) return;
+    const dt = Number.isFinite(dtRaw) && dtRaw > 0 ? dtRaw : 0;
+    this.elapsed += dt;
     const { W, H } = this.geo;
+
+    // Two-stage smooth beat zoom envelope (gated by >= 0.42s cooldown, no random shake)
+    if (audio && beatZoom > 0 && (audio.audible || !audio.active)) {
+      if (
+        (audio.isBeat || audio.isDownbeat) &&
+        this.elapsed - this.lastPunchAt >= 0.42
+      ) {
+        const hitBase = audio.accent
+          ? 0.022
+          : audio.isDownbeat
+            ? 0.018
+            : 0.008;
+        this.targetPunchZ = Math.min(
+          0.036,
+          Math.max(this.targetPunchZ, hitBase * beatZoom),
+        );
+        this.lastPunchAt = this.elapsed;
+      }
+    }
+    this.targetPunchZ *= Math.exp(-dt * 4.8);
+    this.punchZ +=
+      (this.targetPunchZ - this.punchZ) * (1 - Math.exp(-dt * 10));
+
+    const targetBreath =
+      audio && beatZoom > 0 && (audio.audible || !audio.active)
+        ? audio.bassPunch * 0.012 * beatZoom
+        : 0;
+    this.breathZ +=
+      (targetBreath - this.breathZ) * (1 - Math.exp(-dt * 3.5));
+
     if (!enabled || this.shots.length === 0) {
-      this.cam.x = W / 2;
-      this.cam.y = H / 2;
-      this.cam.z = 1;
-      return;
-    }
-    const zf = (z: number) => 1 + (z - 1) * camZoom;
-    this.shotT += dt;
-    const cur = this.shots[this.shotI];
-    const nxt = this.shots[(this.shotI + 1) % this.shots.length];
-    if (this.phase === "hold") {
-      const k = this.shotT / cur.hold;
-      this.cam.x = cur.x;
-      this.cam.y = cur.y + (cur.z > 1 ? Math.sin(k * Math.PI) * 6 : 0);
-      this.cam.z = zf(cur.z) * (1 + 0.05 * k * camZoom);
-      if (this.shotT >= cur.hold) {
-        this.phase = "move";
-        this.shotT = 0;
-        this.from = { ...this.cam };
-      }
+      this.baseX = W / 2;
+      this.baseY = H / 2;
+      this.baseZ = 1;
     } else {
-      const dur = 2.2;
-      const e = easeIO(Math.min(1, this.shotT / dur));
-      const lz =
-        Math.log(this.from.z) +
-        (Math.log(zf(nxt.z)) - Math.log(this.from.z)) * e;
-      let z = Math.exp(lz);
-      if (this.from.z > 1.2 && zf(nxt.z) > 1.2) {
-        z *= 1 - 0.4 * Math.sin(Math.PI * e);
-      }
-      this.cam.z = Math.max(1, z);
-      this.cam.x = this.from.x + (nxt.x - this.from.x) * e;
-      this.cam.y = this.from.y + (nxt.y - this.from.y) * e;
-      if (this.shotT >= dur) {
-        this.shotI = (this.shotI + 1) % this.shots.length;
-        this.phase = "hold";
-        this.shotT = 0;
+      const zf = (z: number) => 1 + (z - 1) * camZoom;
+      const pace =
+        audio && audio.active && audio.audible
+          ? clamp(0.85 + 0.3 * audio.motion, 0.8, 1.25)
+          : 1;
+      this.shotT += dt * pace;
+
+      const cur = this.shots[this.shotI];
+      const nxt = this.shots[(this.shotI + 1) % this.shots.length];
+      if (this.phase === "hold") {
+        const k = Math.min(1, this.shotT / cur.hold);
+        this.baseX = cur.x;
+        this.baseY = cur.y + (cur.z > 1 ? Math.sin(k * Math.PI) * 6 : 0);
+        this.baseZ = zf(cur.z) * (1 + 0.05 * k * camZoom);
+        const downbeatCut =
+          !!audio?.isDownbeat && this.shotT >= cur.hold * 0.72;
+        if (this.shotT >= cur.hold || downbeatCut) {
+          this.phase = "move";
+          this.shotT = 0;
+          this.from = { x: this.baseX, y: this.baseY, z: this.baseZ };
+        }
+      } else {
+        const dur = 2.2;
+        const e = easeIO(Math.min(1, this.shotT / dur));
+        const lz =
+          Math.log(this.from.z) +
+          (Math.log(zf(nxt.z)) - Math.log(this.from.z)) * e;
+        let z = Math.exp(lz);
+        if (this.from.z > 1.2 && zf(nxt.z) > 1.2) {
+          z *= 1 - 0.4 * Math.sin(Math.PI * e);
+        }
+        this.baseZ = Math.max(1, z);
+        this.baseX = this.from.x + (nxt.x - this.from.x) * e;
+        this.baseY = this.from.y + (nxt.y - this.from.y) * e;
+        if (this.shotT >= dur) {
+          this.shotI = (this.shotI + 1) % this.shots.length;
+          this.phase = "hold";
+          this.shotT = 0;
+        }
       }
     }
-    const hw = W / (2 * this.cam.z);
-    const hh = H / (2 * this.cam.z);
+
+    const effectiveZ = Math.max(1, this.baseZ * (1 + this.punchZ + this.breathZ));
+    this.cam.z = effectiveZ;
+    this.cam.x = this.baseX;
+    this.cam.y = this.baseY;
+
+    const hw = W / (2 * effectiveZ);
+    const hh = H / (2 * effectiveZ);
     this.cam.x = Math.max(hw, Math.min(W - hw, this.cam.x));
     this.cam.y = Math.max(hh, Math.min(H - hh, this.cam.y));
   }

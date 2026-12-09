@@ -99,6 +99,40 @@ type FlyBand = {
   life: number;
 };
 
+type WaveRing = {
+  age: number;
+  strength: number;
+  doubleRing: boolean;
+};
+
+function parseRgbString(rgb: string | null): [number, number, number] | null {
+  if (!rgb) return null;
+  const parts = rgb.split(",").map((p) => Number(p.trim()));
+  if (parts.length !== 3 || parts.some((v) => !Number.isFinite(v))) return null;
+  return [
+    clamp(Math.round(parts[0]), 0, 255),
+    clamp(Math.round(parts[1]), 0, 255),
+    clamp(Math.round(parts[2]), 0, 255),
+  ];
+}
+
+function mixRgb(
+  base: [number, number, number],
+  target: [number, number, number] | null,
+  t: number,
+): [number, number, number] {
+  if (!target || t <= 0) return base;
+  const k = clamp(t, 0, 1);
+  return [
+    Math.round(base[0] + (target[0] - base[0]) * k),
+    Math.round(base[1] + (target[1] - base[1]) * k),
+    Math.round(base[2] + (target[2] - base[2]) * k),
+  ];
+}
+
+const rgbStr = (c: [number, number, number], a: number) =>
+  `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
 const OSTEP = 0.0038;
 const EDGE_A = [0.28, 0.62, 1];
 const FLY_A = [0.16, 0.36, 0.7];
@@ -202,9 +236,12 @@ export class OuterFieldLayer {
   private flyers: Flyer[] = [];
   private flyBands: FlyBand[] = [];
   private pendingBursts: number[] = [];
-  private waves: { age: number; strength: number }[] = [];
+  private waves: WaveRing[] = [];
   private waveRevision = -1;
   private gradients: Record<string, CanvasGradient> = {};
+  private lastPaletteKey = "";
+  private activeAccentRgb: [number, number, number] | null = null;
+  private activeCoverTint = 0;
 
   build(S: CanvasRenderingContext2D, geo: StageGeometry, ringRot: number, params: HalofluxParams) {
     this.buildLanes(geo);
@@ -221,6 +258,26 @@ export class OuterFieldLayer {
     this.pulses = [];
     this.pendingBursts = [];
     this.waves = [];
+    this.lastPaletteKey = "";
+    this.updatePalette(S, geo, null, params.coverTint);
+    for (let i = 0; i < 14; i++) this.spawnHaze(true, geo, ringRot);
+    this.initFlyers(geo, ringRot, params);
+  }
+
+  updatePalette(
+    S: CanvasRenderingContext2D,
+    geo: StageGeometry,
+    accentRgb: string | null,
+    coverTint: number,
+  ) {
+    const roundedTint = Math.round(clamp(coverTint, 0, 1) * 100) / 100;
+    const key = `${accentRgb ?? "none"}:${roundedTint}:${Math.round(geo.RO)}:${Math.round(geo.RMAX)}`;
+    if (key === this.lastPaletteKey && this.gradients.s0) return;
+    this.lastPaletteKey = key;
+
+    const parsed = parseRgbString(accentRgb);
+    this.activeAccentRgb = parsed;
+    this.activeCoverTint = roundedTint;
 
     const { cx, cy, RO, RMAX } = geo;
     const mkG = (stops: [number, string][], r1: number) => {
@@ -228,13 +285,20 @@ export class OuterFieldLayer {
       stops.forEach((s) => g.addColorStop(s[0], s[1]));
       return g;
     };
+
+    const s1a = mixRgb([240, 236, 255], parsed, roundedTint * 0.45);
+    const s1b = mixRgb([196, 182, 244], parsed, roundedTint * 0.82);
+    const s1c = mixRgb([160, 140, 228], parsed, roundedTint);
+
+    const s2a = mixRgb([225, 245, 242], parsed, roundedTint * 0.35);
+    const s2b = mixRgb([176, 214, 210], parsed, roundedTint * 0.65);
+    const s2c = mixRgb([140, 180, 186], parsed, roundedTint * 0.85);
+
     this.gradients = {
       s0: mkG([[0, "rgba(248,248,255,1)"], [0.35, "rgba(228,226,242,.8)"], [1, "rgba(190,190,214,.3)"]], RMAX * 0.95),
-      s1: mkG([[0, "rgba(240,236,255,1)"], [0.3, "rgba(196,182,244,.82)"], [1, "rgba(160,140,228,.3)"]], RMAX * 0.95),
-      s2: mkG([[0, "rgba(225,245,242,1)"], [0.3, "rgba(176,214,210,.8)"], [1, "rgba(140,180,186,.3)"]], RMAX * 0.95),
+      s1: mkG([[0, rgbStr(s1a, 1)], [0.3, rgbStr(s1b, 0.82)], [1, rgbStr(s1c, 0.3)]], RMAX * 0.95),
+      s2: mkG([[0, rgbStr(s2a, 1)], [0.3, rgbStr(s2b, 0.8)], [1, rgbStr(s2c, 0.3)]], RMAX * 0.95),
     };
-    for (let i = 0; i < 14; i++) this.spawnHaze(true, geo, ringRot);
-    this.initFlyers(geo, ringRot, params);
   }
 
   private buildLanes(geo: StageGeometry) {
@@ -465,9 +529,14 @@ export class OuterFieldLayer {
       while (this.waves.length && this.waves[0].age >= 0.48) {
         this.waves.shift();
       }
-      if (audio.onset > 0) {
-        const strength = clamp(params.audioReact * (0.42 + 0.58 * audio.onset), 0, 1);
-        this.waves.push({ age: 0, strength });
+      if (audio.isBeat || audio.onset > 0) {
+        const hit = Math.max(audio.onset, audio.isDownbeat ? 0.72 : 0.48);
+        const strength = clamp(params.audioReact * (0.42 + 0.58 * hit), 0, 1);
+        this.waves.push({
+          age: 0,
+          strength,
+          doubleRing: audio.isDownbeat || audio.onset >= 0.62,
+        });
       }
     }
 
@@ -574,11 +643,13 @@ export class OuterFieldLayer {
       const position = clamp((center + thS) / Math.max(0.01, 2 * thS), 0, 1);
       const bandVal = audio.audible ? audio.bandAt(0.72 * position) : 0;
       const reach =
-        audio.audible && (Lr === this.strandLayers[2] || Lr === this.strandLayers[4])
+        audio.audible && Lr === this.strandLayers[2]
           ? 0.24 * ar * bandVal
-          : audio.audible && Lr === this.strandLayers[3]
-            ? 0.3 * ar * audio.levels.low
-            : 0;
+          : audio.audible && Lr === this.strandLayers[4]
+            ? 0.24 * ar * bandVal + 0.16 * ar * audio.bassPunch
+            : audio.audible && Lr === this.strandLayers[3]
+              ? 0.34 * ar * Math.max(audio.levels.low, audio.bassPunch)
+              : 0;
       const le = Math.min(1.15, w.len + reach);
       const L = le * span * Lr.lenK * params.beamLen;
       if (L < 3) continue;
@@ -819,15 +890,30 @@ export class OuterFieldLayer {
     if (!this.waves.length || room <= 0) return;
     ctx.save();
     ctx.globalCompositeOperation = "source-over";
-    ctx.strokeStyle = "#f0f1f3";
+    const tintCol =
+      this.activeAccentRgb && this.activeCoverTint > 0
+        ? mixRgb([240, 241, 243], this.activeAccentRgb, this.activeCoverTint * 0.75)
+        : null;
+    ctx.strokeStyle = tintCol
+      ? `rgb(${tintCol[0]},${tintCol[1]},${tintCol[2]})`
+      : "#f0f1f3";
     ctx.lineWidth = 1.1 / zoom;
-    for (const { age, strength } of this.waves) {
+    for (const { age, strength, doubleRing } of this.waves) {
       const t = age / 0.48;
       const r = radius + 3 + room * (1 - (1 - t) ** 1.6);
       ctx.globalAlpha = strength * (1 - t) ** 0.7;
       ctx.beginPath();
       ctx.arc(x, y, r, -span, span);
       ctx.stroke();
+
+      if (doubleRing && t > 0.08) {
+        const t2 = (t - 0.08) / 0.92;
+        const r2 = radius + 3 + room * 0.72 * (1 - (1 - t2) ** 1.6);
+        ctx.globalAlpha = strength * 0.55 * (1 - t2) ** 0.85;
+        ctx.beginPath();
+        ctx.arc(x, y, r2, -span, span);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

@@ -26,6 +26,13 @@ export type AudioSignalFrame = {
   onset: number;
   accent: boolean;
   mesh: number;
+  bpm: number | null;
+  beatConfidence: number;
+  beatPhase: number;
+  beatIndex: number;
+  isBeat: boolean;
+  isDownbeat: boolean;
+  bassPunch: number;
   revision: number;
   bandAt: (t: number) => number;
 };

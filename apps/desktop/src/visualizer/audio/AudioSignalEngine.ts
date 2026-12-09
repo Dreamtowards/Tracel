@@ -3,16 +3,19 @@ import type {
   AudioSourceMode,
   VisualizerFrameDto,
 } from "../types";
+import { BeatTracker } from "./BeatTracker";
 
 export const VIS_BAND_COUNT = 24;
 export const HISTORY_ROWS = 14;
 export const WAVE_HISTORY_SAMPLES = 72;
 
+const DEMO_BPM = 124;
+
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /**
  * Converts native WASAPI FFT snapshots (or demo mode) into smoothed per-frame
- * spectrum, loudness, onset, and accent signals without global state.
+ * spectrum, loudness, onset, bass-punch, and phase-locked beat/BPM signals.
  */
 export class AudioSignalEngine {
   readonly bands = new Float32Array(VIS_BAND_COUNT);
@@ -38,6 +41,7 @@ export class AudioSignalEngine {
   private rms = 0;
   private loudness = 0;
   private motion = 0;
+  private bassPunch = 0;
   private ceil = 0.3;
   private quietFor = 1;
   private mesh = 0;
@@ -47,9 +51,58 @@ export class AudioSignalEngine {
   private rmsBase = 0;
   private bassBase = 0;
   private fluxBase = 0;
+  private latestFlux = 0;
   private spectrumTimer = 0;
   private levelTimer = 0;
   private pendingOnset = 0;
+
+  private demoPhase = 0;
+  private demoBeatIndex = 0;
+
+  private beatTracker = new BeatTracker();
+  private snapshot: AudioSignalFrame;
+
+  constructor() {
+    this.snapshot = this.buildEmptySnapshot();
+  }
+
+  private buildEmptySnapshot(): AudioSignalFrame {
+    return {
+      mode: this.mode,
+      active: false,
+      audible: false,
+      bands: this.bands,
+      norm: this.norm,
+      levels: { low: 0, mid: 0, high: 0 },
+      rms: 0,
+      loudness: 0,
+      motion: 0,
+      onset: 0,
+      accent: false,
+      mesh: 0,
+      bpm: null,
+      beatConfidence: 0,
+      beatPhase: 0,
+      beatIndex: 0,
+      isBeat: false,
+      isDownbeat: false,
+      bassPunch: 0,
+      revision: this.revision,
+      bandAt: (t: number) => this.sampleBand(t),
+    };
+  }
+
+  private sampleBand(t: number): number {
+    const x = clamp01(t) * (VIS_BAND_COUNT - 1);
+    const i = x | 0;
+    const f = x - i;
+    const next = this.norm[Math.min(VIS_BAND_COUNT - 1, i + 1)];
+    return this.norm[i] + (next - this.norm[i]) * f;
+  }
+
+  get lastSnapshot(): AudioSignalFrame {
+    return this.snapshot;
+  }
 
   setMode(next: AudioSourceMode) {
     if (next === this.mode) return;
@@ -59,6 +112,15 @@ export class AudioSignalEngine {
 
   getMode(): AudioSourceMode {
     return this.mode;
+  }
+
+  resetBeat() {
+    this.beatTracker.reset();
+    this.pendingOnset = 0;
+    this.rmsBase = 0;
+    this.bassBase = 0;
+    this.fluxBase = 0;
+    this.accentWait = 0;
   }
 
   reset() {
@@ -72,6 +134,7 @@ export class AudioSignalEngine {
     this.rms = 0;
     this.loudness = 0;
     this.motion = 0;
+    this.bassPunch = 0;
     this.ceil = 0.3;
     this.quietFor = 1;
     this.mesh = 0;
@@ -80,19 +143,31 @@ export class AudioSignalEngine {
     this.rmsBase = 0;
     this.bassBase = 0;
     this.fluxBase = 0;
+    this.latestFlux = 0;
     this.spectrumTimer = 0;
     this.levelTimer = 0;
     this.pendingOnset = 0;
+    this.demoPhase = 0;
+    this.demoBeatIndex = 0;
     this.latestFrame = null;
     this.latestReceivedAt = 0;
+    this.beatTracker.reset();
     this.revision++;
+    this.snapshot = this.buildEmptySnapshot();
   }
 
-  ingestNativeFrame(frame: VisualizerFrameDto | null, nowMs = performance.now()) {
+  ingestNativeFrame(
+    frame: VisualizerFrameDto | null,
+    nowMs = performance.now(),
+  ) {
     this.latestFrame = frame;
     this.latestReceivedAt = nowMs;
-    if (!frame || !frame.bands || frame.bands.length === 0) return;
+    if (!frame || !frame.bands || frame.bands.length === 0) {
+      this.latestFlux = 0;
+      return;
+    }
     const flux = Number.isFinite(frame.flux) ? clamp01(frame.flux) : 0;
+    this.latestFlux = flux;
     const rms = Number.isFinite(frame.rms) ? clamp01(frame.rms) : 0;
     const bass =
       frame.levels && Number.isFinite(frame.levels[0])
@@ -112,10 +187,11 @@ export class AudioSignalEngine {
   }
 
   step(
-    dt: number,
+    dtRaw: number,
     sensitivity = 1.5,
     nowMs = performance.now(),
   ): AudioSignalFrame {
+    const dt = Number.isFinite(dtRaw) && dtRaw > 0 ? dtRaw : 0;
     this.totalTime += dt;
     const active = this.mode === "system";
     const fresh =
@@ -155,17 +231,18 @@ export class AudioSignalEngine {
     this.levels.mid = mid / 10;
     this.levels.high = high / (VIS_BAND_COUNT - 16);
 
+    let frameFlux = 0;
     if (fresh && this.latestFrame) {
       rawRms = Number.isFinite(this.latestFrame.rms)
         ? clamp01(this.latestFrame.rms)
         : signal * 0.25;
-      const flux = Number.isFinite(this.latestFrame.flux)
+      frameFlux = Number.isFinite(this.latestFrame.flux)
         ? clamp01(this.latestFrame.flux)
-        : 0;
+        : this.latestFlux;
       const follow = 1 - Math.exp(-dt * 5);
       this.rmsBase += (rawRms - this.rmsBase) * follow;
       this.bassBase += (this.levels.low - this.bassBase) * follow;
-      this.fluxBase += (flux - this.fluxBase) * follow;
+      this.fluxBase += (frameFlux - this.fluxBase) * follow;
     } else {
       const decay = Math.exp(-dt * 5);
       this.rmsBase *= decay;
@@ -196,19 +273,78 @@ export class AudioSignalEngine {
       hasSignal &&
       sensitivity > 0 &&
       this.pendingOnset > 0 &&
-      this.totalTime - this.lastPeakTime >= 0.16
+      this.totalTime - this.lastPeakTime >= 0.24
     ) {
       onset = clamp01(this.pendingOnset * (0.55 + 0.45 * sensitivity));
       this.lastPeakTime = this.totalTime;
     }
     this.pendingOnset = 0;
 
+    let bpm: number | null = null;
+    let beatConfidence = 0;
+    let beatPhase = 0;
+    let beatIndex = 0;
+    let isBeat = false;
+    let isDownbeat = false;
+
+    if (active) {
+      const beatOut = this.beatTracker.step(
+        dt,
+        Math.max(frameFlux, onset * 0.6),
+        this.levels.low,
+        hasSignal || this.quietFor < 0.14,
+        sensitivity,
+      );
+      bpm = beatOut.bpm;
+      beatConfidence = beatOut.confidence;
+      beatPhase = beatOut.phase;
+      beatIndex = beatOut.beatIndex;
+      isBeat = beatOut.isBeat;
+      isDownbeat = beatOut.isDownbeat;
+      if (onset === 0 && beatOut.onsetStrength > 0) {
+        onset = beatOut.onsetStrength;
+      }
+    } else {
+      // Synthetic 124 BPM beat clock in demo mode
+      bpm = DEMO_BPM;
+      beatConfidence = 1;
+      this.demoPhase += dt * (DEMO_BPM / 60);
+      if (this.demoPhase >= 1) {
+        this.demoPhase %= 1;
+        this.demoBeatIndex = (this.demoBeatIndex + 1) % 4;
+        isBeat = true;
+        isDownbeat = this.demoBeatIndex === 0;
+      }
+      beatPhase = this.demoPhase;
+      beatIndex = this.demoBeatIndex;
+    }
+
+    // Fast-attack, crisp-decay bassPunch envelope
+    const punchTarget = active
+      ? clamp01(
+          this.levels.low * 1.35 +
+            onset * 0.65 +
+            (isDownbeat ? 0.25 : isBeat ? 0.12 : 0),
+        )
+      : isDownbeat
+        ? 0.9
+        : isBeat
+          ? 0.6
+          : 0;
+    if (punchTarget > this.bassPunch) {
+      this.bassPunch +=
+        (punchTarget - this.bassPunch) * (1 - Math.exp(-dt * 18));
+    } else {
+      this.bassPunch *= Math.exp(-dt * 5.2);
+    }
+    this.bassPunch = clamp01(this.bassPunch);
+
     this.accentWait = Math.max(0, this.accentWait - dt);
     this.mesh *= Math.exp(-dt * 9);
     let accent = false;
     if (active && this.quietFor < 0.14 && onset > 0) {
       this.mesh = Math.max(this.mesh, onset);
-      if (onset >= 0.57 && this.accentWait === 0) {
+      if ((onset >= 0.57 || isDownbeat) && this.accentWait === 0) {
         accent = true;
         this.accentWait = 1.4;
       }
@@ -243,7 +379,7 @@ export class AudioSignalEngine {
       this.levelHead = (this.levelHead + 1) % WAVE_HISTORY_SAMPLES;
     }
 
-    return {
+    this.snapshot = {
       mode: this.mode,
       active,
       audible: active && this.quietFor < 0.14,
@@ -256,14 +392,16 @@ export class AudioSignalEngine {
       onset,
       accent,
       mesh: this.mesh,
+      bpm,
+      beatConfidence,
+      beatPhase,
+      beatIndex,
+      isBeat,
+      isDownbeat,
+      bassPunch: this.bassPunch,
       revision: this.revision,
-      bandAt: (t: number) => {
-        const x = clamp01(t) * (VIS_BAND_COUNT - 1);
-        const i = x | 0;
-        const f = x - i;
-        const next = this.norm[Math.min(VIS_BAND_COUNT - 1, i + 1)];
-        return this.norm[i] + (next - this.norm[i]) * f;
-      },
+      bandAt: (t: number) => this.sampleBand(t),
     };
+    return this.snapshot;
   }
 }

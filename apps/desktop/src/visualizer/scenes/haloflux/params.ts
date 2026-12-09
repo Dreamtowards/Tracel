@@ -65,12 +65,18 @@ export type HalofluxParams = {
   audioReact: number;
   audioSense: number;
   audioComet: number;
+  ringAudioDrive: number;
+  beatZoom: number;
+  coverTint: number;
 };
 
 export const HALOFLUX_PARAM_SCHEMA: readonly ParamDef[] = [
   { key: "audioReact", label: "声音响应 总量", min: 0, max: 2, step: 0.05, group: "声音响应" },
   { key: "audioSense", label: "拍点灵敏度", min: 0, max: 2, step: 0.05, group: "声音响应" },
   { key: "audioComet", label: "圈内彗星束 亮度", min: 0, max: 1, step: 0.05, group: "声音响应" },
+  { key: "ringAudioDrive", label: "圆环随音乐驱动", min: 0, max: 2, step: 0.05, group: "声音响应" },
+  { key: "beatZoom", label: "节拍缩放脉冲", min: 0, max: 2, step: 0.05, group: "声音响应" },
+  { key: "coverTint", label: "封面主题色融合", min: 0, max: 1, step: 0.05, group: "声音响应" },
 
   { key: "tempo", label: "整体节拍速度", min: 0.4, max: 2.5, step: 0.05, group: "全局" },
   { key: "camera", label: "自动运镜", min: 0, max: 1, step: 1, group: "全局", kind: "toggle" },
@@ -144,6 +150,7 @@ export const BASE_PARAMS: HalofluxParams = {
   flyerCount: 1, flyerBright: 1, flyerWidth: 1, flyerSpeed: 1, burstRate: 1, burstSize: 1, burstBright: 1, flareRate: 1, flareBright: 1,
   depthBlur: 1.4, depthDim: 0.9, webBlur: 0.7, parallax: 0.6, bokeh: 16, bokehBright: 1, atmos: 1, ringShadow: 1, vignette: 0.7,
   audioReact: 1, audioSense: 1.5, audioComet: 1,
+  ringAudioDrive: 0.55, beatZoom: 0.5, coverTint: 0.45,
 };
 
 const BAKED_MINE: HalofluxParams = {
@@ -170,4 +177,18 @@ export const HALOFLUX_PRESETS: Record<string, ScenePreset<HalofluxParams>> = {
     },
   },
   B: { label: "预设 B 亮线", values: { ...BASE_PARAMS } },
+  CLUB: {
+    label: "律动强化",
+    values: {
+      ...BAKED_MINE,
+      ringAudioDrive: 0.9,
+      beatZoom: 0.85,
+      coverTint: 0.7,
+      bokeh: 18,
+      bokehBright: 1.1,
+      atmos: 0.9,
+      vignette: 0.45,
+      depthDim: 0.45,
+    },
+  },
 };
