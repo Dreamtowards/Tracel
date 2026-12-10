@@ -7,6 +7,7 @@ import { EventEditorDialog, type EventEditorInitial } from "./EventEditorDialog"
 import type { EventAnchorRect } from "./EventFields";
 import { EventQuickPopover, type QuickDraftOverride } from "./EventQuickPopover";
 import { GoogleConnectDialog } from "./GoogleConnectDialog";
+import { TaskQuickPopover } from "./TaskQuickPopover";
 import { defaultEventCalendar } from "./editorCalendars";
 import type {
   BootstrapPayload,
@@ -15,6 +16,8 @@ import type {
   CalendarEvent,
   CalendarPatch,
   CalendarSource,
+  CalendarTaskMeta,
+  CalendarTaskOverlay,
   ConflictResolution,
   EditScope,
   EventCardStyle,
@@ -23,6 +26,7 @@ import type {
   ExpandedEventInstance,
 } from "./model";
 import { adjustPatchForAllScope, expandEventsForRange } from "./recurrence";
+import { createTasksCalendarSource, mergeTasksAndEventInstances } from "./taskOverlay";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { CalendarPrivacy } from "./CalendarPrivacy";
 import { DEFAULT_PRIVACY, PRIVACY_MODES, privateCalendarText, type PrivacyPreferences } from "./privacy";
@@ -59,6 +63,8 @@ const EVENT_SATURATION_PREF_KEY = "tracel.calendar.eventSaturation";
 const EVENT_LIGHTNESS_PREF_KEY = "tracel.calendar.eventLightness";
 const PRIVACY_PREF_KEY = "tracel.calendar.privacy";
 const LAST_EVENT_CALENDAR_PREF_KEY = "tracel.calendar.lastEventCalendarId";
+const SHOW_TASKS_PREF_KEY = "tracel.calendar.showTasks";
+const TASK_DURATIONS_PREF_KEY = "tracel.calendar.taskDurations";
 const EVENT_CACHE_PAD_MS = 28 * 86_400_000;
 const EVENT_CACHE_MARGIN_MS = 3 * 86_400_000;
 
@@ -117,7 +123,42 @@ function readLastEventCalendarId(): string | null {
   return readPref<string | null>(LAST_EVENT_CALENDAR_PREF_KEY, null, (id) => id);
 }
 
-export default function CalendarView({ backend }: { backend: CalendarBackend }) {
+function readTaskDurations(): Record<string, number> {
+  return readPref<Record<string, number>>(TASK_DURATIONS_PREF_KEY, {}, (raw) => {
+    try {
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === "number" && Number.isFinite(v) && v >= 15 && v <= 720) {
+          out[k] = Math.round(v);
+        }
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  });
+}
+
+export default function CalendarView({
+  backend,
+  tasks = [],
+  onToggleTaskStatus,
+  onUpdateTask,
+  onDeleteTask,
+  onOpenTasks,
+}: {
+  backend: CalendarBackend;
+  tasks?: readonly CalendarTaskOverlay[];
+  onToggleTaskStatus?: (taskId: string, completed: boolean) => Promise<void>;
+  onUpdateTask?: (
+    taskId: string,
+    patch: { title?: string; notes?: string | null; dueDate?: string | null; dueTime?: string | null },
+  ) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
+  onOpenTasks?: () => void;
+}) {
   const { t } = useI18n();
   const displayTimeZone = useViewerTimeZone();
   const { viewerTz } = displayTimeZone;
@@ -170,6 +211,18 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
     readPref(SIDEBAR_PREF_KEY, true, (r) => r !== "false"),
   );
+  const [showTasks, setShowTasks] = useState<boolean>(() =>
+    readPref(SHOW_TASKS_PREF_KEY, true, (r) => r !== "false"),
+  );
+  const [taskDurationsRecord, setTaskDurationsRecord] = useState<Record<string, number>>(readTaskDurations);
+  const taskDurations = useMemo(() => new Map(Object.entries(taskDurationsRecord)), [taskDurationsRecord]);
+  const [taskPopover, setTaskPopover] = useState<{
+    taskId: string;
+    dueTimeOverride?: string | null;
+    durationMs?: number;
+    linkedEvent?: CalendarTaskMeta["linkedEvent"];
+    anchorRect: EventAnchorRect;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [sidebarAsOverlay, setSidebarAsOverlay] = useState(false);
   const [sidebarOverlayOpen, setSidebarOverlayOpen] = useState(false);
@@ -562,7 +615,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     [bootstrap.calendars],
   );
 
-  const instances = useMemo(
+  const eventInstances = useMemo(
     () =>
       expandEventsForRange(
         events,
@@ -573,6 +626,23 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
       ),
     [events, calendarsById, queryRange.startMs, queryRange.endMs, renderDateKeys],
   );
+
+  const tasksCalendarSource = useMemo(
+    () => createTasksCalendarSource(t("Tasks"), viewerTz, showTasks, !onUpdateTask),
+    [t, viewerTz, showTasks, onUpdateTask],
+  );
+
+  const instances = useMemo(() => {
+    if (tasks.length === 0) return eventInstances;
+    return mergeTasksAndEventInstances(
+      eventInstances,
+      tasks,
+      tasksCalendarSource,
+      viewerTz,
+      renderDateKeys,
+      taskDurations,
+    );
+  }, [eventInstances, tasks, tasksCalendarSource, viewerTz, renderDateKeys, taskDurations]);
 
   const handleCreateCalendar = async (draft: CalendarDraft) => {
     setErrorBanner("");
@@ -796,8 +866,24 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     return latest ? { ...quickPopover, instance: latest } : null;
   }, [quickPopover, instances]);
 
+  const activeTaskPopover = useMemo(() => {
+    if (!taskPopover) return null;
+    const found = tasks.find((tk) => tk.id === taskPopover.taskId);
+    if (!found) return null;
+    return {
+      task: {
+        ...found,
+        dueTime: found.dueTime ?? taskPopover.dueTimeOverride ?? null,
+      },
+      durationMs: taskPopover.durationMs,
+      linkedEvent: taskPopover.linkedEvent,
+      anchorRect: taskPopover.anchorRect,
+    };
+  }, [taskPopover, tasks]);
+
   useEffect(() => {
     setQuickPopover(null);
+    setTaskPopover(null);
     setCreation((prev) => prev?.expanded ? prev : null);
   }, [anchorDateKey, visibleDays]);
 
@@ -826,6 +912,47 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
     nextStartMs: number,
     nextEndMs: number,
   ) => {
+    if (instance.taskMeta) {
+      const nextDurationMins = Math.max(15, Math.min(720, Math.round((nextEndMs - nextStartMs) / 60_000)));
+      if (!instance.taskMeta.linkedEvent) {
+        setTaskDurationsRecord((prev) => {
+          const next = { ...prev, [instance.taskMeta!.taskId]: nextDurationMins };
+          try {
+            localStorage.setItem(TASK_DURATIONS_PREF_KEY, JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+      }
+      if (onUpdateTask && nextStartMs !== instance.startMs) {
+        const parts = getZonedParts(nextStartMs, viewerTz);
+        const nextDate = `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
+        const nextTime = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+        void onUpdateTask(instance.taskMeta.taskId, { dueDate: nextDate, dueTime: nextTime });
+      }
+      if (!instance.taskMeta.linkedEvent) return;
+      const linked = instance.taskMeta.linkedEvent;
+      const patch: EventPatch = { startMs: nextStartMs, endMs: nextEndMs };
+      if (instance.event.rrule) {
+        setPendingScoped({
+          kind: "edit",
+          eventId: linked.eventId,
+          patch,
+          occStartMs: linked.occurrenceOriginalStartMs,
+          occStartDate: linked.occurrenceOriginalStartDate,
+        });
+        return;
+      }
+      void executeUpdate(
+        linked.eventId,
+        patch,
+        "all",
+        linked.occurrenceOriginalStartMs,
+        linked.occurrenceOriginalStartDate,
+      );
+      return;
+    }
     const patch: EventPatch = { startMs: nextStartMs, endMs: nextEndMs };
     if (instance.event.rrule) {
       setPendingScoped({
@@ -1011,6 +1138,16 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
             onCreateCalendar={handleCreateCalendar}
             onUpdateCalendar={handleUpdateCalendar}
             onDeleteCalendar={handleDeleteCalendar}
+            hasTasks={tasks.length > 0 || Boolean(onToggleTaskStatus)}
+            showTasks={showTasks}
+            onToggleShowTasks={(next) => {
+              setShowTasks(next);
+              try {
+                localStorage.setItem(SHOW_TASKS_PREF_KEY, String(next));
+              } catch {
+                // ignore
+              }
+            }}
             onOpenGoogleConnect={() => setConnectOpen(true)}
             onDisconnectGoogle={async (accountId) => {
               const nextBoot = await backend.disconnectGoogle(accountId);
@@ -1039,7 +1176,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           nowMs={nowMs}
           initialScrollMinute={initialPosition?.scrollMinute}
           onScrollPositionChange={handleScrollPosition}
-          isQuickPopoverOpen={activeQuickPopover !== null || creation !== null}
+          isQuickPopoverOpen={activeQuickPopover !== null || activeTaskPopover !== null || creation !== null}
           creationPreview={creation?.preview}
           onMoveCreation={savingCreation ? undefined : handleMoveCreation}
           creationColor={creation ? calendarsById.get(creation.preview.calendarId)?.color : defaultCalendar?.color}
@@ -1050,6 +1187,20 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           onOpenEvent={(inst, anchorRect) => {
             if (savingCreation) return;
             setCreation(null);
+            if (inst.taskMeta) {
+              setQuickPopover(null);
+              if (anchorRect) {
+                setTaskPopover({
+                  taskId: inst.taskMeta.taskId,
+                  dueTimeOverride: inst.taskMeta.dueTime,
+                  durationMs: inst.isAllDay ? undefined : Math.max(60_000, inst.endMs - inst.startMs),
+                  linkedEvent: inst.taskMeta.linkedEvent,
+                  anchorRect,
+                });
+              }
+              return;
+            }
+            setTaskPopover(null);
             if (anchorRect) {
               setQuickPopover({ instance: inst, anchorRect });
             } else {
@@ -1060,6 +1211,7 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           onCreateRange={(range, anchorRect) => {
             if (savingCreation || !defaultCalendar) return;
             setQuickPopover(null);
+            setTaskPopover(null);
             setEditorInitial(null);
             const draft = {
               calendarId: defaultCalendar.id,
@@ -1073,17 +1225,83 @@ export default function CalendarView({ backend }: { backend: CalendarBackend }) 
           }}
           onMoveOrResize={(inst, nextStartMs, nextEndMs) => {
             setQuickPopover(null);
+            setTaskPopover(null);
             setCreation(null);
             handleMoveOrResize(inst, nextStartMs, nextEndMs);
           }}
           onChangeEventColor={handleChangeEventColor}
           onDeleteEvent={(inst) => {
             setQuickPopover(null);
+            setTaskPopover(null);
             setCreation(null);
             handleDeleteInstance(inst);
           }}
+          onToggleTask={(taskId, completed) => {
+            void onToggleTaskStatus?.(taskId, completed);
+          }}
         />
       </div>
+
+      {activeTaskPopover && (
+        <TaskQuickPopover
+          task={activeTaskPopover.task}
+          anchorRect={activeTaskPopover.anchorRect}
+          onToggleComplete={onToggleTaskStatus}
+          onSave={onUpdateTask ? async (taskId, patch) => {
+            await onUpdateTask(taskId, patch);
+            const linked = activeTaskPopover.linkedEvent;
+            if (!linked) return;
+            if (patch.dueDate && patch.dueTime) {
+              const p = parseDateKey(patch.dueDate);
+              const [hh, mm] = patch.dueTime.split(":").map(Number);
+              if (p.year && p.month && p.day && Number.isFinite(hh) && Number.isFinite(mm)) {
+                const startMs = zonedPartsToUtcMs(
+                  { year: p.year, month: p.month, day: p.day, hour: hh, minute: mm, second: 0 },
+                  viewerTz,
+                );
+                const endMs = startMs + (activeTaskPopover.durationMs ?? 30 * 60_000);
+                await executeUpdate(
+                  linked.eventId,
+                  {
+                    title: patch.title,
+                    description: patch.notes,
+                    isAllDay: false,
+                    startMs,
+                    endMs,
+                    startDate: null,
+                    endDate: null,
+                    timezone: viewerTz,
+                  },
+                  "all",
+                  linked.occurrenceOriginalStartMs,
+                  linked.occurrenceOriginalStartDate,
+                );
+              }
+            } else {
+              await executeDelete(
+                linked.eventId,
+                "all",
+                linked.occurrenceOriginalStartMs,
+                linked.occurrenceOriginalStartDate,
+              );
+            }
+          } : undefined}
+          onDelete={onDeleteTask ? async (taskId) => {
+            await onDeleteTask(taskId);
+            const linked = activeTaskPopover.linkedEvent;
+            if (linked) {
+              await executeDelete(
+                linked.eventId,
+                "all",
+                linked.occurrenceOriginalStartMs,
+                linked.occurrenceOriginalStartDate,
+              );
+            }
+          } : undefined}
+          onOpenTasks={onOpenTasks}
+          onClose={() => setTaskPopover(null)}
+        />
+      )}
 
       {activeQuickPopover && (
         <EventQuickPopover

@@ -122,6 +122,33 @@ export interface BootstrapPayload {
   syncUploadDelaySeconds?: number;
 }
 
+export interface CalendarTaskOverlay {
+  id: string;
+  listId: string;
+  listTitle: string;
+  title: string;
+  notes: string | null;
+  status: "needsAction" | "completed";
+  dueDate: string;
+  dueTime: string | null;
+  updatedAtMs: number;
+}
+
+export interface CalendarTaskMeta {
+  taskId: string;
+  listId: string;
+  listTitle: string;
+  completed: boolean;
+  dueDate: string;
+  dueTime: string | null;
+  linkedEvent?: {
+    eventId: string;
+    isRecurringInstance: boolean;
+    occurrenceOriginalStartMs: number | null;
+    occurrenceOriginalStartDate: string | null;
+  };
+}
+
 export interface ExpandedEventInstance {
   instanceKey: string;
   event: CalendarEvent;
@@ -134,6 +161,7 @@ export interface ExpandedEventInstance {
   isRecurringInstance: boolean;
   occurrenceOriginalStartMs: number | null;
   occurrenceOriginalStartDate: string | null;
+  taskMeta?: CalendarTaskMeta;
 }
 
 export interface CalendarBackend {

@@ -73,15 +73,17 @@ export function timeStrToMinutes(timeStr: string): number {
   return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
 }
 
-export function formatDateButtonLabel(dateKey: string, locale: string): string {
+export function formatDateButtonLabel(dateKey: string, locale: string, showWeekday = true): string {
   const p = parseDateKey(dateKey);
+  const datePart = `${p.year}.${String(p.month).padStart(2, "0")}.${String(p.day).padStart(2, "0")}`;
+  if (!showWeekday) return datePart;
   const dt = new Date(Date.UTC(p.year, p.month - 1, p.day, 12));
   const intlLocale = locale.startsWith("zh") ? "zh-CN" : "en-US";
   const weekday = new Intl.DateTimeFormat(intlLocale, {
     timeZone: "UTC",
     weekday: "short",
   }).format(dt);
-  return `${p.year}.${String(p.month).padStart(2, "0")}.${String(p.day).padStart(2, "0")} ${weekday}`;
+  return `${datePart} ${weekday}`;
 }
 
 export function EditorDatePicker({
@@ -92,6 +94,7 @@ export function EditorDatePicker({
   placeholder,
   ariaLabel,
   className = "",
+  showWeekday = true,
   onChange,
 }: {
   id?: string;
@@ -101,6 +104,7 @@ export function EditorDatePicker({
   placeholder?: string;
   ariaLabel: string;
   className?: string;
+  showWeekday?: boolean;
   onChange: (dateKey: string) => void;
 }) {
   const { locale } = useI18n();
@@ -127,7 +131,7 @@ export function EditorDatePicker({
         >
           <CalendarDays size={13} className="cal-picker-icon" />
           <span className={value ? undefined : "cal-picker-placeholder"}>
-            {value ? formatDateButtonLabel(value, locale) : (placeholder ?? "")}
+            {value ? formatDateButtonLabel(value, locale, showWeekday) : (placeholder ?? "")}
           </span>
           <ChevronDown size={12} className="cal-picker-caret" />
         </button>

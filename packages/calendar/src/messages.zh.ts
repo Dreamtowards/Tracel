@@ -94,6 +94,8 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Environment OAuth": "环境变量 OAuth 客户端",
   "Custom OAuth": "自定义 OAuth 客户端",
   "Clear custom config": "清除自定义配置",
+  "Open in Tasks": "在任务中查看",
+  "List": "列表",
   "Active OAuth client": "当前生效配置",
   "Change OAuth client": "修改 OAuth 配置",
   "Create a Desktop OAuth 2.0 Client ID in Google Cloud Console (Calendar API enabled), then sign in locally without any relay server.": "在 Google Cloud Console 启用 Calendar API 并创建「桌面应用」OAuth 2.0 客户端 ID，即可直接在本地完成授权与双向同步，无需中转服务器。",

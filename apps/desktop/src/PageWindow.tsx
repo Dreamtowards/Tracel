@@ -38,7 +38,7 @@ export default function PageWindow({ page, appearance, children }: { page: Page;
 
 function PageContent({ page, appearance, onNavigate }: { page: Page; appearance: Appearance; onNavigate: Navigate }) {
   switch (page) {
-    case "calendar": return <CalendarPage />;
+    case "calendar": return <CalendarPage onOpenTasks={() => onNavigate("tasks")} />;
     case "tasks": return <TasksPage />;
     case "worldtime": return <WorldTimePage />;
     case "quota": return <QuotaWindow onNavigate={onNavigate} />;

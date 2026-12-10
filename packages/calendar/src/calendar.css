@@ -1004,6 +1004,114 @@
 .cal-allday-bar.is-conflict {
   box-shadow: inset 0 0 0 1px rgba(228, 188, 132, 0.7);
 }
+.cal-event.is-task-completed,
+.cal-allday-bar.is-task-completed {
+  background: color-mix(in srgb, var(--ev-color) 32%, var(--surface, #161619));
+  color: #b4bac4;
+}
+[data-event-style="tinted"] .cal-event.is-task-completed,
+[data-event-style="tinted"] .cal-allday-bar.is-task-completed {
+  background: color-mix(in srgb, var(--ev-color) 10%, var(--surface-elevated, #1c1c20));
+  border-color: color-mix(in srgb, var(--ev-color) 20%, transparent);
+  border-left-color: color-mix(in srgb, var(--ev-color) 45%, transparent);
+  color: #9da3ae;
+}
+.cal-event.is-task-completed .cal-event-title,
+.cal-allday-bar.is-task-completed .cal-allday-title {
+  text-decoration: line-through;
+  text-decoration-color: currentColor;
+}
+.cal-event.is-task-completed .cal-event-time,
+.cal-event.is-task-completed .cal-event-inline-time {
+  color: #9da3ae;
+  opacity: 0.9;
+}
+.cal-task-check-circle {
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.4px solid currentColor;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0.9;
+}
+.cal-event-title-row .cal-task-check-circle {
+  align-self: center;
+  margin-right: 4px;
+}
+.cal-event.is-task:not(.is-single-line):not(.is-compact) .cal-event-time {
+  padding-left: 16px;
+}
+.cal-task-check-circle:hover {
+  opacity: 1;
+}
+.cal-task-check-circle.is-checked {
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+}
+.cal-task-check-lg {
+  width: 15px;
+  height: 15px;
+  color: #668be1;
+}
+.cal-task-check-lg.is-checked {
+  color: #9da3ae;
+}
+.cal-task-popover {
+  width: 332px;
+}
+.cal-task-popover-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--muted, #8b8b96);
+  margin-right: auto;
+  padding-left: 2px;
+}
+.cal-quick-title-input.is-completed {
+  text-decoration: line-through;
+  color: var(--muted, #8b8b96);
+}
+.cal-task-time-input {
+  height: 26px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px var(--border-subtle, rgba(255, 255, 255, 0.1));
+  color: var(--text, #ededf0);
+  color-scheme: dark;
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  outline: none;
+}
+.cal-task-time-clear {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted, #8b8b96);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cal-task-time-clear:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
 .cal-drag-ghost {
   z-index: 20;
   opacity: 0.9;
@@ -1348,6 +1456,11 @@
   flex: 1;
   min-width: 0;
 }
+.cal-date-trigger > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .cal-time-trigger {
   min-width: 98px;
   flex-shrink: 0;
@@ -1575,6 +1688,16 @@
   outline: none;
   background: rgba(0, 0, 0, 0.28);
   box-shadow: inset 0 0 0 1px var(--primary, #d4d4d8);
+}
+.cal-quick-title-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cal-quick-title-row > .cal-task-check-circle {
+  justify-self: center;
 }
 .cal-quick-row {
   display: grid;

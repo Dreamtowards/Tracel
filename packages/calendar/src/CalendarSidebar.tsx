@@ -154,6 +154,9 @@ export function CalendarSidebar({
   onCreateCalendar,
   onUpdateCalendar,
   onDeleteCalendar,
+  hasTasks = false,
+  showTasks = true,
+  onToggleShowTasks,
   onOpenGoogleConnect,
   onDisconnectGoogle,
 }: {
@@ -166,6 +169,9 @@ export function CalendarSidebar({
   onCreateCalendar: (draft: CalendarDraft) => Promise<void>;
   onUpdateCalendar: (id: string, patch: CalendarPatch) => Promise<void>;
   onDeleteCalendar: (id: string) => Promise<void>;
+  hasTasks?: boolean;
+  showTasks?: boolean;
+  onToggleShowTasks?: (next: boolean) => void;
   onOpenGoogleConnect: () => void;
   onDisconnectGoogle: (accountId: string) => Promise<void>;
 }) {
@@ -281,6 +287,29 @@ export function CalendarSidebar({
                 onDelete={onDeleteCalendar}
               />
             ))}
+            {hasTasks && onToggleShowTasks && (
+              <div className="cal-source-row">
+                <label className="cal-source-toggle">
+                  <input
+                    type="checkbox"
+                    checked={showTasks}
+                    onChange={(e) => onToggleShowTasks(e.target.checked)}
+                  />
+                  <span
+                    className="cal-source-box"
+                    style={{
+                      borderColor: "#6f9fbe",
+                      backgroundColor: showTasks ? "#6f9fbe" : "transparent",
+                    }}
+                  >
+                    {showTasks && <Check size={10} strokeWidth={3} />}
+                  </span>
+                  <span className="cal-source-name" title={t("Tasks")}>
+                    {t("Tasks")}
+                  </span>
+                </label>
+              </div>
+            )}
           </div>
         </section>
 
