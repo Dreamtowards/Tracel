@@ -367,7 +367,7 @@ impl<'a> Reader<'a> {
             adapters: HashMap::new(),
         }
     }
-    fn row(&mut self, id: u64) -> Result<Option<Numbers>, String> {
+    fn row(&mut self, id: u64) -> Result<Option<&Numbers>, String> {
         if !self
             .block
             .rows
@@ -403,7 +403,7 @@ impl<'a> Reader<'a> {
             .rows
             .binary_search_by_key(&id, |r| r.id)
             .map_err(|_| "Observation missing from numeric block")?;
-        Ok(Some(self.block.rows[index].clone()))
+        Ok(Some(&self.block.rows[index]))
     }
     pub(crate) fn cpu(&mut self, id: u64, legacy: Option<f64>) -> Result<Option<f64>, String> {
         Ok(self
@@ -411,7 +411,7 @@ impl<'a> Reader<'a> {
             .map_or(legacy, |r| r.values[0].map(f64::from_bits)))
     }
     pub(crate) fn restore(&mut self, row: &mut StoredObservation) -> Result<(), String> {
-        let Some(numbers) = self.row(row.id)? else {
+        let Some(numbers) = self.row(row.id)?.cloned() else {
             return Ok(());
         };
         let s = &mut row.sample;

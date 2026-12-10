@@ -78,7 +78,7 @@ Desktop's expanded GPU track plots each engine on its own row against the main T
 
 ## History loading
 
-The CPU overview and cross-date Timeline change queries/presentation only. Collector cadence, opt-in switches, privacy and archived observations are unchanged. A native blocking worker supplies at most 320 time-weighted CPU preview bins for the current zoom context, using only numeric columns and preserving missing intervals. Bounded hour queries feed a frontend Web Worker for clipping, exact statistics and display LOD. Over-budget slices are subdivided rather than rejecting the whole day. Adjacent app-presence fragments are combined only in the Timeline query projection; raw archive APIs retain their original boundaries. No migration, historical rewrite, retention rule or added runtime is introduced.
+The CPU overview and cross-date Timeline preserve collector cadence, opt-in switches and original observations. The archive writer derives fully observed UTC minute totals for CPU overview, which returns at most 320 preview bins. Bounded history queries feed a Web Worker for exact statistics and display LOD. Live numeric reads resume by row ID while state intervals refresh independently. Wide queries can reuse previously projected whole-day tiles. Over-budget slices are subdivided. Timeline reads combine adjacent app-presence fragments for presentation. Both cache tables are local and derived from existing archive data.
 
 ## Windows sign-in launch
 

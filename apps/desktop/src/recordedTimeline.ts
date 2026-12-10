@@ -202,21 +202,23 @@ function hardwareInventory(rows: StoredObservation[]) {
 }
 
 /** Per-view builder: snapshots remain immutable, only the previous numeric tail is replaced. */
-export function createRecordedCaptureBuilder() {
-  let prior: { day: string; rows: StoredObservation[]; now: number; intervals?: StateIntervals;
+export function createRecordedRangeCaptureBuilder() {
+  let prior: { startMs: number; endMs: number; rows: StoredObservation[]; now: number; intervals?: StateIntervals;
     options: string; capture: Capture; inventory: Set<string>; supported: boolean;
     names: Map<string, string>; engines: Map<string, string> } | undefined;
-  return (day: string, rows: StoredObservation[], now: number, intervals?: StateIntervals, options: GpuDisplayOptions = {}): Capture => {
+  return (range: { startMs: number; endMs: number }, rows: StoredObservation[], now: number, intervals?: StateIntervals, options: GpuDisplayOptions = {}): Capture => {
+    const { startMs, endMs } = range;
     const optionKey = JSON.stringify([options.simplifyGpuNames !== false, options.showSoftwareGpus === true]);
-    if (prior?.day === day && prior.rows === rows && prior.now === now && prior.intervals === intervals && prior.options === optionKey) return prior.capture;
     const previous = prior;
+    const sameRange = previous?.startMs === startMs && previous.endMs === endMs;
+    if (sameRange && previous.rows === rows && previous.now === now && previous.intervals === intervals && previous.options === optionKey) return previous.capture;
     const added = previous ? rows.slice(previous.rows.length) : [];
     const ordered = (items: StoredObservation[], before?: StoredObservation) => items.every(row => {
       const valid = !before || row.sample.capturedAtMs > before.sample.capturedAtMs;
       before = row; return valid;
     });
     const inventory = hardwareInventory(added);
-    const incremental = previous && previous.supported && intervals && previous.day === day && previous.options === optionKey
+    const incremental = sameRange && previous.supported && intervals && previous.options === optionKey
       && now >= previous.now && previous.now >= previous.rows.at(-1)!.sample.capturedAtMs
       && rows.length >= previous.rows.length && previous.rows.every((row, i) => row === rows[i])
       && ordered(added, previous.rows.at(-1)) && added.every(row => !row.sample.activity && !row.sample.media)
@@ -229,7 +231,7 @@ export function createRecordedCaptureBuilder() {
       const last = previous.rows.at(-1)!;
       const names = new Map((previous.capture.metricTracks ?? []).filter(track => track.id.startsWith("adapter:"))
         .map(track => [track.id.slice("adapter:".length), track.name]));
-      const tail = recordedCapture(day, [last, ...added], now, intervals, options, names);
+      const tail = recordedRangeCapture(range, [last, ...added], now, intervals, options, names);
       const removed = new Set(previous.capture.metrics.filter(sample => metricOwners.get(sample) === last));
       const retained = previous.capture.metrics.filter(sample => !removed.has(sample));
       const metrics: MetricSample[] = [];
@@ -246,14 +248,20 @@ export function createRecordedCaptureBuilder() {
       }
       capture = { ...tail, metrics, metricTracks: previous.capture.metricTracks, metricOverrides: overrides };
       inheritMetricIndex(previous.capture, capture, removed, tail.metrics);
-    } else capture = recordedCapture(day, rows, now, intervals, options);
+    } else capture = recordedRangeCapture(range, rows, now, intervals, options);
     const engines = incremental ? previous.engines : new Map<string, string>();
     if (!incremental) for (const { sample } of rows) for (const gpu of sample.gpus ?? [])
       for (const engine of gpu.engines) engines.set(JSON.stringify([gpuIdentity(gpu.id), engine.id]), engine.name);
-    prior = { day, rows, now, intervals, options: optionKey, capture, engines,
+    prior = { startMs, endMs, rows, now, intervals, options: optionKey, capture, engines,
       names: incremental ? previous.names : gpuDisplayNames(rows.map(row => row.sample), { simplifyGpuNames: false, showSoftwareGpus: true }),
       inventory: incremental ? previous.inventory : hardwareInventory(rows),
       supported: !!intervals && rows.length > 0 && rows.every(row => !row.sample.activity && !row.sample.media) && ordered(rows) };
     return capture;
   };
+}
+
+export function createRecordedCaptureBuilder() {
+  const build = createRecordedRangeCaptureBuilder();
+  return (day: string, rows: StoredObservation[], now: number, intervals?: StateIntervals, options: GpuDisplayOptions = {}) =>
+    build(dayRange(day), rows, now, intervals, options);
 }

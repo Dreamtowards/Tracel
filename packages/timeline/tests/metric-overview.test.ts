@@ -104,6 +104,16 @@ test("overview places day and week boundaries in the requested time zone", () =>
   assert.deepEqual(midnightGap.map(({ time }) => time), [4 * 3600]);
 });
 
+test("overview reuses civil-day boundaries without adding ticks for a skipped date", () => {
+  const epoch = "2011-12-29T10:00:00.000Z", timeZone = "Pacific/Apia";
+  const bounds = { start: 0, end: 4 * 86400 };
+  for (const { ticks } of [overviewCalendarTicks(epoch, bounds, 800, timeZone),
+    overviewCalendarTicks(epoch, { ...bounds, start: 3600 }, 800, timeZone)]) {
+    assert.deepEqual(ticks.filter(tick => tick.time > 0).map(({ time, week }) => [time, week]),
+      [[86400, false], [2 * 86400, false], [3 * 86400, true]]);
+  }
+});
+
 test("the shared Timeline replaces system rows only when custom groups are supplied", () => {
   const render = (data: Capture) => renderToStaticMarkup(createElement(Timeline, {
     data, view: data.bounds, selection: null, mode: "select", focus: null, appearance: defaultAppearance,

@@ -61,6 +61,56 @@ fn count(store: &SqliteStore, table: &str) -> i64 {
 }
 
 #[test]
+fn cpu_minutes_match_raw_preview_and_invalidate_after_a_late_observation() {
+    let fixture = Fixture::new();
+    let mut store = SqliteStore::open(&fixture.0).unwrap();
+    let observations: Vec<_> = (1..=93)
+        .map(|tick| SystemObservation {
+            captured_at_ms: tick * 2_000,
+            interval_start_ms: Some((tick - 1) * 2_000),
+            // An actual gap in the middle minute stays visible in the preview.
+            cpu_percent: (tick != 45).then_some((tick % 10) as f64),
+            ..Default::default()
+        })
+        .collect();
+    store.append(&observations).unwrap();
+    assert_eq!(count(&store, "cpu_overview_minutes"), 2);
+
+    let end = 19_200_000;
+    let buckets = |start, end| {
+        crate::history_cpu_preview(&fixture.0, start, end)
+            .unwrap()
+            .cpu
+            .iter()
+            .map(|bucket| (bucket.start_ms, bucket.end_ms, bucket.value))
+            .collect::<Vec<_>>()
+    };
+    let release = buckets(0, end);
+    let clipped = buckets(2_501, end + 2_501);
+    store
+        .connection
+        .execute("DELETE FROM cpu_overview_minutes", [])
+        .unwrap();
+    assert_eq!(release, buckets(0, end));
+    assert_eq!(clipped, buckets(2_501, end + 2_501));
+    assert_eq!((release[1].0, release[1].1), (90_000, 120_000));
+
+    crate::history_cpu_preview_cached(&fixture.0, 0, end).unwrap();
+    assert_eq!(count(&store, "cpu_overview_minutes"), 2);
+    assert_eq!(release, buckets(0, end));
+    let late = SystemObservation {
+        captured_at_ms: 43_000,
+        interval_start_ms: Some(39_000),
+        cpu_percent: Some(100.0),
+        ..Default::default()
+    };
+    store.append(&[late]).unwrap();
+    assert_eq!(count(&store, "cpu_overview_minutes"), 1);
+    assert!(buckets(0, end)[0].2 > release[0].2);
+    assert_eq!(store.count().unwrap(), 94);
+}
+
+#[test]
 fn fragmented_presence_is_exactly_unioned_before_the_response_budget() {
     let fixture = Fixture::new();
     let mut store = SqliteStore::open(&fixture.0).unwrap();

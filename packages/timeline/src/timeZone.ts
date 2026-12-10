@@ -142,16 +142,19 @@ export function utcMsToDateKey(utcMs: number, timeZone = getLocalTimeZone()): st
   return formatDateKey(p.year, p.month, p.day);
 }
 
-const dayStartCache = new Map<string, number>();
+type LocalDayStart = Readonly<{ ms: number; actualDateKey: string }>;
+const dayStartCache = new Map<string, LocalDayStart>();
 
-export function localDayStartMs(dateKey: string, timeZone: string): number {
+/** The first instant on or after a date, which can be another date if the requested date was skipped. */
+export function localDayStart(dateKey: string, timeZone: string): LocalDayStart {
   const cacheKey = `${timeZone}|${dateKey}`;
   const cached = dayStartCache.get(cacheKey);
   if (cached !== undefined) return cached;
   const { year, month, day } = parseDateKey(dateKey);
   let ms = zonedPartsToUtcMs({ year, month, day, hour: 0, minute: 0, second: 0 }, timeZone);
   // Some zones advance over midnight or skip an entire date. Use the first instant on or after it.
-  if (utcMsToDateKey(ms, timeZone) !== dateKey || utcMsToDateKey(ms - 1, timeZone) >= dateKey) {
+  let actualDateKey = utcMsToDateKey(ms, timeZone);
+  if (actualDateKey !== dateKey || utcMsToDateKey(ms - 1, timeZone) >= dateKey) {
     const nominal = Date.UTC(year, month - 1, day);
     let before = nominal - 2 * 86_400_000, after = nominal + 2 * 86_400_000;
     while (after - before > 1) {
@@ -160,10 +163,16 @@ export function localDayStartMs(dateKey: string, timeZone: string): number {
       else after = middle;
     }
     ms = after;
+    actualDateKey = utcMsToDateKey(ms, timeZone);
   }
   if (dayStartCache.size >= 512) dayStartCache.clear();
-  dayStartCache.set(cacheKey, ms);
-  return ms;
+  const start = { ms, actualDateKey };
+  dayStartCache.set(cacheKey, start);
+  return start;
+}
+
+export function localDayStartMs(dateKey: string, timeZone: string): number {
+  return localDayStart(dateKey, timeZone).ms;
 }
 
 export function localDayEndMs(dateKey: string, timeZone: string): number {

@@ -91,6 +91,7 @@ const markerIcons = { rotate: RotateCcw, card: CreditCard };
 const markerColors = { rotate: "#a1d0c5", card: "#e6bc80" };
 const markerIconSize = 10;
 type MarkerLabel = { marker: MetricMarker; rowId: string; x: number; y: number; width: number; iconOnly: boolean };
+type MetricPixelBuffers = { totals: Float64Array; weights: Float64Array; gapWeights?: Float64Array };
 
 export function Timeline({
   initialLabelWidth = defaultLabelWidth,
@@ -140,6 +141,7 @@ export function Timeline({
     cursor = useRef<HTMLDivElement>(null),
     tip = useRef<HTMLDivElement>(null);
   const state = useRef({ view, mode, onView, onSelect, onFocus, data });
+  const metricPixels = useRef<MetricPixelBuffers | null>(null);
   const [markerLabels, setMarkerLabels] = useState<MarkerLabel[]>([]);
   state.current = { view, mode, onView, onSelect, onFocus, data };
   const drag = useRef<{
@@ -387,6 +389,11 @@ export function Timeline({
       ctx.fillRect(0, paintTop, width, paintHeight);
       const span = view.end - view.start;
       const x = (t: number) => ((t - view.start) / span) * width;
+      const columns = Math.ceil(width);
+      if (metricPixels.current?.totals.length !== columns) {
+        metricPixels.current = { totals: new Float64Array(columns), weights: new Float64Array(columns) };
+      }
+      const buffers = metricPixels.current;
       const rect = (
         r: Range,
         y: number,
@@ -611,25 +618,29 @@ export function Timeline({
           }
         if (row.kind === "metric") {
           const metricData = row.liveGpuMetric ? liveGpuTimeline.data : data;
+          const top = y + Math.max(3, pad), bottom = y + height - Math.max(2, pad), h = bottom - top;
           for (const [keyIndex, key] of row.keys!.entries()) {
-            const info = getMetricInfo(metricData,key);
-            const top = y + Math.max(3, pad),
-              bottom = y + height - Math.max(2, pad),
-              h = bottom - top;
             // One time-weighted value per pixel; the fill and outline use the same curve.
-            const totals = new Float64Array(Math.ceil(width)), weights = new Float64Array(totals.length);
+            const { totals, weights } = buffers;
+            totals.fill(0);
+            weights.fill(0);
             let gapWeights: Float64Array | undefined;
+            let firstPixel = columns, lastPixel = -1;
             for (const sample of metricSamples(metricData, key, view)) {
               const value = sample.values?.[key];
               const end = sampleEnd(sample, metricData.samplePeriod);
               if (end <= view.start || value == null || !Number.isFinite(value)) continue;
-              const startX = x(sample.time), endX = x(end);
-              const left = Math.max(0, Math.floor(startX)),
-                right = Math.min(totals.length - 1, Math.ceil(endX) - 1);
-              if (sample.gapEstimate) gapWeights ??= new Float64Array(totals.length);
+              const startX = Math.max(0, x(sample.time)), endX = Math.min(width, x(end));
+              if (!(startX < endX)) continue;
+              const left = Math.floor(startX), right = Math.ceil(endX) - 1;
+              firstPixel = Math.min(firstPixel, left);
+              lastPixel = Math.max(lastPixel, right);
+              if (sample.gapEstimate && !gapWeights) {
+                gapWeights = buffers.gapWeights ??= new Float64Array(columns);
+                gapWeights.fill(0);
+              }
               for (let px = left; px <= right; px++) {
-                const weight = Math.max(0, Math.min(px + 1, endX, width) - Math.max(px, startX));
-                if (!weight) continue;
+                const weight = Math.min(px + 1, endX) - Math.max(px, startX);
                 const displayed=sample.interpolation?metricDisplayMean(sample,key,
                   Math.max(sample.time,view.start+px/width*span),Math.min(end,view.start+(px+1)/width*span))??value:value;
                 totals[px] += displayed * weight;
@@ -637,33 +648,35 @@ export function Timeline({
                 if (sample.gapEstimate) gapWeights![px] += weight;
               }
             }
+            if (lastPixel < 0) continue;
+            const info = getMetricInfo(metricData, key);
             ctx.strokeStyle = info.color;
             ctx.lineWidth = 1;
             ctx.setLineDash(key === "write" || key === "upload" || key.endsWith(":shared") || key === "charging" ? [5, 4] : []);
             // Peaks remain in exact statistics; no second envelope protrudes above the outline.
             const outline = new Path2D(), area = new Path2D();
-            let run = new Path2D(), first = 0, last = 0, lastY = bottom;
+            let first = 0, last = -2, lastY = bottom;
             const finishRun = () => {
-              if (previous < 0) return;
-              run.lineTo(last + 1, lastY);
-              outline.addPath(run);
-              const fill = new Path2D(run);
-              fill.lineTo(last + 1, bottom);
-              fill.lineTo(first, bottom);
-              fill.closePath();
-              area.addPath(fill);
+              if (last < 0) return;
+              outline.lineTo(last + 1, lastY);
+              area.lineTo(last + 1, lastY);
+              area.lineTo(last + 1, bottom);
+              area.lineTo(first, bottom);
+              area.closePath();
             };
-            let previous = -2;
-            for (let px = 0; px < weights.length; px++) {
+            for (let px = firstPixel; px <= lastPixel; px++) {
               if (!weights[px]) continue;
               const py = bottom - Math.max(0, Math.min(1, totals[px] / weights[px] / info.max)) * h;
-              if (px !== previous + 1) {
+              if (px !== last + 1) {
                 finishRun();
-                run = new Path2D(); first = px;
-                run.moveTo(px, py);
-              } else run.lineTo(px, py);
+                first = px;
+                outline.moveTo(px, py);
+                area.moveTo(px, py);
+              } else {
+                outline.lineTo(px, py);
+                area.lineTo(px, py);
+              }
               last = px; lastY = py;
-              previous = px;
             }
             finishRun();
             ctx.fillStyle = info.color + (keyIndex ? "10" : "16");

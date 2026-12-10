@@ -8,6 +8,7 @@ pub struct SqliteStore {
     connection: Connection,
     continuation: bool,
     numeric_tail: super::compact::Block,
+    cpu_rollup_boundary: Option<u64>,
 }
 #[derive(Debug, Serialize)]
 pub struct StoredObservation {
@@ -92,21 +93,36 @@ impl SqliteStore {
             connection,
             continuation: false,
             numeric_tail: super::compact::Block::default(),
+            cpu_rollup_boundary: None,
         })
     }
     pub fn append(&mut self, samples: &[SystemObservation]) -> Result<(), String> {
         let transaction = self.connection.transaction().map_err(|e| e.to_string())?;
         let mut continuation = self.continuation;
         let mut numeric_tail = self.numeric_tail.clone();
+        let mut rollup_boundary = self.cpu_rollup_boundary;
+        let mut completed_minutes = Vec::new();
+        let minute_ms = super::history::CPU_MINUTE_MS;
         for sample in samples {
             let id = super::intervals::write(&transaction, sample, None, continuation, true)?;
             numeric_tail.push(&transaction, id as u64, sample)?;
             continuation = true;
+            let boundary = sample
+                .captured_at_ms
+                .saturating_sub(super::history::CPU_SUPPORT_MS)
+                / minute_ms
+                * minute_ms;
+            if rollup_boundary.is_some_and(|previous| boundary > previous) {
+                completed_minutes.push(boundary - minute_ms);
+            }
+            rollup_boundary = Some(boundary);
         }
         numeric_tail.flush(&transaction)?;
+        let _ = super::history::store_recent_minutes(&transaction, &completed_minutes);
         transaction.commit().map_err(|e| e.to_string())?;
         self.continuation = continuation;
         self.numeric_tail = numeric_tail;
+        self.cpu_rollup_boundary = rollup_boundary;
         Ok(())
     }
     pub fn count(&self) -> Result<u64, String> {

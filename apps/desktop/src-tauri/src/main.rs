@@ -150,9 +150,11 @@ async fn timeline_overview(
     state: tauri::State<'_, telemetry::Telemetry>,
 ) -> Result<tracel_storage::HistoryCpuPreview, String> {
     let path = state.database_path();
-    tauri::async_runtime::spawn_blocking(move || tracel_storage::history_cpu_preview(&path, start_ms, end_ms))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        tracel_storage::history_cpu_preview_cached(&path, start_ms, end_ms)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn timeline_observations(
@@ -170,6 +172,33 @@ async fn timeline_observations(
             .finish()
             .map(tauri::ipc::Response::new)
             .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn load_timeline_tile(
+    key: tracel_storage::HistoryTileKey,
+    state: tauri::State<'_, telemetry::Telemetry>,
+) -> Result<tauri::ipc::Response, String> {
+    let path = state.database_path();
+    tauri::async_runtime::spawn_blocking(move || {
+        tracel_storage::SqliteStore::load_history_tile(&path, &key)
+            .map(|payload| tauri::ipc::Response::new(payload.unwrap_or_default()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn save_timeline_tile(
+    key: tracel_storage::HistoryTileKey,
+    cursor: i64,
+    frame: String,
+    state: tauri::State<'_, telemetry::Telemetry>,
+) -> Result<(), String> {
+    let path = state.database_path();
+    tauri::async_runtime::spawn_blocking(move || {
+        tracel_storage::SqliteStore::save_history_tile(&path, &key, cursor, &frame)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -480,6 +509,8 @@ fn main() {
             system_history,
             timeline_observations,
             timeline_overview,
+            load_timeline_tile,
+            save_timeline_tile,
             set_keep_awake,
             inspect_foreground,
             inspect_file_usage,

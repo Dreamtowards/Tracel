@@ -1,7 +1,7 @@
 import { sampleEnd, metricDisplayMean, getMetricInfo, clampRange, type Capture, type Range, type MetricKey } from "./model";
 import { metricSamples } from "./metricIndex";
 import type { HistoryCpuBucket } from "./history";
-import { addDaysToDateKey, dateKeyToUtcDayNumber, dayOfWeekForDateKey, getLocalTimeZone, localDayStartMs, utcMsToDateKey } from "./timeZone";
+import { addDaysToDateKey, dateKeyToUtcDayNumber, dayOfWeekForDateKey, getLocalTimeZone, localDayStart, localDayStartMs, utcDayNumberToDateKey, utcMsToDateKey } from "./timeZone";
 
 /** The stroke and area share the same boundary; missing intervals break both paths. */
 export function historyOverviewGeometry(cpu: HistoryCpuBucket[], bounds: Range) {
@@ -129,14 +129,16 @@ export function overviewCalendarTicks(epoch: string, bounds: Range, width: numbe
   let day = utcMsToDateKey(start, timeZone);
   if (localDayStartMs(day, timeZone) < start) day = addDaysToDateKey(day, 1);
   if (gridDays > 1) day = addDaysToDateKey(day, (8 - dayOfWeekForDateKey(day)) % 7);
+  let ordinal = dateKeyToUtcDayNumber(day);
   let lastTick = -Infinity;
-  for (let at = localDayStartMs(day, timeZone); at < end; day = addDaysToDateKey(day, gridDays), at = localDayStartMs(day, timeZone)) {
-    if (at <= lastTick || utcMsToDateKey(at, timeZone) !== day) continue;
+  for (let boundary = localDayStart(day, timeZone); boundary.ms < end;
+    ordinal += gridDays, day = utcDayNumberToDateKey(ordinal), boundary = localDayStart(day, timeZone)) {
+    const at = boundary.ms;
+    if (at <= lastTick || boundary.actualDateKey !== day) continue;
     lastTick = at;
     const time = (at - origin) / 1000, position = (at - start) / (end - start);
-    const ordinal = dateKeyToUtcDayNumber(day);
-    ticks.push({ time, position, week: dayOfWeekForDateKey(day) === 1 });
     // Multiples of seven are anchored to Monday (1970-01-05), independent of panning.
+    ticks.push({ time, position, week: (ordinal - 4) % 7 === 0 });
     if ((ordinal - (labelDays % 7 === 0 ? 4 : 0)) % labelDays === 0
       && (!labels.length || (position - labels[labels.length - 1].position) * width >= 64)) labels.push({ time, position });
   }

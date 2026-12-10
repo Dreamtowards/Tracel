@@ -1,11 +1,13 @@
 //! Local SQLite persistence and bounded system-observation queries.
 mod compact;
 mod history;
+mod history_tiles;
 mod intervals;
 pub use history::{
-    overview as history_overview, preview as history_cpu_preview, HistoryCpuPreview, HistoryDay,
-    HistoryOverview,
+    overview as history_overview, preview as history_cpu_preview,
+    preview_cached as history_cpu_preview_cached, HistoryCpuPreview, HistoryDay, HistoryOverview,
 };
+pub use history_tiles::HistoryTileKey;
 mod sqlite;
 pub use intervals::{Interval, StateIntervals};
 pub use sqlite::{ArchivePage, SqliteStore, StoredObservation};
@@ -48,6 +50,14 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 8,
         sql: include_str!("../migrations/0008_error_sets.sql"),
+    },
+    Migration {
+        version: 9,
+        sql: include_str!("../migrations/0009_cpu_overview.sql"),
+    },
+    Migration {
+        version: 10,
+        sql: include_str!("../migrations/0010_history_tiles.sql"),
     },
 ];
 
