@@ -1,4 +1,5 @@
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::{BTreeSet, HashMap};
 use tracel_core::{ProcessObservation, SystemObservation};
 
 pub const TABLES: &[&str] = &[
@@ -9,32 +10,111 @@ pub const TABLES: &[&str] = &[
     "idle_intervals",
 ];
 
-fn text(db: &Connection, value: &str) -> rusqlite::Result<i64> {
+#[derive(Clone, Default)]
+pub(crate) struct EntityCache {
+    strings: HashMap<String, i64>,
+    applications: HashMap<String, i64>,
+    processes: HashMap<(i64, String, u32, String), i64>,
+    windows: HashMap<(i64, String), i64>,
+    media_items: HashMap<(i64, i64, i64), i64>,
+    error_sets: HashMap<String, i64>,
+}
+
+impl EntityCache {
+    fn trim_if_needed(&mut self) {
+        if self.strings.len() > 4096 {
+            self.strings.clear();
+        }
+        if self.processes.len() > 2048 {
+            self.processes.clear();
+            self.windows.clear();
+        }
+        if self.media_items.len() > 1024 {
+            self.media_items.clear();
+        }
+        if self.error_sets.len() > 512 {
+            self.error_sets.clear();
+        }
+    }
+}
+
+fn text_cached(db: &Connection, value: &str, cache: Option<&mut EntityCache>) -> rusqlite::Result<i64> {
+    if let Some(cache) = cache.as_ref() {
+        if let Some(&id) = cache.strings.get(value) {
+            return Ok(id);
+        }
+    }
     db.execute(
         "INSERT INTO strings(value) VALUES(?1) ON CONFLICT DO NOTHING",
         [value],
     )?;
-    db.query_row("SELECT id FROM strings WHERE value=?1", [value], |r| {
+    let id: i64 = db.query_row("SELECT id FROM strings WHERE value=?1", [value], |r| {
         r.get(0)
-    })
+    })?;
+    if let Some(cache) = cache {
+        cache.strings.insert(value.to_string(), id);
+    }
+    Ok(id)
 }
-fn process(db: &Connection, p: &ProcessObservation) -> rusqlite::Result<i64> {
+
+fn process_cached(
+    db: &Connection,
+    p: &ProcessObservation,
+    mut cache: Option<&mut EntityCache>,
+) -> rusqlite::Result<i64> {
     let key = p
         .executable
         .as_ref()
         .map(|path| format!("exe:{}", path.to_lowercase()))
         .unwrap_or_else(|| format!("instance:{}", p.instance_id));
+    let app = if let Some(id) = cache.as_ref().and_then(|c| c.applications.get(&key).copied()) {
+        id
+    } else {
+        db.execute(
+            "INSERT INTO applications(identity_key,executable) VALUES(?1,?2) ON CONFLICT DO NOTHING",
+            params![key, p.executable],
+        )?;
+        let id: i64 = db.query_row(
+            "SELECT id FROM applications WHERE identity_key=?1",
+            [&key],
+            |r| r.get(0),
+        )?;
+        if let Some(c) = cache.as_mut() {
+            c.applications.insert(key, id);
+        }
+        id
+    };
+    let pkey = (app, p.instance_id.clone(), p.process_id, p.name.clone());
+    if let Some(id) = cache.as_ref().and_then(|c| c.processes.get(&pkey).copied()) {
+        return Ok(id);
+    }
     db.execute(
-        "INSERT INTO applications(identity_key,executable) VALUES(?1,?2) ON CONFLICT DO NOTHING",
-        params![key, p.executable],
+        "INSERT INTO process_instances(application_id,instance_key,process_id,name) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING",
+        params![app, p.instance_id, p.process_id, p.name],
     )?;
-    let app: i64 = db.query_row(
-        "SELECT id FROM applications WHERE identity_key=?1",
-        [&key],
+    let id: i64 = db.query_row(
+        "SELECT id FROM process_instances WHERE application_id=?1 AND instance_key=?2 AND process_id=?3 AND name=?4",
+        params![app, p.instance_id, p.process_id, p.name],
         |r| r.get(0),
     )?;
-    db.execute("INSERT INTO process_instances(application_id,instance_key,process_id,name) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING",params![app,p.instance_id,p.process_id,p.name])?;
-    db.query_row("SELECT id FROM process_instances WHERE application_id=?1 AND instance_key=?2 AND process_id=?3 AND name=?4",params![app,p.instance_id,p.process_id,p.name],|r|r.get(0))
+    if let Some(c) = cache {
+        c.processes.insert(pkey, id);
+    }
+    Ok(id)
+}
+
+fn mark_l2_span(dirty: &mut BTreeSet<u64>, start_ms: i64, end_ms: i64) {
+    if start_ms >= end_ms || end_ms <= 0 {
+        return;
+    }
+    let s = start_ms.max(0) as u64;
+    let e = end_ms as u64;
+    let mut b = (s / super::rollups::L2_MS) * super::rollups::L2_MS;
+    let last_b = ((e - 1) / super::rollups::L2_MS) * super::rollups::L2_MS;
+    while b <= last_b {
+        dirty.insert(b);
+        b += super::rollups::L2_MS;
+    }
 }
 
 /// State equality is expressed with normalized entity IDs; only adjacent confirmed samples merge.
@@ -105,6 +185,32 @@ pub fn write(
     allow_continuation: bool,
     compact: bool,
 ) -> Result<i64, String> {
+    let mut dirty = BTreeSet::new();
+    write_impl(db, s, original_id, allow_continuation, compact, false, None, &mut dirty)
+}
+
+pub(crate) fn write_v11(
+    db: &Connection,
+    s: &SystemObservation,
+    allow_continuation: bool,
+    cache: &mut EntityCache,
+    dirty_activity_l2: &mut BTreeSet<u64>,
+) -> Result<i64, String> {
+    cache.trim_if_needed();
+    write_impl(db, s, None, allow_continuation, true, true, Some(cache), dirty_activity_l2)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_impl(
+    db: &Connection,
+    s: &SystemObservation,
+    original_id: Option<i64>,
+    allow_continuation: bool,
+    compact: bool,
+    schema_v11: bool,
+    mut cache: Option<&mut EntityCache>,
+    dirty_activity_l2: &mut BTreeSet<u64>,
+) -> Result<i64, String> {
     let integer = |v: u64| {
         i64::try_from(v).map_err(|_| "Value exceeds SQLite signed integer range".to_string())
     };
@@ -129,17 +235,21 @@ pub fn write(
     if let Some((last_id, last_time)) = last.filter(|(_, time)| allow_continuation && start > *time)
     {
         // The next observation bounds the old sample's hold support, even if state changes.
+        let bound = if previous.is_some() {
+            start
+        } else {
+            (last_time + 2000).min(start)
+        };
         for table in TABLES {
-            let bound = if previous.is_some() {
-                start
-            } else {
-                (last_time + 2000).min(start)
-            };
-            db.execute(
-                &format!("UPDATE {table} SET end_ms=?1 WHERE last_sample_id=?2"),
-                params![bound, last_id],
-            )
-            .map_err(|e| e.to_string())?;
+            let changed = db
+                .execute(
+                    &format!("UPDATE {table} SET end_ms=?1 WHERE last_sample_id=?2"),
+                    params![bound, last_id],
+                )
+                .map_err(|e| e.to_string())?;
+            if changed > 0 && (*table == "foreground_intervals" || *table == "idle_intervals") {
+                mark_l2_span(dirty_activity_l2, last_time, bound.max(last_time + 2000));
+            }
         }
     }
     let activity = s.activity.as_ref();
@@ -150,20 +260,40 @@ pub fn write(
             None
         } else {
             let payload = serde_json::to_string(&s.errors).map_err(|e| e.to_string())?;
-            db.execute(
-                "INSERT INTO collector_error_sets(payload) VALUES(?1) ON CONFLICT DO NOTHING",
-                [&payload],
-            ).map_err(|e| e.to_string())?;
-            Some(db.query_row(
-                "SELECT id FROM collector_error_sets WHERE payload=?1",
-                [&payload],
-                |row| row.get::<_, i64>(0),
-            ).map_err(|e| e.to_string())?)
+            if let Some(id) = cache.as_ref().and_then(|c| c.error_sets.get(&payload).copied()) {
+                Some(id)
+            } else {
+                db.execute(
+                    "INSERT INTO collector_error_sets(payload) VALUES(?1) ON CONFLICT DO NOTHING",
+                    [&payload],
+                )
+                .map_err(|e| e.to_string())?;
+                let id: i64 = db
+                    .query_row(
+                        "SELECT id FROM collector_error_sets WHERE payload=?1",
+                        [&payload],
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                if let Some(c) = cache.as_mut() {
+                    c.error_sets.insert(payload, id);
+                }
+                Some(id)
+            }
         };
-        db.execute(
-            "INSERT INTO system_samples(captured_at_ms,interval_start_ms,errors_json,activity_present,background_observed,idle_ms,numeric_encoded,error_set_id) VALUES(?1,?2,'',?3,?4,?5,1,?6)",
-            params![start, interval, activity.is_some(), background_observed, idle, error_set],
-        ).map_err(|e| e.to_string())?;
+        if schema_v11 {
+            db.execute(
+                "INSERT INTO system_samples(captured_at_ms,interval_start_ms,activity_present,background_observed,idle_ms,error_set_id) VALUES(?1,?2,?3,?4,?5,?6)",
+                params![start, interval, activity.is_some(), background_observed, idle, error_set],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            db.execute(
+                "INSERT INTO system_samples(captured_at_ms,interval_start_ms,errors_json,activity_present,background_observed,idle_ms,numeric_encoded,error_set_id) VALUES(?1,?2,'',?3,?4,?5,1,?6)",
+                params![start, interval, activity.is_some(), background_observed, idle, error_set],
+            )
+            .map_err(|e| e.to_string())?;
+        }
     } else {
         db.execute("INSERT INTO system_samples(id,captured_at_ms,interval_start_ms,cpu_percent,memory_used_bytes,memory_total_bytes,network_receive,network_send,disk_read,disk_write,audio_peak,errors_json,activity_present,background_observed,idle_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)", params![original_id,start,interval,s.cpu_percent,s.memory_used_bytes.map(integer).transpose()?,s.memory_total_bytes.map(integer).transpose()?,s.network_receive_bytes_per_second,s.network_send_bytes_per_second,s.disk_read_bytes_per_second,s.disk_write_bytes_per_second,s.audio_peak_percent,serde_json::to_string(&s.errors).map_err(|e|e.to_string())?,activity.is_some(),background_observed,idle]).map_err(|e|e.to_string())?;
     }
@@ -187,7 +317,7 @@ pub fn write(
             if let Some(background) = &activity.background {
                 let mut seen = std::collections::HashSet::new();
                 for p in background {
-                    let pid = process(db, p)?;
+                    let pid = process_cached(db, p, cache.as_deref_mut())?;
                     if seen.insert(pid) {
                         state(
                             db,
@@ -202,14 +332,23 @@ pub fn write(
                 }
             }
             if let Some(window) = &activity.foreground {
-                let pid = process(db, &window.process)?;
-                db.execute("INSERT INTO windows(process_instance_id,handle) VALUES(?1,?2) ON CONFLICT DO NOTHING",params![pid,window.window_id])?;
-                let wid: i64 = db.query_row(
-                    "SELECT id FROM windows WHERE process_instance_id=?1 AND handle=?2",
-                    params![pid, window.window_id],
-                    |r| r.get(0),
-                )?;
-                let title = text(db, &window.title)?;
+                let pid = process_cached(db, &window.process, cache.as_deref_mut())?;
+                let wkey = (pid, window.window_id.clone());
+                let wid: i64 = if let Some(cached) = cache.as_ref().and_then(|c| c.windows.get(&wkey).copied()) {
+                    cached
+                } else {
+                    db.execute("INSERT INTO windows(process_instance_id,handle) VALUES(?1,?2) ON CONFLICT DO NOTHING",params![pid,window.window_id])?;
+                    let wid: i64 = db.query_row(
+                        "SELECT id FROM windows WHERE process_instance_id=?1 AND handle=?2",
+                        params![pid, window.window_id],
+                        |r| r.get(0),
+                    )?;
+                    if let Some(c) = cache.as_mut() {
+                        c.windows.insert(wkey, wid);
+                    }
+                    wid
+                };
+                let title = text_cached(db, &window.title, cache.as_deref_mut())?;
                 state(
                     db,
                     "foreground_intervals",
@@ -219,6 +358,7 @@ pub fn write(
                     start,
                     end,
                 )?;
+                mark_l2_span(dirty_activity_l2, start, end);
                 state(
                     db,
                     "window_title_intervals",
@@ -231,18 +371,28 @@ pub fn write(
             }
             if activity.idle_ms.is_some_and(|ms| ms >= 300000) {
                 state(db, "idle_intervals", &[], previous, id, start, end)?;
+                mark_l2_span(dirty_activity_l2, start, end);
             }
         }
         if let Some(media) = &s.media {
-            let title = text(db, &media.title)?;
-            let artist = text(db, &media.artist)?;
-            let source = text(db, &media.application)?;
-            db.execute("INSERT INTO media_items(title_id,artist_id,source_id) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",params![title,artist,source])?;
-            let item: i64 = db.query_row(
-                "SELECT id FROM media_items WHERE title_id=?1 AND artist_id=?2 AND source_id=?3",
-                params![title, artist, source],
-                |r| r.get(0),
-            )?;
+            let title = text_cached(db, &media.title, cache.as_deref_mut())?;
+            let artist = text_cached(db, &media.artist, cache.as_deref_mut())?;
+            let source = text_cached(db, &media.application, cache.as_deref_mut())?;
+            let mkey = (title, artist, source);
+            let item: i64 = if let Some(cached) = cache.as_ref().and_then(|c| c.media_items.get(&mkey).copied()) {
+                cached
+            } else {
+                db.execute("INSERT INTO media_items(title_id,artist_id,source_id) VALUES(?1,?2,?3) ON CONFLICT DO NOTHING",params![title,artist,source])?;
+                let item: i64 = db.query_row(
+                    "SELECT id FROM media_items WHERE title_id=?1 AND artist_id=?2 AND source_id=?3",
+                    params![title, artist, source],
+                    |r| r.get(0),
+                )?;
+                if let Some(c) = cache.as_mut() {
+                    c.media_items.insert(mkey, item);
+                }
+                item
+            };
             state(
                 db,
                 "media_intervals",

@@ -146,6 +146,218 @@ fn gpu_key(adapter: u64, field: u64) -> Result<u64, String> {
         .ok_or("GPU metadata ID overflow".into())
 }
 
+impl Numbers {
+    fn from_sample(
+        db: &Connection,
+        id: u64,
+        sample: &SystemObservation,
+        adapters: &mut HashMap<(String, String), u64>,
+    ) -> Result<Self, String> {
+        let gpus = sample
+            .gpus
+            .as_ref()
+            .map(|gpus| -> Result<Vec<Gpu>, String> {
+                if gpus.len() > MAX_GPUS {
+                    return Err("Too many GPU adapters".into());
+                }
+                gpus.iter()
+                    .map(|g| {
+                        let key = (g.id.clone(), g.name.clone());
+                        let adapter = if let Some(&cached) = adapters.get(&key) {
+                            cached
+                        } else {
+                            db.execute(
+                                "INSERT INTO gpu_adapters(identity,name) VALUES(?1,?2) ON CONFLICT DO NOTHING",
+                                params![g.id, g.name],
+                            )
+                            .map_err(|e| e.to_string())?;
+                            let id: i64 = db
+                                .query_row(
+                                    "SELECT id FROM gpu_adapters WHERE identity=?1 AND name=?2",
+                                    params![g.id, g.name],
+                                    |r| r.get(0),
+                                )
+                                .map_err(|e| e.to_string())?;
+                            adapters.insert(key, id as u64);
+                            id as u64
+                        };
+                        Ok(Gpu {
+                            adapter,
+                            values: [
+                                g.utilization_percent.map(f64::to_bits),
+                                g.dedicated_used_bytes,
+                                g.shared_used_bytes,
+                            ],
+                        })
+                    })
+                    .collect()
+            })
+            .transpose()?;
+        Ok(Self {
+            id,
+            values: [
+                sample.cpu_percent.map(f64::to_bits),
+                sample.cpu_frequency_mhz.map(f64::to_bits),
+                sample.memory_used_bytes,
+                sample.memory_total_bytes,
+                sample.network_receive_bytes_per_second.map(f64::to_bits),
+                sample.network_send_bytes_per_second.map(f64::to_bits),
+                sample.disk_read_bytes_per_second.map(f64::to_bits),
+                sample.disk_write_bytes_per_second.map(f64::to_bits),
+                sample.audio_peak_percent.map(f64::to_bits),
+                sample.audio_input_peak_percent.map(f64::to_bits),
+            ],
+            gpus,
+            battery: sample.battery.as_ref().map(pack_battery),
+        })
+    }
+
+    fn encode_single(&self) -> Vec<u8> {
+        let mut out = b"TRS1".to_vec();
+        let write_opt = |out: &mut Vec<u8>, v: Option<u64>| match v {
+            None => out.push(0),
+            Some(bits) => {
+                out.push(1);
+                out.extend_from_slice(&bits.to_le_bytes());
+            }
+        };
+        for &v in &self.values {
+            write_opt(&mut out, v);
+        }
+        match self.battery {
+            None => out.push(0),
+            Some(b) => {
+                out.push(1);
+                varint(&mut out, b);
+            }
+        }
+        match &self.gpus {
+            None => varint(&mut out, 0),
+            Some(gpus) => {
+                varint(&mut out, gpus.len() as u64 + 1);
+                for gpu in gpus {
+                    varint(&mut out, gpu.adapter);
+                    for &v in &gpu.values {
+                        write_opt(&mut out, v);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn decode_single(id: u64, bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_BYTES || !bytes.starts_with(b"TRS1") {
+            return Err("Invalid staged numeric row".into());
+        }
+        let mut input = Input {
+            bytes,
+            at: 4,
+            anchors: HashMap::new(),
+        };
+        let read_opt = |input: &mut Input<'_>| -> Result<Option<u64>, String> {
+            match input.byte()? {
+                0 => Ok(None),
+                1 => {
+                    let mut bits = [0; 8];
+                    for b in &mut bits {
+                        *b = input.byte()?;
+                    }
+                    Ok(Some(u64::from_le_bytes(bits)))
+                }
+                _ => Err("Invalid staged numeric tag".into()),
+            }
+        };
+        let mut values = [None; 10];
+        for v in &mut values {
+            *v = read_opt(&mut input)?;
+        }
+        let battery = match input.byte()? {
+            0 => None,
+            1 => Some(input.varint()?),
+            _ => return Err("Invalid staged battery tag".into()),
+        };
+        let gpu_count = input.varint()?;
+        if gpu_count > MAX_GPUS as u64 + 1 {
+            return Err("Invalid GPU count".into());
+        }
+        let gpus = if gpu_count == 0 {
+            None
+        } else {
+            let mut gpus = Vec::new();
+            for _ in 0..gpu_count - 1 {
+                let adapter = input.varint()?;
+                let mut gvals = [None; 3];
+                for v in &mut gvals {
+                    *v = read_opt(&mut input)?;
+                }
+                gpus.push(Gpu {
+                    adapter,
+                    values: gvals,
+                });
+            }
+            Some(gpus)
+        };
+        if input.at != bytes.len() {
+            return Err("Trailing staged numeric data".into());
+        }
+        Ok(Self {
+            id,
+            values,
+            gpus,
+            battery,
+        })
+    }
+}
+
+pub(crate) fn stage_tail_row(
+    db: &Connection,
+    id: u64,
+    sample: &SystemObservation,
+    adapters: &mut HashMap<(String, String), u64>,
+) -> Result<(), String> {
+    let numbers = Numbers::from_sample(db, id, sample, adapters)?;
+    let payload = numbers.encode_single();
+    db.execute(
+        "INSERT INTO numeric_tail_rows(id,payload) VALUES(?1,?2)",
+        params![id as i64, payload],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub(crate) fn seal_tail_if_full(db: &Connection) -> Result<usize, String> {
+    let count: i64 = db
+        .query_row("SELECT COUNT(*) FROM numeric_tail_rows", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if count < BLOCK_ROWS as i64 {
+        return Ok(count as usize);
+    }
+    let mut stmt = db
+        .prepare("SELECT id, payload FROM numeric_tail_rows ORDER BY id")
+        .map_err(|e| e.to_string())?;
+    let staged: Vec<(i64, Vec<u8>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    drop(stmt);
+    let mut remaining = staged.as_slice();
+    while remaining.len() >= BLOCK_ROWS {
+        let (chunk, rest) = remaining.split_at(BLOCK_ROWS);
+        let mut block = Block::default();
+        for (id, payload) in chunk {
+            block.rows.push(Numbers::decode_single(*id as u64, payload)?);
+        }
+        block.flush(db)?;
+        let last_id = chunk.last().unwrap().0;
+        db.execute("DELETE FROM numeric_tail_rows WHERE id <= ?1", [last_id])
+            .map_err(|e| e.to_string())?;
+        remaining = rest;
+    }
+    Ok(remaining.len())
+}
+
 impl Block {
     fn encode(&self) -> Result<Vec<u8>, String> {
         let mut raw = b"TRN1".to_vec();
@@ -356,54 +568,90 @@ fn unpack_battery(b: u64) -> Result<BatteryObservation, String> {
 /// One decoded block at a time, shared by bounded Timeline, startup and streaming overview reads.
 pub(crate) struct Reader<'a> {
     db: &'a Connection,
+    version: u32,
     block: Block,
+    tail: Option<Numbers>,
     adapters: HashMap<u64, (String, String)>,
 }
 impl<'a> Reader<'a> {
     pub(crate) fn new(db: &'a Connection) -> Self {
+        let version: u32 = db
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap_or(0);
         Self {
             db,
+            version,
             block: Block::default(),
+            tail: None,
             adapters: HashMap::new(),
         }
     }
     fn row(&mut self, id: u64) -> Result<Option<&Numbers>, String> {
-        if !self
+        if self
             .block
             .rows
             .first()
             .zip(self.block.rows.last())
             .is_some_and(|(f, l)| f.id <= id && id <= l.id)
         {
-            let payload: Option<(i64,i64,Vec<u8>)>=self.db.query_row("SELECT first_id,last_id,payload FROM numeric_blocks WHERE first_id<=?1 ORDER BY first_id DESC LIMIT 1",[id as i64],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(|e|e.to_string())?;
-            let Some((first, last, payload)) = payload.filter(|(_, last, _)| *last >= id as i64)
-            else {
-                let encoded: bool = self
-                    .db
-                    .query_row(
-                        "SELECT numeric_encoded FROM system_samples WHERE id=?1",
-                        [id as i64],
-                        |r| r.get(0),
-                    )
-                    .map_err(|e| e.to_string())?;
-                if encoded {
-                    return Err("Missing numeric block for archived observation".into());
-                }
-                return Ok(None);
-            };
+            let index = self
+                .block
+                .rows
+                .binary_search_by_key(&id, |r| r.id)
+                .map_err(|_| "Observation missing from numeric block")?;
+            return Ok(Some(&self.block.rows[index]));
+        }
+        let payload: Option<(i64, i64, Vec<u8>)> = self
+            .db
+            .query_row(
+                "SELECT first_id,last_id,payload FROM numeric_blocks WHERE first_id<=?1 ORDER BY first_id DESC LIMIT 1",
+                [id as i64],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some((first, last, payload)) = payload.filter(|(_, last, _)| *last >= id as i64) {
             self.block = Block::decode(&payload)?;
             if self.block.rows.first().map(|r| r.id) != Some(first as u64)
                 || self.block.rows.last().map(|r| r.id) != Some(last as u64)
             {
                 return Err("Numeric block ID bounds mismatch".into());
             }
+            let index = self
+                .block
+                .rows
+                .binary_search_by_key(&id, |r| r.id)
+                .map_err(|_| "Observation missing from numeric block")?;
+            return Ok(Some(&self.block.rows[index]));
         }
-        let index = self
-            .block
-            .rows
-            .binary_search_by_key(&id, |r| r.id)
-            .map_err(|_| "Observation missing from numeric block")?;
-        Ok(Some(&self.block.rows[index]))
+        if self.version >= 11 {
+            let staged: Option<Vec<u8>> = self
+                .db
+                .query_row(
+                    "SELECT payload FROM numeric_tail_rows WHERE id=?1",
+                    [id as i64],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(bytes) = staged {
+                self.tail = Some(Numbers::decode_single(id, &bytes)?);
+                return Ok(self.tail.as_ref());
+            }
+            return Err("Missing numeric row for archived observation".into());
+        }
+        let encoded: bool = self
+            .db
+            .query_row(
+                "SELECT numeric_encoded FROM system_samples WHERE id=?1",
+                [id as i64],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        if encoded {
+            return Err("Missing numeric block for archived observation".into());
+        }
+        Ok(None)
     }
     pub(crate) fn cpu(&mut self, id: u64, legacy: Option<f64>) -> Result<Option<f64>, String> {
         Ok(self
@@ -496,10 +744,19 @@ pub(crate) fn verify_legacy(db: &Connection, path: &std::path::Path) -> Result<(
     if version != 6 {
         return Err("Verification source must be a schema-6 archive".into());
     }
-    let observations = |errors, join| format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.cpu_percent,s.memory_used_bytes,s.memory_total_bytes,s.network_receive,s.network_send,s.disk_read,s.disk_write,s.audio_peak,NULL,{errors},NULL,NULL,NULL,0,s.cpu_frequency_mhz,s.gpus_json,s.battery_json,s.audio_input_peak FROM system_samples s {join} ORDER BY s.id");
+    let version: u32 = db
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .map_err(|e| e.to_string())?;
     let (errors, join) = super::sqlite::error_columns(db)?;
-    let mut source = old.prepare(&observations("s.errors_json", "")).map_err(|e| e.to_string())?;
-    let mut target = db.prepare(&observations(errors, join)).map_err(|e| e.to_string())?;
+    let mut source = old
+        .prepare("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.cpu_percent,s.memory_used_bytes,s.memory_total_bytes,s.network_receive,s.network_send,s.disk_read,s.disk_write,s.audio_peak,NULL,s.errors_json,NULL,NULL,NULL,0,s.cpu_frequency_mhz,s.gpus_json,s.battery_json,s.audio_input_peak FROM system_samples s ORDER BY s.id")
+        .map_err(|e| e.to_string())?;
+    let target_sql = if version >= 11 {
+        format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,{errors},NULL,NULL,NULL,0,NULL,NULL,NULL,NULL FROM system_samples s {join} ORDER BY s.id")
+    } else {
+        format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.cpu_percent,s.memory_used_bytes,s.memory_total_bytes,s.network_receive,s.network_send,s.disk_read,s.disk_write,s.audio_peak,NULL,{errors},NULL,NULL,NULL,0,s.cpu_frequency_mhz,s.gpus_json,s.battery_json,s.audio_input_peak FROM system_samples s {join} ORDER BY s.id")
+    };
+    let mut target = db.prepare(&target_sql).map_err(|e| e.to_string())?;
     let mut originals = source
         .query_map([], super::sqlite::decode)
         .map_err(|e| e.to_string())?;
@@ -739,20 +996,32 @@ mod tests {
         assert_eq!(page.observations[0].sample, archived(rows[257].clone()));
         assert_eq!(page.observations.len(), 443);
         let db = Connection::open(fixture.path()).unwrap();
-        let text:i64=db.query_row("SELECT COUNT(*) FROM system_samples WHERE gpus_json IS NOT NULL OR battery_json IS NOT NULL OR cpu_percent IS NOT NULL",[],|r|r.get(0)).unwrap();
-        assert_eq!(text, 0);
+        let blocks: i64 = db
+            .query_row("SELECT COUNT(*) FROM numeric_blocks", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(blocks, 2);
+        let tail_rows: i64 = db
+            .query_row("SELECT COUNT(*) FROM numeric_tail_rows", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(tail_rows, 188);
         let metadata: i64 = db
             .query_row("SELECT COUNT(*) FROM gpu_adapters", [], |r| r.get(0))
             .unwrap();
         assert_eq!(metadata, 2);
-        let bytes: i64 = db
+        let block_bytes: i64 = db
             .query_row("SELECT SUM(length(payload)) FROM numeric_blocks", [], |r| {
                 r.get(0)
             })
             .unwrap();
+        let tail_bytes: i64 = db
+            .query_row("SELECT SUM(length(payload)) FROM numeric_tail_rows", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let bytes = block_bytes + tail_bytes;
         let original = serde_json::to_vec(&rows).unwrap().len();
         assert!(
-            (bytes as usize) * 10 < original,
+            (bytes as usize) * 8 < original,
             "compact {bytes}, original {original}"
         );
     }

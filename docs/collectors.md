@@ -78,7 +78,7 @@ Desktop's expanded GPU track plots each engine on its own row against the main T
 
 ## History loading
 
-The CPU overview and cross-date Timeline preserve collector cadence, opt-in switches and original observations. The archive writer derives fully observed UTC minute totals for CPU overview, which returns at most 320 preview bins. Bounded history queries feed a Web Worker for exact statistics and display LOD. Live numeric reads resume by row ID while state intervals refresh independently. Wide queries can reuse previously projected whole-day tiles. Over-budget slices are subdivided. Timeline reads combine adjacent app-presence fragments for presentation. Both cache tables are local and derived from existing archive data.
+The CPU overview and cross-date Timeline preserve collector cadence, opt-in switches and original observations. `SqliteStore::append` maintains in-memory entity caches, stages numeric observations into `numeric_tail_rows` (sealing 256-row `numeric_blocks` without per-sample recompression), and incrementally updates `metric_rollups` (L1/L2/L3) and `app_activity_rollups` (L2/L3) in the same transaction under WAL `synchronous = NORMAL`. Timeline views (`timeline_view`), arbitrary-range analytics (`timeline_analysis`), and the CPU overview (`timeline_overview`) query these multi-resolution rollups directly in Rust (with L0 detail for narrow ranges, boundary edges, and the live un-finalized tail), replacing the earlier Web Worker, tile cache, and per-day observation paging.
 
 ## Windows sign-in launch
 

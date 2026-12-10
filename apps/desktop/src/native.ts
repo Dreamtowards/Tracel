@@ -23,9 +23,164 @@ export function getAppInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("app_info");
 }
 
-export const queryTimeline = (query: { startMs: number; endMs: number; afterId: number }) =>
-  invoke<ArrayBuffer | number[]>("timeline_observations", query).then(reply =>
-    reply instanceof ArrayBuffer ? reply : Uint8Array.from(reply).buffer);
+export type TimelineViewRequest = {
+  startMs: number;
+  endMs: number;
+  pixelWidth: number;
+  nowMs: number;
+  simplifyGpuNames: boolean;
+  showSoftwareGpus: boolean;
+};
+
+export type TimelineAnalysisRequest = {
+  startMs: number;
+  endMs: number;
+  nowMs: number;
+  simplifyGpuNames: boolean;
+  showSoftwareGpus: boolean;
+};
+
+export type TimelineApp = {
+  id: string;
+  name: string;
+  exe: string;
+  executablePath: string | null;
+};
+
+export type TimelineGpuTrack = {
+  id: string;
+  name: string;
+};
+
+export type TimelineMetricExtrema = {
+  min: number;
+  max: number;
+};
+
+export type TimelineMetricBucket = {
+  startMs: number;
+  endMs: number;
+  values: Record<string, number>;
+  coverageSec?: Record<string, number>;
+  extrema?: Record<string, TimelineMetricExtrema>;
+};
+
+export type TimelineContextSpan = {
+  startMs: number;
+  endMs: number;
+  kind: string;
+  title: string;
+  value: string;
+};
+
+export type TimelineForegroundBar = {
+  id: string;
+  startMs: number;
+  endMs: number;
+  appId: string;
+  windowTitle: string;
+  windowId?: string;
+  processInstanceId?: string;
+  contexts: TimelineContextSpan[];
+};
+
+export type TimelinePresenceBar = {
+  startMs: number;
+  endMs: number;
+  appId: string;
+};
+
+export type TimelineSpan = {
+  startMs: number;
+  endMs: number;
+};
+
+export type TimelineMediaBar = {
+  startMs: number;
+  endMs: number;
+  appId: string;
+  title: string;
+  artist: string;
+  state: "playing" | "paused";
+};
+
+export type TimelineMetricMaxima = {
+  ramGib: number;
+  netMibs: number;
+  diskMibs: number;
+  gpuMemGib: Record<string, number>;
+};
+
+export type TimelineAppAnalysis = {
+  id: string;
+  name: string;
+  exe: string;
+  executablePath: string | null;
+  foregroundSec: number;
+  activeSec: number;
+  contexts: TimelineContextSpan[];
+};
+
+export type TimelineMetricStats = {
+  average: number | null;
+  peak: number | null;
+  total: number;
+  coverage: number;
+};
+
+export type TimelineMediaAnalysis = {
+  startMs: number;
+  endMs: number;
+  appId: string;
+  title: string;
+  artist: string;
+  state: "playing" | "paused";
+  durationSec: number;
+};
+
+export type TimelineAnalysisResponse = {
+  apps: TimelineAppAnalysis[];
+  metrics: Record<string, TimelineMetricStats>;
+  activeSec: number;
+  foregroundSec: number;
+  afkSec: number;
+  switches: number;
+  media: TimelineMediaAnalysis[];
+};
+
+export type TimelineViewResponse = {
+  detailLevel: "raw" | "aggregate";
+  maxSampleSpanMs: number;
+  firstAtMs: number | null;
+  lastAtMs: number | null;
+  apps: TimelineApp[];
+  gpuTracks: TimelineGpuTrack[];
+  hasBattery: boolean;
+  hasPower: boolean;
+  hasAudioInput: boolean;
+  metricMaxima: TimelineMetricMaxima;
+  metrics: TimelineMetricBucket[];
+  foreground: TimelineForegroundBar[];
+  background: TimelinePresenceBar[];
+  afk: TimelineSpan[];
+  media: TimelineMediaBar[];
+  analysis: TimelineAnalysisResponse;
+};
+
+export type TimelineOverviewResponse = {
+  cpu: { startMs: number; endMs: number; value: number }[];
+  firstAtMs: number | null;
+  lastAtMs: number | null;
+};
+
+export const fetchTimelineView = (request: TimelineViewRequest) =>
+  invoke<TimelineViewResponse>("timeline_view", { request });
+
+export const fetchTimelineAnalysis = (request: TimelineAnalysisRequest) =>
+  invoke<TimelineAnalysisResponse>("timeline_analysis", { request });
+
+export const fetchTimelineOverview = (startMs: number, endMs: number) =>
+  invoke<TimelineOverviewResponse>("timeline_overview", { startMs, endMs });
 
 export const getCollectionStatus = () => invoke<CollectionStatus>("collection_status");
 export const setCollectionSettings = (settings: CollectionSettings) => invoke<CollectionStatus>("set_collection_settings", { settings });

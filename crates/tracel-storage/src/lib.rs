@@ -1,14 +1,23 @@
 //! Local SQLite persistence and bounded system-observation queries.
 mod compact;
 mod history;
-mod history_tiles;
 mod intervals;
+mod rollups;
+pub mod timeline_query;
 pub use history::{
     overview as history_overview, preview as history_cpu_preview,
     preview_cached as history_cpu_preview_cached, HistoryCpuPreview, HistoryDay, HistoryOverview,
 };
-pub use history_tiles::HistoryTileKey;
+pub use timeline_query::{
+    timeline_analysis, timeline_view, TimelineAnalysisRequest, TimelineAnalysisResponse,
+    TimelineApp, TimelineAppAnalysis, TimelineContextSpan, TimelineForegroundBar,
+    TimelineGpuTrack, TimelineMediaAnalysis, TimelineMediaBar, TimelineMetricBucket,
+    TimelineMetricExtrema, TimelineMetricMaxima, TimelineMetricStats, TimelinePresenceBar,
+    TimelineSpan, TimelineViewRequest, TimelineViewResponse,
+};
 mod sqlite;
+#[cfg(test)]
+mod lod_tests;
 pub use intervals::{Interval, StateIntervals};
 pub use sqlite::{ArchivePage, SqliteStore, StoredObservation};
 use tracel_core::{MetricSample, TimeRange};
@@ -58,6 +67,10 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 10,
         sql: include_str!("../migrations/0010_history_tiles.sql"),
+    },
+    Migration {
+        version: 11,
+        sql: include_str!("../migrations/0011_lod_rollups.sql"),
     },
 ];
 

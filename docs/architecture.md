@@ -1,5 +1,9 @@
 # Architecture
 
+## Unified Rust LoD timeline and storage pyramid (Schema 11)
+
+Desktop Activity history loading now runs on a unified Rust/SQLite multi-resolution LoD engine in `tracel-storage` (`timeline_view`, `timeline_analysis`, `timeline_overview`). Schema 11 replaces `cpu_overview_minutes`, `history_display_tiles`, and the Desktop history Web Worker/tile-caching pipeline with `metric_rollups` (L1 60s, L2 900s, L3 3600s), `app_activity_rollups` (L2 900s, L3 3600s), and `numeric_tail_rows` staging (sealing 256-row `numeric_blocks` once per block instead of recompressing per 2s sample) under `PRAGMA synchronous = NORMAL`. `SqliteStore::open` creates a pre-upgrade backup before running the transactional Schema 11 migration, backfilling historical rollups and slimming `system_samples` while keeping `query`, `query_timeline`, `recent`, and `apps/desktop-gpui` compatible. Arbitrary-range analytics combine interior rollups with exact L0 boundary slices and the un-finalized latest gauge tail, while `apps/desktop/src/timelineViewAdapter.ts` and `useRecordedTimeline.ts` map single-IPC responses directly to `@tracel/timeline` (`Capture` and `Analysis`) without touching `apps/web`, Radar, or `packages/quota`.
+
 ## System metrics presentation
 
 Data Sources shows CPU usage, battery/power and physical memory before a separate, compact Graphics cards heading. The passive CPU-frequency source has been removed from collection settings, archive sampling and Timeline/demo tracks. The island compact CPU widget and expanded CPU cards share the transient Windows Actual Frequency reader on one leased worker. Compact-only demand reads just that counter and releases full performance resources; they never reuse archived nominal clocks. Old preferences ignore the retired switch; existing archive fields and lossless decoding remain compatible, preserving historical readings and raw exports. No database migration is needed.

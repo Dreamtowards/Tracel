@@ -1,11 +1,11 @@
-use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
 use std::{cmp::Reverse, collections::BinaryHeap, path::Path, time::Duration};
 
-pub(crate) const CPU_MINUTE_MS: u64 = 60_000;
-pub(crate) const CPU_SUPPORT_MS: u64 = 6_000;
+pub(crate) const CPU_MINUTE_MS: u64 = super::rollups::L1_MS;
+pub(crate) const CPU_SUPPORT_MS: u64 = super::rollups::MAX_SUPPORT_MS;
 const BIN_COUNT: u64 = 320;
-const WARM_LIMIT: usize = 8_192;
+const MAX_PARTIAL_L0_MINUTES: usize = 64;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,6 +16,7 @@ pub struct HistoryDay {
     pub foreground_ms: u64,
     pub sample_count: u64,
 }
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryOverview {
@@ -55,6 +56,7 @@ struct CpuBin {
     run: CpuRun,
     best: CpuRun,
 }
+
 impl CpuBin {
     fn finish(&mut self) {
         let run = std::mem::take(&mut self.run);
@@ -62,9 +64,8 @@ impl CpuBin {
             self.best = run;
         }
     }
+
     fn add(&mut self, start: u64, end: u64, value: f64) {
-        // Start-ordered intervals may overlap. Count only newly covered time;
-        // overlapping archived observations are not missing-data boundaries.
         let start = start.max(self.run.end);
         if start >= end {
             return;
@@ -81,7 +82,7 @@ impl CpuBin {
     }
 }
 
-fn raw_cpu(
+pub(crate) fn raw_cpu(
     db: &Connection,
     reader: &mut Option<super::compact::Reader<'_>>,
     start: u64,
@@ -91,18 +92,25 @@ fn raw_cpu(
     if start >= end {
         return Ok(());
     }
-    // Stream the time index. Six seconds of lookahead restores the original order
-    // by support start, even when archived observations overlap or arrive late.
-    let mut statement = db
-        .prepare_cached(
-            "SELECT captured_at_ms,interval_start_ms,cpu_percent,id
-             FROM system_samples INDEXED BY system_samples_time
-             WHERE captured_at_ms>?1 AND captured_at_ms<?2
-               AND interval_start_ms>=MAX(0,captured_at_ms-6000)
-               AND interval_start_ms<captured_at_ms
-             ORDER BY captured_at_ms,id",
-        )
+    let version: u32 = db
+        .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| e.to_string())?;
+    let sql = if version >= 11 {
+        "SELECT captured_at_ms,interval_start_ms,NULL,id
+         FROM system_samples INDEXED BY system_samples_time
+         WHERE captured_at_ms>?1 AND captured_at_ms<?2
+           AND interval_start_ms>=MAX(0,captured_at_ms-6000)
+           AND interval_start_ms<captured_at_ms
+         ORDER BY captured_at_ms,id"
+    } else {
+        "SELECT captured_at_ms,interval_start_ms,cpu_percent,id
+         FROM system_samples INDEXED BY system_samples_time
+         WHERE captured_at_ms>?1 AND captured_at_ms<?2
+           AND interval_start_ms>=MAX(0,captured_at_ms-6000)
+           AND interval_start_ms<captured_at_ms
+         ORDER BY captured_at_ms,id"
+    };
+    let mut statement = db.prepare_cached(sql).map_err(|e| e.to_string())?;
     let mut rows = statement
         .query(params![
             start as i64,
@@ -157,112 +165,140 @@ fn add_to_bins(bins: &mut [CpuBin], origin: u64, step: u64, start: u64, end: u64
     }
 }
 
-type CpuMinute = (u64, f64);
-
-#[derive(Default)]
-struct MinuteRollups {
-    next_uncovered: u64,
-    current: CpuBin,
-    ready: Vec<CpuMinute>,
-}
-
-impl MinuteRollups {
-    fn finish(&mut self) {
-        self.current.finish();
-        if self.current.best.covered == CPU_MINUTE_MS {
-            self.ready
-                .push((self.current.best.start, self.current.best.weighted));
-        }
-        self.current = CpuBin::default();
-    }
-
-    fn add(&mut self, start: u64, end: u64, value: f64) {
-        // raw_cpu visits support starts in order. Trim the already-covered
-        // portion before advancing to a new minute.
-        let mut left = start.max(self.next_uncovered);
-        while left < end && self.ready.len() < WARM_LIMIT {
-            let minute = left / CPU_MINUTE_MS * CPU_MINUTE_MS;
-            let last_minute = self.next_uncovered.saturating_sub(1) / CPU_MINUTE_MS;
-            if minute / CPU_MINUTE_MS > last_minute {
-                self.finish();
-                if self.ready.len() >= WARM_LIMIT {
-                    break;
-                }
-            }
-            let right = end.min(minute + CPU_MINUTE_MS);
-            self.current.add(left, right, value);
-            self.next_uncovered = right;
-            left = right;
-        }
-    }
-}
-
-fn rollups(db: &Connection, start: u64, end: u64, step: u64) -> Result<Vec<CpuMinute>, String> {
-    if end - start < CPU_MINUTE_MS || step < CPU_MINUTE_MS {
-        return Ok(Vec::new());
-    }
-    let mut statement = db
-        .prepare(
-            "SELECT start_ms,weighted_percent_ms FROM cpu_overview_minutes
-             WHERE start_ms>=?1 AND start_ms<=?2 ORDER BY start_ms",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = statement
-        .query_map(params![start as i64, (end - CPU_MINUTE_MS) as i64], |row| {
-            Ok((row.get::<_, i64>(0)? as u64, row.get::<_, f64>(1)?))
-        })
-        .map_err(|e| e.to_string())?;
-    let mut result = Vec::new();
-    for row in rows {
-        let (minute, weighted) = row.map_err(|e| e.to_string())?;
-        if (minute - start) % step <= step - CPU_MINUTE_MS {
-            result.push((minute, weighted));
-        }
-    }
-    Ok(result)
-}
-
-fn cpu_preview(
+fn query_cpu_rollup_level(
     db: &Connection,
+    level: u8,
+    bucket_ms: u64,
     start: u64,
     end: u64,
-    warm: bool,
-) -> Result<(Vec<HistoryCpuBucket>, Vec<CpuMinute>), String> {
+) -> Result<Vec<(u64, f64, u64)>, String> {
+    let first_bucket = (start / bucket_ms) * bucket_ms;
+    let last_bucket = (end.saturating_sub(1) / bucket_ms) * bucket_ms;
+    let mut stmt = db
+        .prepare_cached(
+            "SELECT bucket_start_ms, weighted_sum, covered_ms
+             FROM metric_rollups
+             WHERE level = ?1 AND metric_key = 'cpu'
+               AND bucket_start_ms >= ?2 AND bucket_start_ms <= ?3
+             ORDER BY bucket_start_ms",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(
+            params![level as i64, first_bucket as i64, last_bucket as i64],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)? as u64,
+                    r.get::<_, f64>(1)?,
+                    r.get::<_, i64>(2)? as u64,
+                ))
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+fn collect_rollup_runs(
+    db: &Connection,
+    level: u8,
+    bucket_ms: u64,
+    start: u64,
+    end: u64,
+    full_spans: &mut Vec<(u64, u64, f64)>,
+    partial_l1: &mut Vec<(u64, f64, u64)>,
+) -> Result<(), String> {
+    let rows = query_cpu_rollup_level(db, level, bucket_ms, start, end)?;
+    for (bucket, weighted, covered) in rows {
+        let bucket_end = bucket + bucket_ms;
+        let fully_inside = bucket >= start && bucket_end <= end;
+        if covered == bucket_ms && fully_inside {
+            let val = (weighted / covered as f64).clamp(0.0, 100.0);
+            full_spans.push((bucket, bucket_end, val));
+        } else if level == 3 {
+            collect_rollup_runs(
+                db,
+                2,
+                super::rollups::L2_MS,
+                bucket.max(start),
+                bucket_end.min(end),
+                full_spans,
+                partial_l1,
+            )?;
+        } else if level == 2 {
+            collect_rollup_runs(
+                db,
+                1,
+                CPU_MINUTE_MS,
+                bucket.max(start),
+                bucket_end.min(end),
+                full_spans,
+                partial_l1,
+            )?;
+        } else {
+            partial_l1.push((bucket, weighted, covered));
+        }
+    }
+    Ok(())
+}
+
+fn cpu_preview(db: &Connection, start: u64, end: u64) -> Result<Vec<HistoryCpuBucket>, String> {
     let step = (end - start).div_ceil(BIN_COUNT).max(1);
     let version: u32 = db
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|e| e.to_string())?;
-    let rollups = if version >= 9 {
-        rollups(db, start, end, step)?
-    } else {
-        Vec::new()
-    };
     let mut reader = (version >= 7).then(|| super::compact::Reader::new(db));
     let mut bins: Vec<CpuBin> = (0..BIN_COUNT).map(|_| CpuBin::default()).collect();
-    let mut warming = (warm && version >= 9 && step >= CPU_MINUTE_MS).then(MinuteRollups::default);
-    let mut start_raw = start;
-    for (minute, weighted) in rollups.into_iter().chain(std::iter::once((end, 0.0))) {
-        if start_raw < minute {
-            raw_cpu(db, &mut reader, start_raw, minute, |left, right, value| {
-                add_to_bins(&mut bins, start, step, left, right, value);
-                if let Some(warming) = &mut warming {
-                    warming.add(left, right, value);
+
+    if version < 11 || step < CPU_MINUTE_MS {
+        raw_cpu(db, &mut reader, start, end, |left, right, value| {
+            add_to_bins(&mut bins, start, step, left, right, value);
+        })?;
+    } else {
+        let (level, bucket_ms) = if step >= super::rollups::L3_MS {
+            (3, super::rollups::L3_MS)
+        } else if step >= super::rollups::L2_MS {
+            (2, super::rollups::L2_MS)
+        } else {
+            (1, CPU_MINUTE_MS)
+        };
+        let mut full_spans = Vec::new();
+        let mut partial_l1 = Vec::new();
+        collect_rollup_runs(
+            db,
+            level,
+            bucket_ms,
+            start,
+            end,
+            &mut full_spans,
+            &mut partial_l1,
+        )?;
+        let mut intervals: Vec<(u64, u64, f64)> = full_spans;
+        if partial_l1.len() <= MAX_PARTIAL_L0_MINUTES {
+            for (minute, _, _) in partial_l1 {
+                let left = minute.max(start);
+                let right = (minute + CPU_MINUTE_MS).min(end);
+                raw_cpu(db, &mut reader, left, right, |l, r, v| {
+                    intervals.push((l, r, v));
+                })?;
+            }
+        } else {
+            for (minute, weighted, covered) in partial_l1 {
+                if covered > 0 {
+                    let left = minute.max(start);
+                    let right = (minute + covered).min(end);
+                    if left < right {
+                        intervals.push((left, right, (weighted / covered as f64).clamp(0.0, 100.0)));
+                    }
                 }
-            })?;
+            }
         }
-        if minute < end {
-            add_to_bins(
-                &mut bins,
-                start,
-                step,
-                minute,
-                minute + CPU_MINUTE_MS,
-                weighted / CPU_MINUTE_MS as f64,
-            );
-            start_raw = minute + CPU_MINUTE_MS;
+        intervals.sort_by_key(|(s, e, _)| (*s, *e));
+        for (left, right, value) in intervals {
+            add_to_bins(&mut bins, start, step, left, right, value);
         }
     }
-    let result = bins
+
+    Ok(bins
         .into_iter()
         .filter_map(|mut bin| {
             bin.finish();
@@ -272,62 +308,7 @@ fn cpu_preview(
                 value: bin.best.weighted / bin.best.covered as f64,
             })
         })
-        .collect();
-    let warmed = warming.map_or_else(Vec::new, |mut warming| {
-        warming.finish();
-        warming.ready
-    });
-    Ok((result, warmed))
-}
-
-pub(crate) fn store_recent_minutes(db: &Connection, minutes: &[u64]) -> Result<(), String> {
-    let mut reader = Some(super::compact::Reader::new(db));
-    for &start in minutes {
-        let mut bin = CpuBin::default();
-        raw_cpu(
-            db,
-            &mut reader,
-            start,
-            start + CPU_MINUTE_MS,
-            |left, right, value| bin.add(left, right, value),
-        )?;
-        bin.finish();
-        if bin.best.covered == CPU_MINUTE_MS {
-            db.execute(
-                "INSERT OR REPLACE INTO cpu_overview_minutes VALUES (?1,?2)",
-                params![start as i64, bin.best.weighted],
-            )
-            .map_err(|e| e.to_string())?;
-        }
-    }
-    Ok(())
-}
-
-fn latest_id(db: &Connection) -> rusqlite::Result<Option<i64>> {
-    db.query_row("SELECT MAX(id) FROM system_samples", [], |row| row.get(0))
-}
-
-fn store_warmed_minutes(path: &Path, snapshot_id: i64, minutes: &[CpuMinute]) -> rusqlite::Result<()> {
-    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    // The collector owns the archive. Under contention it can finish without waiting
-    // for a preview to acquire the writer lock, and the preview stays usable.
-    db.busy_timeout(Duration::ZERO)?;
-    let db = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let changed = latest_id(&db)? != Some(snapshot_id);
-    {
-        let mut statement = db.prepare(
-            "INSERT OR IGNORE INTO cpu_overview_minutes
-             SELECT ?1,?2 WHERE NOT ?3 OR NOT EXISTS (
-                 SELECT 1 FROM system_samples WHERE id>?4
-                     AND captured_at_ms>?1 AND captured_at_ms<?1+66000
-                     AND interval_start_ms<?1+60000
-             )",
-        )?;
-        for &(minute, weighted) in minutes {
-            statement.execute(params![minute as i64, weighted, changed, snapshot_id])?;
-        }
-    }
-    db.commit()
+        .collect())
 }
 
 fn open_reader(path: &Path) -> Result<Connection, String> {
@@ -353,34 +334,23 @@ fn archive_bounds(db: &Connection) -> Result<(Option<u64>, Option<u64>), String>
 
 /// The interactive overview only needs the CPU curve and archive bounds.
 pub fn preview(path: &Path, start: u64, end: u64) -> Result<HistoryCpuPreview, String> {
-    preview_mode(path, start, end, false)
-}
-
-/// Preserve summaries derived while first reading older sections of the local archive.
-pub fn preview_cached(path: &Path, start: u64, end: u64) -> Result<HistoryCpuPreview, String> {
-    preview_mode(path, start, end, true)
-}
-
-fn preview_mode(path: &Path, start: u64, end: u64, warm: bool) -> Result<HistoryCpuPreview, String> {
     if start >= end || end > i64::MAX as u64 {
         return Err("Invalid CPU preview range".into());
     }
     let db = open_reader(path)?;
     let transaction = db.unchecked_transaction().map_err(|e| e.to_string())?;
     let (first_at_ms, last_at_ms) = archive_bounds(&transaction)?;
-    let (cpu, warmed) = cpu_preview(&transaction, start, end, warm)?;
-    if !warmed.is_empty() {
-        let snapshot = latest_id(&transaction).map_err(|e| e.to_string())?;
-        drop(transaction);
-        if let Some(snapshot_id) = snapshot {
-            let _ = store_warmed_minutes(path, snapshot_id, &warmed);
-        }
-    }
+    let cpu = cpu_preview(&transaction, start, end)?;
     Ok(HistoryCpuPreview {
         cpu,
         first_at_ms,
         last_at_ms,
     })
+}
+
+/// Compatibility alias; rollups are maintained eagerly at write time.
+pub fn preview_cached(path: &Path, start: u64, end: u64) -> Result<HistoryCpuPreview, String> {
+    preview(path, start, end)
 }
 
 pub fn overview(path: &Path, days: &[(u64, u64)]) -> Result<HistoryOverview, String> {
@@ -396,9 +366,27 @@ pub fn overview(path: &Path, days: &[(u64, u64)]) -> Result<HistoryOverview, Str
     let (first_at_ms, last_at_ms) = archive_bounds(&db)?;
     let mut result = Vec::new();
     for &(start, end) in days {
-        let foreground: i64 = db.query_row("SELECT COALESCE(SUM(MIN(end_ms,?2)-MAX(start_ms,?1)),0) FROM foreground_intervals WHERE start_ms<?2 AND end_ms>?1",params![start as i64,end as i64],|r|r.get(0)).map_err(|e|e.to_string())?;
-        let idle: i64 = db.query_row("SELECT COALESCE(SUM(MAX(0,MIN(f.end_ms,i.end_ms,?2)-MAX(f.start_ms,i.start_ms,?1))),0) FROM foreground_intervals f JOIN idle_intervals i ON i.start_ms<f.end_ms AND i.end_ms>f.start_ms WHERE f.start_ms<?2 AND f.end_ms>?1 AND i.start_ms<?2 AND i.end_ms>?1",params![start as i64,end as i64],|r|r.get(0)).map_err(|e|e.to_string())?;
-        let sample_count: i64 = db.query_row("SELECT COUNT(*) FROM system_samples WHERE captured_at_ms>=?1 AND captured_at_ms<?2",params![start as i64,end as i64],|r|r.get(0)).map_err(|e|e.to_string())?;
+        let foreground: i64 = db
+            .query_row(
+                "SELECT COALESCE(SUM(MIN(end_ms,?2)-MAX(start_ms,?1)),0) FROM foreground_intervals WHERE start_ms<?2 AND end_ms>?1",
+                params![start as i64, end as i64],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let idle: i64 = db
+            .query_row(
+                "SELECT COALESCE(SUM(MAX(0,MIN(f.end_ms,i.end_ms,?2)-MAX(f.start_ms,i.start_ms,?1))),0) FROM foreground_intervals f JOIN idle_intervals i ON i.start_ms<f.end_ms AND i.end_ms>f.start_ms WHERE f.start_ms<?2 AND f.end_ms>?1 AND i.start_ms<?2 AND i.end_ms>?1",
+                params![start as i64, end as i64],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        let sample_count: i64 = db
+            .query_row(
+                "SELECT COUNT(*) FROM system_samples WHERE captured_at_ms>=?1 AND captured_at_ms<?2",
+                params![start as i64, end as i64],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
         result.push(HistoryDay {
             start_ms: start,
             end_ms: end,
@@ -408,7 +396,7 @@ pub fn overview(path: &Path, days: &[(u64, u64)]) -> Result<HistoryOverview, Str
         });
     }
     Ok(HistoryOverview {
-        cpu: cpu_preview(&db, days[0].0, days.last().unwrap().1, false)?.0,
+        cpu: cpu_preview(&db, days[0].0, days.last().unwrap().1)?,
         days: result,
         first_at_ms,
         last_at_ms,

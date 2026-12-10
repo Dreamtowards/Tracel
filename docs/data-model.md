@@ -1,5 +1,15 @@
 # Data model
 
+## Multi-resolution LoD rollups and staged numeric tail, schema 11
+
+Schema 11 drops the derived `cpu_overview_minutes` and `history_display_tiles` caches and their invalidation triggers, slims `system_samples` to `(id, captured_at_ms, interval_start_ms, activity_present, background_observed, idle_ms, error_set_id)`, and adds three tables:
+
+- `numeric_tail_rows(id, payload)`: stages individual binary-encoded numeric observations until 256 rows accumulate, then seals one zlib-compressed `numeric_blocks` entry and clears the staged rows. `compact::Reader` transparently checks `numeric_blocks` and `numeric_tail_rows`.
+- `metric_rollups(level, metric_key, bucket_start_ms, weighted_sum, covered_ms, min_val, max_val)` (`WITHOUT ROWID`): stores exact additively mergeable L1 (60s), L2 (900s), and L3 (3600s) summaries in native units for rate and finalized gauge metrics, plus canonical per-adapter `gpu:<lower_id>:total|dedicated|shared` keys so GPU software-adapter filtering and name simplification remain dynamic read-time choices. The single globally latest sample's gauge tail stays un-finalized until the next observation arrives and is folded on read, preventing double counting and preserving live `now_ms` clipping. Out-of-order or overlapping writes recompute affected L1 minutes using the newly-covered-tail union rule and cascade to L2/L3.
+- `app_activity_rollups(level, bucket_start_ms, application_id, foreground_ms, active_ms)` (`WITHOUT ROWID`): stores L2 (900s) and L3 (3600s) per-application foreground and AFK-excluded active durations, maintained from `foreground_intervals` and `idle_intervals`.
+
+Upgrading from schema <= 10 creates a timestamped `.backup.sqlite3` hot backup first and backfills `metric_rollups` and `app_activity_rollups` inside one atomic transaction.
+
 ## Retired CPU frequency
 
 CPU frequency is no longer archived or projected into Timeline tracks. The island performance DTO and lightweight `{capturedAtMs, cpuFrequencyMhz}` compact-widget DTO share nullable `cpuFrequencyMhz` from the live Actual Frequency counter; it is transient and never filled from this archive field. The optional `cpuFrequencyMhz` observation field and schema/codec slots remain for lossless access to existing archives and raw exports; new readings leave it null. The removed `cpuFrequency` collection preference is ignored when loading older settings. No history is deleted and no schema migration is required.

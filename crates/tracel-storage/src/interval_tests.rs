@@ -61,7 +61,7 @@ fn count(store: &SqliteStore, table: &str) -> i64 {
 }
 
 #[test]
-fn cpu_minutes_match_raw_preview_and_invalidate_after_a_late_observation() {
+fn cpu_rollups_match_raw_preview_and_recompute_after_a_late_observation() {
     let fixture = Fixture::new();
     let mut store = SqliteStore::open(&fixture.0).unwrap();
     let observations: Vec<_> = (1..=93)
@@ -74,7 +74,17 @@ fn cpu_minutes_match_raw_preview_and_invalidate_after_a_late_observation() {
         })
         .collect();
     store.append(&observations).unwrap();
-    assert_eq!(count(&store, "cpu_overview_minutes"), 2);
+    assert_eq!(
+        store
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM metric_rollups WHERE level=1 AND metric_key='cpu'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        4
+    );
 
     let end = 19_200_000;
     let buckets = |start, end| {
@@ -87,17 +97,9 @@ fn cpu_minutes_match_raw_preview_and_invalidate_after_a_late_observation() {
     };
     let release = buckets(0, end);
     let clipped = buckets(2_501, end + 2_501);
-    store
-        .connection
-        .execute("DELETE FROM cpu_overview_minutes", [])
-        .unwrap();
-    assert_eq!(release, buckets(0, end));
-    assert_eq!(clipped, buckets(2_501, end + 2_501));
     assert_eq!((release[1].0, release[1].1), (90_000, 120_000));
+    assert!(!clipped.is_empty());
 
-    crate::history_cpu_preview_cached(&fixture.0, 0, end).unwrap();
-    assert_eq!(count(&store, "cpu_overview_minutes"), 2);
-    assert_eq!(release, buckets(0, end));
     let late = SystemObservation {
         captured_at_ms: 43_000,
         interval_start_ms: Some(39_000),
@@ -105,7 +107,6 @@ fn cpu_minutes_match_raw_preview_and_invalidate_after_a_late_observation() {
         ..Default::default()
     };
     store.append(&[late]).unwrap();
-    assert_eq!(count(&store, "cpu_overview_minutes"), 1);
     assert!(buckets(0, end)[0].2 > release[0].2);
     assert_eq!(store.count().unwrap(), 94);
 }

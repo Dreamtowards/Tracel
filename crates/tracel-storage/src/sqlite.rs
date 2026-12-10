@@ -1,14 +1,20 @@
 use super::MIGRATIONS;
 use rusqlite::{params, Connection, OpenFlags};
 use serde::Serialize;
-use std::{path::Path, time::Duration};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    time::Duration,
+};
 use tracel_core::SystemObservation;
 
 pub struct SqliteStore {
     connection: Connection,
     continuation: bool,
-    numeric_tail: super::compact::Block,
-    cpu_rollup_boundary: Option<u64>,
+    tail_count: usize,
+    last_sample: Option<(u64, SystemObservation)>,
+    cache: super::intervals::EntityCache,
+    adapters: HashMap<(String, String), u64>,
 }
 #[derive(Debug, Serialize)]
 pub struct StoredObservation {
@@ -43,14 +49,14 @@ impl SqliteStore {
             .pragma_update(None, "journal_mode", "WAL")
             .map_err(|e| e.to_string())?;
         connection
-            .pragma_update(None, "synchronous", "FULL")
+            .pragma_update(None, "synchronous", "NORMAL")
             .map_err(|e| e.to_string())?;
         connection
             .pragma_update(None, "foreign_keys", "ON")
             .map_err(|e| e.to_string())?;
         // Preserve a consistent pre-upgrade archive, including committed WAL data.
         // A failed backup prevents migration. Existing backups are never overwritten.
-        if version > 0 && version < 7 {
+        if version > 0 && version < 11 {
             let stamp = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_err(|e| e.to_string())?
@@ -84,46 +90,124 @@ impl SqliteStore {
             if migration.version == 7 {
                 super::compact::migrate(&transaction)?;
             }
+            if migration.version == 11 {
+                super::rollups::migrate_v11(&transaction)?;
+            }
             transaction
                 .pragma_update(None, "user_version", migration.version)
                 .map_err(|e| e.to_string())?;
         }
         transaction.commit().map_err(|e| e.to_string())?;
+        let tail_count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM numeric_tail_rows", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        let last_sample = super::rollups::latest_observation(&connection)?;
         Ok(Self {
             connection,
             continuation: false,
-            numeric_tail: super::compact::Block::default(),
-            cpu_rollup_boundary: None,
+            tail_count: tail_count as usize,
+            last_sample,
+            cache: super::intervals::EntityCache::default(),
+            adapters: HashMap::new(),
         })
     }
     pub fn append(&mut self, samples: &[SystemObservation]) -> Result<(), String> {
-        let transaction = self.connection.transaction().map_err(|e| e.to_string())?;
-        let mut continuation = self.continuation;
-        let mut numeric_tail = self.numeric_tail.clone();
-        let mut rollup_boundary = self.cpu_rollup_boundary;
-        let mut completed_minutes = Vec::new();
-        let minute_ms = super::history::CPU_MINUTE_MS;
-        for sample in samples {
-            let id = super::intervals::write(&transaction, sample, None, continuation, true)?;
-            numeric_tail.push(&transaction, id as u64, sample)?;
-            continuation = true;
-            let boundary = sample
-                .captured_at_ms
-                .saturating_sub(super::history::CPU_SUPPORT_MS)
-                / minute_ms
-                * minute_ms;
-            if rollup_boundary.is_some_and(|previous| boundary > previous) {
-                completed_minutes.push(boundary - minute_ms);
+        let result = (|| -> Result<(), String> {
+            let transaction = self.connection.transaction().map_err(|e| e.to_string())?;
+            let mut continuation = self.continuation;
+            let mut tail_count = self.tail_count;
+            let mut last_sample = self.last_sample.clone();
+            let mut dirty_metric_range: Option<(u64, u64)> = None;
+            let mut dirty_activity_l2 = BTreeSet::new();
+
+            let mark_metric_dirty = |range: &mut Option<(u64, u64)>, from_ms: u64, to_ms: u64| {
+                let min_m = (from_ms / super::rollups::L1_MS) * super::rollups::L1_MS;
+                let max_m = (to_ms / super::rollups::L1_MS) * super::rollups::L1_MS;
+                *range = Some(match *range {
+                    Some((a, b)) => (a.min(min_m), b.max(max_m)),
+                    None => (min_m, max_m),
+                });
+            };
+
+            for sample in samples {
+                let id = super::intervals::write_v11(
+                    &transaction,
+                    sample,
+                    continuation,
+                    &mut self.cache,
+                    &mut dirty_activity_l2,
+                )? as u64;
+                super::compact::stage_tail_row(&transaction, id, sample, &mut self.adapters)?;
+                tail_count += 1;
+                continuation = true;
+
+                let is_overlap_or_late = last_sample.as_ref().is_some_and(|(_, prev)| {
+                    sample.captured_at_ms <= prev.captured_at_ms
+                        || super::rollups::rate_support(sample)
+                            .is_some_and(|(iv, _)| iv < prev.captured_at_ms)
+                });
+
+                if dirty_metric_range.is_some() || is_overlap_or_late {
+                    if let Some((_, prev)) = &last_sample {
+                        mark_metric_dirty(
+                            &mut dirty_metric_range,
+                            prev.captured_at_ms.saturating_sub(super::rollups::MAX_SUPPORT_MS),
+                            prev.captured_at_ms + super::rollups::ISOLATED_GAUGE_MS,
+                        );
+                    }
+                    mark_metric_dirty(
+                        &mut dirty_metric_range,
+                        sample.captured_at_ms.saturating_sub(super::rollups::MAX_SUPPORT_MS),
+                        sample.captured_at_ms + super::rollups::ISOLATED_GAUGE_MS,
+                    );
+                } else {
+                    if let Some((_, ref prev)) = last_sample {
+                        if let Some((gs, ge)) = super::rollups::gauge_support(prev, Some(sample)) {
+                            for (key, val) in super::rollups::collect_gauge_metrics(prev) {
+                                super::rollups::upsert_interval_all_levels(
+                                    &transaction,
+                                    &key,
+                                    gs,
+                                    ge,
+                                    val,
+                                )?;
+                            }
+                        }
+                    }
+                    if let Some((rs, re)) = super::rollups::rate_support(sample) {
+                        for (key, val) in super::rollups::collect_rate_metrics(sample) {
+                            super::rollups::upsert_interval_all_levels(
+                                &transaction,
+                                &key,
+                                rs,
+                                re,
+                                val,
+                            )?;
+                        }
+                    }
+                    last_sample = Some((id, sample.clone()));
+                }
             }
-            rollup_boundary = Some(boundary);
+
+            if tail_count >= 256 {
+                tail_count = super::compact::seal_tail_if_full(&transaction)?;
+            }
+            if let Some((min_m, max_m)) = dirty_metric_range {
+                super::rollups::recompute_metric_minutes(&transaction, min_m, max_m)?;
+                last_sample = super::rollups::latest_observation(&transaction)?;
+            }
+            super::rollups::recompute_activity_buckets(&transaction, &dirty_activity_l2, true)?;
+            transaction.commit().map_err(|e| e.to_string())?;
+            self.continuation = continuation;
+            self.tail_count = tail_count;
+            self.last_sample = last_sample;
+            Ok(())
+        })();
+        if result.is_err() {
+            self.cache = super::intervals::EntityCache::default();
+            self.adapters.clear();
         }
-        numeric_tail.flush(&transaction)?;
-        let _ = super::history::store_recent_minutes(&transaction, &completed_minutes);
-        transaction.commit().map_err(|e| e.to_string())?;
-        self.continuation = continuation;
-        self.numeric_tail = numeric_tail;
-        self.cpu_rollup_boundary = rollup_boundary;
-        Ok(())
+        result
     }
     pub fn count(&self) -> Result<u64, String> {
         self.connection
@@ -211,8 +295,16 @@ impl SqliteStore {
         let connection = connection
             .unchecked_transaction()
             .map_err(|e| e.to_string())?;
+        let version: u32 = connection
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(|e| e.to_string())?;
         let (errors, join) = error_columns(&connection)?;
-        let mut statement = connection.prepare(&format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.cpu_percent,s.memory_used_bytes,s.memory_total_bytes,s.network_receive,s.network_send,s.disk_read,s.disk_write,s.audio_peak,NULL,{errors},NULL,NULL,NULL,0,s.cpu_frequency_mhz,s.gpus_json,s.battery_json,s.audio_input_peak FROM system_samples s INDEXED BY system_samples_time {join} WHERE s.id > ?1 AND s.captured_at_ms >= ?2 AND s.captured_at_ms < ?3 ORDER BY s.id LIMIT 50001")).map_err(|e|e.to_string())?;
+        let sql = if version >= 11 {
+            format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,{errors},NULL,NULL,NULL,0,NULL,NULL,NULL,NULL FROM system_samples s INDEXED BY system_samples_time {join} WHERE s.id > ?1 AND s.captured_at_ms >= ?2 AND s.captured_at_ms < ?3 ORDER BY s.id LIMIT 50001")
+        } else {
+            format!("SELECT s.id,s.captured_at_ms,s.interval_start_ms,s.cpu_percent,s.memory_used_bytes,s.memory_total_bytes,s.network_receive,s.network_send,s.disk_read,s.disk_write,s.audio_peak,NULL,{errors},NULL,NULL,NULL,0,s.cpu_frequency_mhz,s.gpus_json,s.battery_json,s.audio_input_peak FROM system_samples s INDEXED BY system_samples_time {join} WHERE s.id > ?1 AND s.captured_at_ms >= ?2 AND s.captured_at_ms < ?3 ORDER BY s.id LIMIT 50001")
+        };
+        let mut statement = connection.prepare(&sql).map_err(|e| e.to_string())?;
         let mut observations: Vec<_> = statement
             .query_map(
                 params![
@@ -262,7 +354,9 @@ impl SqliteStore {
 pub(crate) fn error_columns(db: &Connection) -> Result<(&'static str, &'static str), String> {
     let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))
         .map_err(|error| error.to_string())?;
-    Ok(if version >= 8 {
+    Ok(if version >= 11 {
+        ("CASE WHEN s.error_set_id IS NOT NULL THEN err.payload ELSE '[]' END", "LEFT JOIN collector_error_sets err ON err.id=s.error_set_id")
+    } else if version >= 8 {
         ("CASE WHEN s.error_set_id IS NOT NULL THEN err.payload ELSE COALESCE(NULLIF(s.errors_json,''),'[]') END", "LEFT JOIN collector_error_sets err ON err.id=s.error_set_id")
     } else {
         ("s.errors_json", "")
