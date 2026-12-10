@@ -1,4 +1,5 @@
 import { useI18n } from "@tracel/timeline";
+import type { TagStat } from "./eventAnnotations";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
 import {
@@ -157,6 +158,9 @@ export function CalendarSidebar({
   hasTasks = false,
   showTasks = true,
   onToggleShowTasks,
+  tagStats = [],
+  selectedTag = null,
+  onSelectTag,
   onOpenGoogleConnect,
   onDisconnectGoogle,
 }: {
@@ -172,6 +176,9 @@ export function CalendarSidebar({
   hasTasks?: boolean;
   showTasks?: boolean;
   onToggleShowTasks?: (next: boolean) => void;
+  tagStats?: readonly TagStat[];
+  selectedTag?: string | null;
+  onSelectTag?: (tag: string | null) => void;
   onOpenGoogleConnect: () => void;
   onDisconnectGoogle: (accountId: string) => Promise<void>;
 }) {
@@ -298,8 +305,8 @@ export function CalendarSidebar({
                   <span
                     className="cal-source-box"
                     style={{
-                      borderColor: "#6f9fbe",
-                      backgroundColor: showTasks ? "#6f9fbe" : "transparent",
+                      borderColor: "#668be1",
+                      backgroundColor: showTasks ? "#668be1" : "transparent",
                     }}
                   >
                     {showTasks && <Check size={10} strokeWidth={3} />}
@@ -354,6 +361,42 @@ export function CalendarSidebar({
             </section>
           );
         })}
+
+        {tagStats.length > 0 && onSelectTag && (
+          <section className="cal-sidebar-section">
+            <div className="cal-section-header">
+              <h2>{t("Tags")}</h2>
+              {selectedTag && (
+                <button
+                  type="button"
+                  className="cal-section-action cal-tag-clear-btn"
+                  onClick={() => onSelectTag(null)}
+                >
+                  {t("Clear filter")}
+                </button>
+              )}
+            </div>
+            <div className="cal-sidebar-tags">
+              {tagStats.map((item) => {
+                const isActive =
+                  selectedTag !== null &&
+                  selectedTag.toLocaleLowerCase() === item.tag.toLocaleLowerCase();
+                return (
+                  <button
+                    key={item.tag}
+                    type="button"
+                    className={`cal-sidebar-tag${isActive ? " active" : ""}`}
+                    aria-pressed={isActive}
+                    onClick={() => onSelectTag(isActive ? null : item.tag)}
+                  >
+                    <span className="cal-sidebar-tag-name">{text(item.tag)}</span>
+                    <span className="cal-sidebar-tag-count">{item.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
 
       <div className="cal-sidebar-footer">

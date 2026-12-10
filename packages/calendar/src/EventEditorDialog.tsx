@@ -2,7 +2,7 @@ import { useI18n } from "@tracel/timeline";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
 import { Select } from "@tracel/timeline/desktop/components/ui/Select";
 import { Switch } from "@tracel/timeline/desktop/components/ui/Switch";
-import { Trash2, X } from "lucide-react";
+import { Strikethrough, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -14,6 +14,14 @@ import {
   timeStrToMinutes,
 } from "./EventFields";
 import type { QuickDraftOverride } from "./EventQuickPopover";
+import {
+  formatEventDescription,
+  parseEventDescription,
+  parseEventTitle,
+  toggleEventTitleStrike,
+  type EventPropEntry,
+} from "./eventAnnotations";
+import { EventTagsField } from "./EventTagsField";
 import { selectableEventCalendars } from "./editorCalendars";
 import { timeZoneLabel } from "./timeZoneCatalog";
 import { useCalendarPrivacy } from "./CalendarPrivacy";
@@ -65,6 +73,7 @@ export type EventEditorInitial =
 export function EventEditorDialog({
   initial,
   calendars,
+  availableTags = [],
   use24Hour = true,
   eventStyle = "solid",
   eventSaturation = DEFAULT_EVENT_SATURATION,
@@ -76,6 +85,7 @@ export function EventEditorDialog({
 }: {
   initial: EventEditorInitial | null;
   calendars: readonly CalendarSource[];
+  availableTags?: readonly string[];
   use24Hour?: boolean;
   eventStyle?: EventCardStyle;
   eventSaturation?: number;
@@ -99,7 +109,9 @@ export function EventEditorDialog({
   const [repeatPreset, setRepeatPreset] = useState<RepeatPreset>("none");
   const [untilDate, setUntilDate] = useState("");
   const [location, setLocation] = useState("");
-  const [description, setDescription] = useState("");
+  const [noteBody, setNoteBody] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+  const [eventProps, setEventProps] = useState<EventPropEntry[]>([]);
 
   useEffect(() => {
     if (!initial) return;
@@ -131,7 +143,10 @@ export function EventEditorDialog({
       setRepeatPreset("none");
       setUntilDate("");
       setLocation(ov?.location ?? "");
-      setDescription(ov?.description ?? "");
+      const parsedDesc = parseEventDescription(ov?.description ?? "");
+      setNoteBody(parsedDesc.body);
+      setTags(parsedDesc.tags);
+      setEventProps(parsedDesc.props);
     } else {
       const ev = initial.event;
       const ov = initial.draftOverride;
@@ -160,7 +175,10 @@ export function EventEditorDialog({
       setRepeatPreset(detectRepeatPreset(ev.rrule));
       setUntilDate(repeatUntilDate(ev.rrule, timezone));
       setLocation(ov ? ov.location : (ev.location ?? ""));
-      setDescription(ov ? ov.description : (ev.description ?? ""));
+      const parsedDesc = parseEventDescription(ov ? ov.description : (ev.description ?? ""));
+      setNoteBody(parsedDesc.body);
+      setTags(parsedDesc.tags);
+      setEventProps(parsedDesc.props);
     }
   }, [initial]);
 
@@ -235,7 +253,7 @@ export function EventEditorDialog({
         {
           calendarId,
           title: title.trim() || "(Untitled)",
-          description: description.trim() || null,
+          description: formatEventDescription(noteBody, tags, eventProps),
           location: location.trim() || null,
           isAllDay: true,
           startMs,
@@ -260,7 +278,7 @@ export function EventEditorDialog({
       {
         calendarId,
         title: title.trim() || "(Untitled)",
-        description: description.trim() || null,
+        description: formatEventDescription(noteBody, tags, eventProps),
         location: location.trim() || null,
         isAllDay: false,
         startMs,
@@ -300,15 +318,29 @@ export function EventEditorDialog({
           {readOnly && <p className="cal-dialog-note">{t("Read-only calendar")}</p>}
 
           <div className="cal-form-body">
-            <input
-              type="text"
-              className="cal-title-input"
-              autoFocus={!readOnly}
-              disabled={readOnly}
-              placeholder={t("Add title")}
-              value={readOnly ? text(title) : title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
+            <div className="cal-editor-title-row">
+              <input
+                type="text"
+                className={`cal-title-input${parseEventTitle(title).struck ? " is-struck" : ""}`}
+                autoFocus={!readOnly}
+                disabled={readOnly}
+                placeholder={t("Add title")}
+                value={readOnly ? text(title) : title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+              {!readOnly && (
+                <Button
+                  variant="ghost"
+                  className={`cal-icon-btn cal-strike-btn${parseEventTitle(title).struck ? " active" : ""}`}
+                  title={t(parseEventTitle(title).struck ? "Remove strikethrough" : "Strike through")}
+                  aria-label={t(parseEventTitle(title).struck ? "Remove strikethrough" : "Strike through")}
+                  aria-pressed={parseEventTitle(title).struck}
+                  onClick={() => setTitle((prev) => toggleEventTitleStrike(prev))}
+                >
+                  <Strikethrough size={14} />
+                </Button>
+              )}
+            </div>
 
             <div className="cal-form-row">
               <label htmlFor="cal-ev-source">{t("Calendar source")}</label>
@@ -480,8 +512,8 @@ export function EventEditorDialog({
                 rows={3}
                 disabled={readOnly}
                 placeholder={t("Add notes")}
-                value={readOnly ? text(description) : description}
-                onChange={(e) => setDescription(e.target.value)}
+                value={readOnly ? text(noteBody) : noteBody}
+                onChange={(e) => setNoteBody(e.target.value)}
                 onKeyDown={(e) => {
                   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                     e.preventDefault();
@@ -490,6 +522,22 @@ export function EventEditorDialog({
                 }}
               />
             </div>
+
+            {(!readOnly || tags.length > 0 || eventProps.length > 0) && (
+              <div className="cal-form-row cal-form-row-top">
+                <span>{t("Tags")}</span>
+                <EventTagsField
+                  tags={tags}
+                  props={eventProps}
+                  availableTags={availableTags}
+                  readOnly={readOnly}
+                  onChange={(nextTags, nextProps) => {
+                    setTags(nextTags);
+                    setEventProps(nextProps);
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           <div className="cal-dialog-footer">

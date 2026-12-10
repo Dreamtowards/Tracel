@@ -330,3 +330,32 @@ export function formatDurationShort(minutes: number): string {
   const h = mins / 60;
   return Number.isInteger(h) ? `${h}h` : `${Number(h.toFixed(1))}h`;
 }
+
+export type AllDayDragMode = "move-allday" | "resize-allday-start" | "resize-allday-end";
+
+export function resolveAllDayDragDates(params: {
+  mode: AllDayDragMode;
+  origStartDate: string;
+  origEndDate: string;
+  downCol: number;
+  previewCol: number;
+  renderDateKeys: readonly string[];
+}): { startDate: string; endDate: string } {
+  const { mode, origStartDate, origEndDate, downCol, previewCol, renderDateKeys } = params;
+  if (mode === "move-allday") {
+    const deltaDays = previewCol - downCol;
+    return {
+      startDate: addDaysToDateKey(origStartDate, deltaDays),
+      endDate: addDaysToDateKey(origEndDate, deltaDays),
+    };
+  }
+  const origLastInclusive = addDaysToDateKey(origEndDate, -1);
+  const hoveredKey = renderDateKeys[previewCol];
+  if (!hoveredKey) return { startDate: origStartDate, endDate: origEndDate };
+  if (mode === "resize-allday-end") {
+    const nextInclusive = hoveredKey < origStartDate ? origStartDate : hoveredKey;
+    return { startDate: origStartDate, endDate: addDaysToDateKey(nextInclusive, 1) };
+  }
+  const nextStart = hoveredKey > origLastInclusive ? origLastInclusive : hoveredKey;
+  return { startDate: nextStart, endDate: origEndDate };
+}

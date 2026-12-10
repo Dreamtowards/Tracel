@@ -8,6 +8,8 @@ import {
   MapPin,
   Maximize2,
   Repeat,
+  Strikethrough,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -15,6 +17,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { selectableEventCalendars } from "./editorCalendars";
 import { useCalendarPrivacy } from "./CalendarPrivacy";
+import {
+  formatEventDescription,
+  parseEventDescription,
+  parseEventTitle,
+  toggleEventTitleStrike,
+  type EventPropEntry,
+} from "./eventAnnotations";
+import { EventTagsField } from "./EventTagsField";
 import {
   EditorColorPicker,
   EditorDatePicker,
@@ -49,6 +59,7 @@ export interface QuickDraftOverride {
 export function EventQuickPopover({
   initial,
   calendars,
+  availableTags = [],
   anchorRect,
   use24Hour,
   eventStyle,
@@ -56,6 +67,7 @@ export function EventQuickPopover({
   eventLightness = DEFAULT_EVENT_LIGHTNESS,
   onSave,
   onQuickColorChange,
+  onQuickToggleStrike,
   onDelete,
   onExpandMore,
   onClose,
@@ -67,6 +79,7 @@ export function EventQuickPopover({
     | { mode: "edit"; instance: ExpandedEventInstance }
     | { mode: "create"; draft: EventDraft; calendar: CalendarSource };
   calendars: readonly CalendarSource[];
+  availableTags?: readonly string[];
   anchorRect: EventAnchorRect;
   use24Hour: boolean;
   eventStyle: EventCardStyle;
@@ -74,6 +87,7 @@ export function EventQuickPopover({
   eventLightness?: number;
   onSave: (draft: EventDraft) => void;
   onQuickColorChange?: (color: string | null) => void;
+  onQuickToggleStrike?: (nextTitle: string) => void;
   onDelete?: () => void;
   onExpandMore: (override?: QuickDraftOverride) => void;
   onClose: () => void;
@@ -122,10 +136,14 @@ export function EventQuickPopover({
   const [endDate, setEndDate] = useState(initialInputs.endDate);
   const [endTime, setEndTime] = useState(initialInputs.endTime);
   const [location, setLocation] = useState(ev.location ?? "");
-  const [description, setDescription] = useState(ev.description ?? "");
+  const initialParsedDesc = parseEventDescription(ev.description);
+  const [noteBody, setNoteBody] = useState(initialParsedDesc.body);
+  const [tags, setTags] = useState<string[]>(initialParsedDesc.tags);
+  const [eventProps, setEventProps] = useState<EventPropEntry[]>(initialParsedDesc.props);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: anchorRect.right + 10, top: anchorRect.top });
 
   useEffect(() => {
+    const parsedDesc = parseEventDescription(ev.description);
     setTitle(ev.title === "(Untitled)" ? "" : ev.title);
     setCalendarId(ev.calendarId);
     setColorOverride(ev.colorOverride ?? null);
@@ -134,7 +152,9 @@ export function EventQuickPopover({
     setEndDate(initialInputs.endDate);
     setEndTime(initialInputs.endTime);
     setLocation(ev.location ?? "");
-    setDescription(ev.description ?? "");
+    setNoteBody(parsedDesc.body);
+    setTags(parsedDesc.tags);
+    setEventProps(parsedDesc.props);
   }, [
     initial.mode === "edit" ? initial.instance.instanceKey : initial.draft,
     ev.title,
@@ -158,7 +178,13 @@ export function EventQuickPopover({
     setEndTime(end.time);
   }, [movedTimeRange, effectiveTz]);
 
+  const serializedDescription = useMemo(
+    () => formatEventDescription(noteBody, tags, eventProps),
+    [noteBody, tags, eventProps],
+  );
+  const parsedTitle = useMemo(() => parseEventTitle(title), [title]);
   const origTitle = ev.title === "(Untitled)" ? "" : ev.title;
+  const origDesc = ev.description?.trim() || null;
   const isDirty =
     calendarId !== ev.calendarId ||
     title !== origTitle ||
@@ -168,7 +194,7 @@ export function EventQuickPopover({
     (!ev.isAllDay &&
       (startTime !== initialInputs.startTime || endTime !== initialInputs.endTime)) ||
     location !== (ev.location ?? "") ||
-    description !== (ev.description ?? "");
+    (serializedDescription ?? null) !== origDesc;
 
   const updatePosition = () => {
     const el = popoverRef.current;
@@ -189,7 +215,7 @@ export function EventQuickPopover({
 
   useLayoutEffect(() => {
     updatePosition();
-  }, [anchorRect, isCreate, isDirty, ev.isAllDay, readOnly, location, description]);
+  }, [anchorRect, isCreate, isDirty, ev.isAllDay, readOnly, location, noteBody, tags, eventProps]);
 
   useEffect(() => {
     window.addEventListener("resize", updatePosition);
@@ -247,7 +273,7 @@ export function EventQuickPopover({
       return {
         calendarId,
         title: title.trim() || "(Untitled)",
-        description: description.trim() || null,
+        description: serializedDescription,
         location: location.trim() || null,
         isAllDay: true,
         startMs,
@@ -268,7 +294,7 @@ export function EventQuickPopover({
     return {
       calendarId,
       title: title.trim() || "(Untitled)",
-      description: description.trim() || null,
+      description: serializedDescription,
       location: location.trim() || null,
       isAllDay: false,
       startMs,
@@ -279,7 +305,7 @@ export function EventQuickPopover({
       rrule: ev.rrule,
       colorOverride: normalizedColor,
     };
-  }, [title, colorOverride, startDate, startTime, endDate, endTime, location, description, calendarId, ev.isAllDay, ev.rrule, cal.color, effectiveTz]);
+  }, [title, colorOverride, startDate, startTime, endDate, endTime, location, serializedDescription, calendarId, ev.isAllDay, ev.rrule, cal.color, effectiveTz]);
 
   useEffect(() => {
     onDraftChange?.(draft);
@@ -320,6 +346,24 @@ export function EventQuickPopover({
         <fieldset className="cal-event-fieldset" disabled={saving}>
         <div className="cal-quick-head">
           <div className="cal-quick-head-actions">
+            {!readOnly && (
+              <Button
+                variant="ghost"
+                className={`cal-icon-btn${parsedTitle.struck ? " active" : ""}`}
+                title={t(parsedTitle.struck ? "Remove strikethrough" : "Strike through")}
+                aria-label={t(parsedTitle.struck ? "Remove strikethrough" : "Strike through")}
+                aria-pressed={parsedTitle.struck}
+                onClick={() => {
+                  const nextTitle = toggleEventTitleStrike(title);
+                  setTitle(nextTitle);
+                  if (!isCreate && !isDirty) {
+                    onQuickToggleStrike?.(nextTitle);
+                  }
+                }}
+              >
+                <Strikethrough size={13} />
+              </Button>
+            )}
             <Button
               variant="ghost"
               className="cal-icon-btn"
@@ -337,7 +381,7 @@ export function EventQuickPopover({
                         endDate,
                         endTime,
                         location,
-                        description,
+                        description: serializedDescription ?? "",
                       }
                     : undefined,
                 )
@@ -386,11 +430,13 @@ export function EventQuickPopover({
               }}
             />
             {readOnly ? (
-              <h3 className="cal-quick-readonly-title">{text(ev.title)}</h3>
+              <h3 className={`cal-quick-readonly-title${parsedTitle.struck ? " is-struck" : ""}`}>
+                {text(parsedTitle.displayTitle)}
+              </h3>
             ) : (
               <input
                 type="text"
-                className="cal-quick-title-input"
+                className={`cal-quick-title-input${parsedTitle.struck ? " is-struck" : ""}`}
                 autoFocus={isCreate}
                 placeholder={t("Add title")}
                 value={title}
@@ -479,18 +525,18 @@ export function EventQuickPopover({
             </div>
           )}
 
-          {(readOnly ? Boolean(ev.description) : true) && (
+          {(readOnly ? Boolean(noteBody) : true) && (
             <div className="cal-quick-row cal-quick-row-top">
               <AlignLeft size={13} className="cal-quick-icon" />
               {readOnly ? (
-                <p className="cal-quick-desc">{text(ev.description!)}</p>
+                <p className="cal-quick-desc">{text(noteBody)}</p>
               ) : (
                 <textarea
                   rows={2}
                   className="cal-quick-inline-textarea"
                   placeholder={t("Add notes")}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  value={noteBody}
+                  onChange={(e) => setNoteBody(e.target.value)}
                   onKeyDown={(e) => {
                     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
                       e.preventDefault();
@@ -499,6 +545,23 @@ export function EventQuickPopover({
                   }}
                 />
               )}
+            </div>
+          )}
+
+          {(!readOnly || tags.length > 0 || eventProps.length > 0) && (
+            <div className="cal-quick-row cal-quick-row-top">
+              <Tag size={13} className="cal-quick-icon" />
+              <EventTagsField
+                compact
+                tags={tags}
+                props={eventProps}
+                availableTags={availableTags}
+                readOnly={readOnly}
+                onChange={(nextTags, nextProps) => {
+                  setTags(nextTags);
+                  setEventProps(nextProps);
+                }}
+              />
             </div>
           )}
 
@@ -531,7 +594,7 @@ export function EventQuickPopover({
                       endDate,
                       endTime,
                       location,
-                      description,
+                      description: serializedDescription ?? "",
                     }
                   : undefined,
               )

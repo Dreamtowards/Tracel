@@ -27,6 +27,11 @@ import type {
 } from "./model";
 import { adjustPatchForAllScope, expandEventsForRange } from "./recurrence";
 import { createTasksCalendarSource, mergeTasksAndEventInstances } from "./taskOverlay";
+import {
+  collectEventTagStats,
+  eventHasTag,
+  toggleEventTitleStrike,
+} from "./eventAnnotations";
 import { RecurrenceScopeDialog } from "./RecurrenceScopeDialog";
 import { CalendarPrivacy } from "./CalendarPrivacy";
 import { DEFAULT_PRIVACY, PRIVACY_MODES, privateCalendarText, type PrivacyPreferences } from "./privacy";
@@ -216,6 +221,7 @@ export default function CalendarView({
   );
   const [taskDurationsRecord, setTaskDurationsRecord] = useState<Record<string, number>>(readTaskDurations);
   const taskDurations = useMemo(() => new Map(Object.entries(taskDurationsRecord)), [taskDurationsRecord]);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [taskPopover, setTaskPopover] = useState<{
     taskId: string;
     dueTimeOverride?: string | null;
@@ -632,17 +638,36 @@ export default function CalendarView({
     [t, viewerTz, showTasks, onUpdateTask],
   );
 
+  const availableTagStats = useMemo(() => collectEventTagStats(events), [events]);
+  const availableTags = useMemo(
+    () => availableTagStats.map((item) => item.tag),
+    [availableTagStats],
+  );
+
+  useEffect(() => {
+    if (
+      selectedTag &&
+      !availableTagStats.some((item) => item.tag.toLocaleLowerCase() === selectedTag.toLocaleLowerCase())
+    ) {
+      setSelectedTag(null);
+    }
+  }, [selectedTag, availableTagStats]);
+
   const instances = useMemo(() => {
-    if (tasks.length === 0) return eventInstances;
-    return mergeTasksAndEventInstances(
-      eventInstances,
-      tasks,
-      tasksCalendarSource,
-      viewerTz,
-      renderDateKeys,
-      taskDurations,
-    );
-  }, [eventInstances, tasks, tasksCalendarSource, viewerTz, renderDateKeys, taskDurations]);
+    const merged =
+      tasks.length === 0
+        ? eventInstances
+        : mergeTasksAndEventInstances(
+            eventInstances,
+            tasks,
+            tasksCalendarSource,
+            viewerTz,
+            renderDateKeys,
+            taskDurations,
+          );
+    if (!selectedTag) return merged;
+    return merged.filter((inst) => !inst.taskMeta && eventHasTag(inst.event.description, selectedTag));
+  }, [eventInstances, tasks, tasksCalendarSource, viewerTz, renderDateKeys, taskDurations, selectedTag]);
 
   const handleCreateCalendar = async (draft: CalendarDraft) => {
     setErrorBanner("");
@@ -973,9 +998,72 @@ export default function CalendarView({
     );
   };
 
+  const handleMoveOrResizeAllDay = (
+    instance: ExpandedEventInstance,
+    nextStartDate: string,
+    nextEndDate: string,
+  ) => {
+    if (instance.calendar.readOnly) return;
+    if (instance.taskMeta) {
+      if (onUpdateTask && nextStartDate !== instance.taskMeta.dueDate) {
+        void onUpdateTask(instance.taskMeta.taskId, { dueDate: nextStartDate, dueTime: null });
+      }
+      return;
+    }
+    const startMs = Date.parse(`${nextStartDate}T00:00:00Z`) - 14 * 3_600_000;
+    const endMs = Date.parse(`${nextEndDate}T00:00:00Z`) + 14 * 3_600_000;
+    const patch: EventPatch = {
+      isAllDay: true,
+      startMs,
+      endMs,
+      startDate: nextStartDate,
+      endDate: nextEndDate,
+    };
+    if (instance.event.rrule) {
+      setPendingScoped({
+        kind: "edit",
+        eventId: instance.event.id,
+        patch,
+        occStartMs: instance.occurrenceOriginalStartMs,
+        occStartDate: instance.occurrenceOriginalStartDate,
+      });
+      return;
+    }
+    void executeUpdate(
+      instance.event.id,
+      patch,
+      "all",
+      instance.occurrenceOriginalStartMs,
+      instance.occurrenceOriginalStartDate,
+    );
+  };
+
   const handleChangeEventColor = (instance: ExpandedEventInstance, color: string | null) => {
     if (instance.calendar.readOnly) return;
     const patch: EventPatch = { colorOverride: color };
+    if (instance.event.rrule) {
+      setPendingScoped({
+        kind: "edit",
+        eventId: instance.event.id,
+        patch,
+        occStartMs: instance.occurrenceOriginalStartMs,
+        occStartDate: instance.occurrenceOriginalStartDate,
+      });
+      return;
+    }
+    void executeUpdate(
+      instance.event.id,
+      patch,
+      "all",
+      instance.occurrenceOriginalStartMs,
+      instance.occurrenceOriginalStartDate,
+    );
+  };
+
+  const handleToggleStrike = (instance: ExpandedEventInstance, explicitNextTitle?: string) => {
+    if (instance.calendar.readOnly || instance.taskMeta) return;
+    const nextTitle = explicitNextTitle ?? toggleEventTitleStrike(instance.event.title);
+    const patch: EventPatch = { title: nextTitle };
     if (instance.event.rrule) {
       setPendingScoped({
         kind: "edit",
@@ -1148,6 +1236,9 @@ export default function CalendarView({
                 // ignore
               }
             }}
+            tagStats={availableTagStats}
+            selectedTag={selectedTag}
+            onSelectTag={setSelectedTag}
             onOpenGoogleConnect={() => setConnectOpen(true)}
             onDisconnectGoogle={async (accountId) => {
               const nextBoot = await backend.disconnectGoogle(accountId);
@@ -1229,7 +1320,14 @@ export default function CalendarView({
             setCreation(null);
             handleMoveOrResize(inst, nextStartMs, nextEndMs);
           }}
+          onMoveOrResizeAllDay={(inst, nextStartDate, nextEndDate) => {
+            setQuickPopover(null);
+            setTaskPopover(null);
+            setCreation(null);
+            handleMoveOrResizeAllDay(inst, nextStartDate, nextEndDate);
+          }}
           onChangeEventColor={handleChangeEventColor}
+          onToggleStrike={(inst) => handleToggleStrike(inst)}
           onDeleteEvent={(inst) => {
             setQuickPopover(null);
             setTaskPopover(null);
@@ -1307,6 +1405,7 @@ export default function CalendarView({
         <EventQuickPopover
           initial={{ mode: "edit", instance: activeQuickPopover.instance }}
           calendars={bootstrap.calendars}
+          availableTags={availableTags}
           anchorRect={activeQuickPopover.anchorRect}
           use24Hour={use24Hour}
           eventStyle={eventStyle}
@@ -1317,6 +1416,7 @@ export default function CalendarView({
             void handleSaveEditor(draft, toEditInitial(activeQuickPopover.instance));
           }}
           onQuickColorChange={(color) => handleChangeEventColor(activeQuickPopover.instance, color)}
+          onQuickToggleStrike={(nextTitle) => handleToggleStrike(activeQuickPopover.instance, nextTitle)}
           onDelete={() => {
             setQuickPopover(null);
             handleDeleteInstance(activeQuickPopover.instance);
@@ -1334,6 +1434,7 @@ export default function CalendarView({
           initial={{ mode: "create", draft: creation.initial, calendar: creation.calendar }}
           movedTimeRange={creation.movedTimeRange}
           calendars={bootstrap.calendars}
+          availableTags={availableTags}
           anchorRect={creation.anchorRect}
           use24Hour={use24Hour}
           eventStyle={eventStyle}
@@ -1363,6 +1464,7 @@ export default function CalendarView({
       <EventEditorDialog
         initial={editorInitial}
         calendars={bootstrap.calendars}
+        availableTags={availableTags}
         use24Hour={use24Hour}
         eventStyle={eventStyle}
         eventSaturation={eventSaturation}

@@ -17,6 +17,7 @@ import {
   getWeekDateKeys,
   layoutAllDayBars,
   parseFlexibleTime,
+  resolveAllDayDragDates,
   snapCalendarMinute,
   splitInstanceByDays,
   zonedPartsToUtcMs,
@@ -265,4 +266,60 @@ test("parseFlexibleTime and formatDurationShort handle 24h, am/pm, and durations
   assert.equal(formatDurationShort(45), "45m");
   assert.equal(formatDurationShort(60), "1h");
   assert.equal(formatDurationShort(90), "1.5h");
+});
+
+test("resolveAllDayDragDates moves multi-day spans and clamps horizontal resize to at least one day", () => {
+  const keys = ["2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"];
+
+  // Moving a 2-day event (Dec 9..10) right by 2 columns shifts to Dec 11..12.
+  assert.deepEqual(
+    resolveAllDayDragDates({
+      mode: "move-allday",
+      origStartDate: "2026-12-09",
+      origEndDate: "2026-12-11",
+      downCol: 1,
+      previewCol: 3,
+      renderDateKeys: keys,
+    }),
+    { startDate: "2026-12-11", endDate: "2026-12-13" },
+  );
+
+  // Expanding right edge from Dec 10 to Dec 12 extends exclusive end to Dec 13.
+  assert.deepEqual(
+    resolveAllDayDragDates({
+      mode: "resize-allday-end",
+      origStartDate: "2026-12-10",
+      origEndDate: "2026-12-11",
+      downCol: 2,
+      previewCol: 4,
+      renderDateKeys: keys,
+    }),
+    { startDate: "2026-12-10", endDate: "2026-12-13" },
+  );
+
+  // Dragging right edge left of start clamps to minimum 1 day (Dec 10..11).
+  assert.deepEqual(
+    resolveAllDayDragDates({
+      mode: "resize-allday-end",
+      origStartDate: "2026-12-10",
+      origEndDate: "2026-12-12",
+      downCol: 3,
+      previewCol: 0,
+      renderDateKeys: keys,
+    }),
+    { startDate: "2026-12-10", endDate: "2026-12-11" },
+  );
+
+  // Expanding left edge from Dec 10 to Dec 8 moves startDate left while preserving endDate.
+  assert.deepEqual(
+    resolveAllDayDragDates({
+      mode: "resize-allday-start",
+      origStartDate: "2026-12-10",
+      origEndDate: "2026-12-12",
+      downCol: 2,
+      previewCol: 0,
+      renderDateKeys: keys,
+    }),
+    { startDate: "2026-12-08", endDate: "2026-12-12" },
+  );
 });

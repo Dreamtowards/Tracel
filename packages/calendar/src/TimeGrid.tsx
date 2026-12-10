@@ -7,9 +7,10 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@tracel/timeline/desktop/components/ui/ContextMenu";
-import { Check, CircleCheckBig, Pencil, Repeat, RotateCcw, Trash2 } from "lucide-react";
+import { Check, CircleCheckBig, Pencil, Repeat, RotateCcw, Strikethrough, Trash2 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEventHandler, type ReactNode, type Ref } from "react";
 import { DragTimeReadout } from "./DragTimeReadout";
+import { parseEventDescription, parseEventTitle } from "./eventAnnotations";
 import type { EventAnchorRect } from "./EventFields";
 import { layoutDaySegments } from "./layout";
 import { useCalendarPrivacy } from "./CalendarPrivacy";
@@ -20,6 +21,7 @@ import {
   calendarDragStep,
   clampHourHeight,
   clampVisibleDays,
+  diffDateKeys,
   formatClock,
   formatHourLabel,
   formatMinutesAsClock,
@@ -30,9 +32,11 @@ import {
   localDayEndMs,
   localDayStartMs,
   parseDateKey,
+  resolveAllDayDragDates,
   snapCalendarMinute,
   splitInstanceByDays,
   zonedPartsToUtcMs,
+  type AllDayDragMode,
   type CalendarDragStep,
   type DayTimedSegment,
 } from "./time";
@@ -126,6 +130,19 @@ type DragState = DragPointer & (
       downY: number;
     }
 );
+
+type AllDayDragState = {
+  mode: AllDayDragMode;
+  pointerId: number;
+  instance: ExpandedEventInstance;
+  anchorRect: EventAnchorRect;
+  lane: number;
+  downX: number;
+  downY: number;
+  downCol: number;
+  previewCol: number;
+  active: boolean;
+};
 
 function creationAdjustDraft(drag: DragState): EventDraft | null {
   switch (drag.mode) {
@@ -228,7 +245,9 @@ export function TimeGrid({
   onCreateRange,
   onMoveCreation,
   onMoveOrResize,
+  onMoveOrResizeAllDay,
   onChangeEventColor,
+  onToggleStrike,
   onDeleteEvent,
   onToggleTask,
 }: {
@@ -268,7 +287,13 @@ export function TimeGrid({
     nextStartMs: number,
     nextEndMs: number,
   ) => void;
+  onMoveOrResizeAllDay?: (
+    instance: ExpandedEventInstance,
+    nextStartDate: string,
+    nextEndDate: string,
+  ) => void;
   onChangeEventColor: (instance: ExpandedEventInstance, color: string | null) => void;
+  onToggleStrike?: (instance: ExpandedEventInstance) => void;
   onDeleteEvent: (instance: ExpandedEventInstance) => void;
   onToggleTask?: (taskId: string, completed: boolean) => void;
 }) {
@@ -277,9 +302,12 @@ export function TimeGrid({
   const scrollRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const gridColsRef = useRef<HTMLDivElement>(null);
+  const allDayTrackRef = useRef<HTMLDivElement>(null);
   const didAutoScrollRef = useRef(false);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [allDayDrag, setAllDayDrag] = useState<AllDayDragState | null>(null);
   const dragGhostRef = useRef<HTMLDivElement>(null);
+  const allDayGhostRef = useRef<HTMLDivElement>(null);
   const [isPanning, setIsPanning] = useState(false);
   const [isPanSettling, setIsPanSettling] = useState(false);
   const panRef = useRef<{
@@ -522,6 +550,71 @@ export function TimeGrid({
     return { col, minute: minuteFloat };
   }, [renderDayCount]);
 
+  const pointerToAllDayCol = useCallback((clientX: number) => {
+    const el = allDayTrackRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    const colFloat = ((clientX - rect.left) / Math.max(1, rect.width)) * renderDayCount;
+    return Math.max(0, Math.min(renderDayCount - 1, Math.floor(colFloat)));
+  }, [renderDayCount]);
+
+  const getAllDayDragDates = (state: AllDayDragState): { startDate: string; endDate: string } | null => {
+    const origStart = state.instance.startDate;
+    const origEnd = state.instance.endDate;
+    if (!origStart || !origEnd) return null;
+    return resolveAllDayDragDates({
+      mode: state.mode,
+      origStartDate: origStart,
+      origEndDate: origEnd,
+      downCol: state.downCol,
+      previewCol: state.previewCol,
+      renderDateKeys,
+    });
+  };
+
+  const allDayDragDates = allDayDrag?.active ? getAllDayDragDates(allDayDrag) : null;
+
+  const updateAllDayDrag = useCallback((previous: AllDayDragState, clientX: number, clientY: number): AllDayDragState => {
+    const col = pointerToAllDayCol(clientX);
+    const threshold = previous.mode === "move-allday" ? Math.hypot(clientX - previous.downX, clientY - previous.downY) : Math.abs(clientX - previous.downX);
+    const active = previous.active || threshold > 4 || col !== previous.downCol;
+    return {
+      ...previous,
+      previewCol: col,
+      active,
+    };
+  }, [pointerToAllDayCol]);
+
+  const handleAllDayPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (allDayDrag?.pointerId !== e.pointerId) return;
+    setAllDayDrag((previous) => previous && updateAllDayDrag(previous, e.clientX, e.clientY));
+  };
+
+  const finishAllDayDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (allDayDrag?.pointerId !== e.pointerId) return;
+    if (allDayTrackRef.current?.hasPointerCapture(e.pointerId)) {
+      allDayTrackRef.current.releasePointerCapture(e.pointerId);
+    }
+    const current = updateAllDayDrag(allDayDrag, e.clientX, e.clientY);
+    setAllDayDrag(null);
+    if (e.type === "pointercancel") return;
+    if (!current.active) {
+      if (current.mode === "move-allday") {
+        onOpenEvent(current.instance, current.anchorRect);
+      } else {
+        onOpenEvent(current.instance);
+      }
+      return;
+    }
+    const nextDates = getAllDayDragDates(current);
+    if (
+      nextDates &&
+      (nextDates.startDate !== current.instance.startDate || nextDates.endDate !== current.instance.endDate)
+    ) {
+      onMoveOrResizeAllDay?.(current.instance, nextDates.startDate, nextDates.endDate);
+    }
+  };
+
   const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || !gridColsRef.current) return;
     if (isQuickPopoverOpen) return;
@@ -708,6 +801,12 @@ export function TimeGrid({
             <Pencil size={13} className="cal-ctx-icon" />
             <span>{t("Edit event")}</span>
           </ContextMenuItem>
+          {!readOnly && onToggleStrike && (
+            <ContextMenuItem onSelect={() => onToggleStrike(instance)}>
+              <Strikethrough size={13} className="cal-ctx-icon" />
+              <span>{t(parseEventTitle(instance.event.title).struck ? "Remove strikethrough" : "Strike through")}</span>
+            </ContextMenuItem>
+          )}
           {!readOnly && (
             <ContextMenuItem onSelect={() => onDeleteEvent(instance)}>
               <Trash2 size={13} className="cal-ctx-icon" />
@@ -748,7 +847,10 @@ export function TimeGrid({
   };
 
   return (
-    <div className="cal-grid-shell" data-event-style={eventStyle}>
+    <div
+      className={`cal-grid-shell${allDayDrag?.active && allDayDrag.mode !== "move-allday" ? " is-resizing-allday" : ""}`}
+      data-event-style={eventStyle}
+    >
       <div
         ref={scrollRef}
         onScroll={(e) => onScrollPositionChange?.(e.currentTarget.scrollTop / hourHeight * 60)}
@@ -868,8 +970,15 @@ export function TimeGrid({
             <div className="cal-allday-gutter">{t("All-day")}</div>
             <div className="cal-pan-viewport">
               <div
+                ref={allDayTrackRef}
                 className="cal-pan-track cal-allday-track"
                 style={{ height: `${allDayHeight}px` }}
+                onPointerMove={handleAllDayPointerMove}
+                onPointerUp={finishAllDayDrag}
+                onPointerCancel={finishAllDayDrag}
+                onLostPointerCapture={(e) => {
+                  setAllDayDrag((current) => current?.pointerId === e.pointerId ? null : current);
+                }}
               >
                 <div
                   className="cal-allday-cells"
@@ -913,6 +1022,15 @@ export function TimeGrid({
                 ))}
                 {allDayBars.map((bar) => {
                   const taskMeta = bar.instance.taskMeta;
+                  const readOnly = bar.instance.calendar.readOnly;
+                  const allDayResizable = !readOnly && !taskMeta && Boolean(onMoveOrResizeAllDay);
+                  const canMoveAllDay = !readOnly && Boolean(onMoveOrResizeAllDay);
+                  const isDragged =
+                    Boolean(allDayDrag?.active) &&
+                    allDayDrag?.instance.instanceKey === bar.instance.instanceKey;
+                  const parsedTitle = taskMeta
+                    ? { displayTitle: bar.instance.event.title, struck: false }
+                    : parseEventTitle(bar.instance.event.title);
                   const origColor = bar.instance.calendar.color;
                   const customColor = bar.instance.event.colorOverride;
                   const hasCustomColor =
@@ -936,7 +1054,7 @@ export function TimeGrid({
                     <div
                       role="button"
                       tabIndex={0}
-                      className={`cal-allday-bar${hasCustomColor ? " has-custom-color" : ""}${bar.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}${taskMeta ? " is-task" : ""}${taskMeta?.completed ? " is-task-completed" : ""}`}
+                      className={`cal-allday-bar${hasCustomColor ? " has-custom-color" : ""}${isDragged ? " is-dragging" : ""}${bar.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}${taskMeta ? " is-task" : ""}${taskMeta?.completed ? " is-task-completed" : ""}${parsedTitle.struck ? " is-struck" : ""}`}
                       style={{
                         left: `calc(${leftPct}% + 2px)`,
                         width: barWidth,
@@ -953,11 +1071,54 @@ export function TimeGrid({
                           onOpenEvent(bar.instance, toAnchorRect(e.currentTarget));
                         }
                       }}
-                      onClick={(e) => {
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
                         e.stopPropagation();
-                        onOpenEvent(bar.instance, toAnchorRect(e.currentTarget));
+                        const anchorRect = toAnchorRect(e.currentTarget);
+                        if (!canMoveAllDay) {
+                          onOpenEvent(bar.instance, anchorRect);
+                          return;
+                        }
+                        const col = pointerToAllDayCol(e.clientX);
+                        allDayTrackRef.current?.setPointerCapture(e.pointerId);
+                        setAllDayDrag({
+                          mode: "move-allday",
+                          pointerId: e.pointerId,
+                          instance: bar.instance,
+                          anchorRect,
+                          lane: bar.lane,
+                          downX: e.clientX,
+                          downY: e.clientY,
+                          downCol: col,
+                          previewCol: col,
+                          active: false,
+                        });
                       }}
                     >
+                      {allDayResizable && !bar.continuesBefore && (
+                        <div
+                          className="cal-allday-resize-handle left"
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.stopPropagation();
+                            const anchorRect = toAnchorRect(e.currentTarget.parentElement!);
+                            const col = pointerToAllDayCol(e.clientX);
+                            allDayTrackRef.current?.setPointerCapture(e.pointerId);
+                            setAllDayDrag({
+                              mode: "resize-allday-start",
+                              pointerId: e.pointerId,
+                              instance: bar.instance,
+                              anchorRect,
+                              lane: bar.lane,
+                              downX: e.clientX,
+                              downY: e.clientY,
+                              downCol: col,
+                              previewCol: col,
+                              active: false,
+                            });
+                          }}
+                        />
+                      )}
                       {bar.continuesBefore && <span className="cal-bar-cont">‹</span>}
                       {taskMeta && (
                         <button
@@ -973,9 +1134,33 @@ export function TimeGrid({
                           {taskMeta.completed && <CircleCheckBig size={12} strokeWidth={2.1} />}
                         </button>
                       )}
-                      <span className="cal-allday-title">{text(bar.instance.event.title)}</span>
+                      <span className="cal-allday-title">{text(parsedTitle.displayTitle)}</span>
                       {bar.instance.isRecurringInstance && <Repeat size={10} className="cal-ev-rec" />}
                       {bar.continuesAfter && <span className="cal-bar-cont">›</span>}
+                      {allDayResizable && !bar.continuesAfter && (
+                        <div
+                          className="cal-allday-resize-handle right"
+                          onPointerDown={(e) => {
+                            if (e.button !== 0) return;
+                            e.stopPropagation();
+                            const anchorRect = toAnchorRect(e.currentTarget.parentElement!);
+                            const col = pointerToAllDayCol(e.clientX);
+                            allDayTrackRef.current?.setPointerCapture(e.pointerId);
+                            setAllDayDrag({
+                              mode: "resize-allday-end",
+                              pointerId: e.pointerId,
+                              instance: bar.instance,
+                              anchorRect,
+                              lane: bar.lane,
+                              downX: e.clientX,
+                              downY: e.clientY,
+                              downCol: col,
+                              previewCol: col,
+                              active: false,
+                            });
+                          }}
+                        />
+                      )}
                     </div>
                   );
                   return (
@@ -984,6 +1169,55 @@ export function TimeGrid({
                     </Fragment>
                   );
                 })}
+                {allDayDrag?.active && allDayDragDates && (() => {
+                  const firstKey = renderDateKeys[0];
+                  const lastKey = renderDateKeys[renderDateKeys.length - 1];
+                  if (!firstKey || !lastKey) return null;
+                  const afterLastKey = addDaysToDateKey(lastKey, 1);
+                  if (allDayDragDates.endDate <= firstKey || allDayDragDates.startDate >= afterLastKey) return null;
+                  const clampedStart = allDayDragDates.startDate < firstKey ? firstKey : allDayDragDates.startDate;
+                  const clampedEnd = allDayDragDates.endDate > afterLastKey ? afterLastKey : allDayDragDates.endDate;
+                  const startCol = Math.max(0, diffDateKeys(clampedStart, firstKey));
+                  const endCol = Math.min(renderDateKeys.length, diffDateKeys(clampedEnd, firstKey));
+                  if (endCol <= startCol) return null;
+                  const spanCols = endCol - startCol;
+                  const continuesAfter = allDayDragDates.endDate > afterLastKey;
+                  const continuesBefore = allDayDragDates.startDate < firstKey;
+                  const leftPct = (startCol / renderDateKeys.length) * 100;
+                  const widthPct = (spanCols / renderDateKeys.length) * 100;
+                  const colRightGap = `clamp(4px, ${(4 / renderDateKeys.length).toFixed(4)}%, 10px)`;
+                  const ghostWidth = continuesAfter
+                    ? `calc(${widthPct}% - 4px)`
+                    : `calc(${widthPct}% - 4px - ${colRightGap})`;
+                  const taskMeta = allDayDrag.instance.taskMeta;
+                  const rawColor = allDayDrag.instance.event.colorOverride ?? allDayDrag.instance.calendar.color;
+                  const ghostColor =
+                    eventStyle === "solid" && !taskMeta
+                      ? adjustHexColor(rawColor, eventSaturation, eventLightness)
+                      : rawColor;
+                  const parsedTitle = taskMeta
+                    ? { displayTitle: allDayDrag.instance.event.title, struck: false }
+                    : parseEventTitle(allDayDrag.instance.event.title);
+                  return (
+                    <div
+                      ref={allDayGhostRef}
+                      className={`cal-allday-bar cal-drag-ghost${taskMeta ? " is-task" : ""}${taskMeta?.completed ? " is-task-completed" : ""}${parsedTitle.struck ? " is-struck" : ""}`}
+                      style={{
+                        left: `calc(${leftPct}% + 2px)`,
+                        width: ghostWidth,
+                        top: `${3 + allDayDrag.lane * ALL_DAY_ROW_HEIGHT}px`,
+                        height: `${ALL_DAY_ROW_HEIGHT - 4}px`,
+                        ["--ev-color" as string]: ghostColor,
+                        ["--ev-fg" as string]:
+                          eventStyle === "solid" ? getContrastTextColor(ghostColor) : undefined,
+                      }}
+                    >
+                      {continuesBefore && <span className="cal-bar-cont">‹</span>}
+                      <span className="cal-allday-title">{text(parsedTitle.displayTitle)}</span>
+                      {continuesAfter && <span className="cal-bar-cont">›</span>}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -1039,6 +1273,12 @@ export function TimeGrid({
                       Boolean(customColor) && customColor!.toLowerCase() !== origColor.toLowerCase();
                     const rawColor = customColor ?? origColor;
                     const taskMeta = seg.instance.taskMeta;
+                    const parsedTitle = taskMeta
+                      ? { displayTitle: seg.instance.event.title, struck: false }
+                      : parseEventTitle(seg.instance.event.title);
+                    const parsedDesc = taskMeta
+                      ? { tags: [] as string[], props: [] as { key: string; value: string }[] }
+                      : parseEventDescription(seg.instance.event.description);
                     const color =
                       eventStyle === "solid" && !taskMeta
                         ? adjustHexColor(rawColor, eventSaturation, eventLightness)
@@ -1055,6 +1295,12 @@ export function TimeGrid({
                     const { segHeightPx, isCompact, isTiny, isTall, showTwoLineTime } =
                       getEventCardLayoutFlags(durationMins, hourHeight);
                     const showInlineStart = !showTwoLineTime && seg.isStartSegment;
+                    const showTagsRow =
+                      !taskMeta &&
+                      seg.isStartSegment &&
+                      showTwoLineTime &&
+                      segHeightPx >= (seg.instance.event.location ? 68 : 50) &&
+                      (parsedDesc.tags.length > 0 || parsedDesc.props.length > 0);
                     const isOverlapping = seg.totalCols > 1;
                     const isDragged =
                       !!drag &&
@@ -1069,7 +1315,7 @@ export function TimeGrid({
                           <div
                             role="button"
                             tabIndex={0}
-                            className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}${isOverlapping ? " is-overlapping" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}${taskMeta ? " is-task" : ""}${taskMeta?.completed ? " is-task-completed" : ""}`}
+                            className={`cal-event${hasCustomColor ? " has-custom-color" : ""}${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}${isOverlapping ? " is-overlapping" : ""}${seg.isStartSegment ? "" : " cont-top"}${seg.isEndSegment ? "" : " cont-bottom"}${isDragged ? " is-dragging" : ""}${seg.instance.event.syncStatus === "pending" ? " is-pending" : ""}${seg.instance.event.syncStatus === "conflict" ? " is-conflict" : ""}${taskMeta ? " is-task" : ""}${taskMeta?.completed ? " is-task-completed" : ""}${parsedTitle.struck ? " is-struck" : ""}`}
                             style={{
                               top: `min(${topPct}%, 100% - ${MIN_EVENT_CARD_HEIGHT}px)`,
                               height: `max(${MIN_EVENT_CARD_HEIGHT}px, ${heightPct}%${eventStyle === "solid" && seg.isEndSegment ? " - 2px" : ""})`,
@@ -1154,7 +1400,7 @@ export function TimeGrid({
                                 {taskMeta.completed && <CircleCheckBig size={12} strokeWidth={2.1} />}
                               </button>
                             )}
-                            <span className="cal-event-title">{text(seg.instance.event.title)}</span>
+                            <span className="cal-event-title">{text(parsedTitle.displayTitle)}</span>
                             {showInlineStart && (
                               <span className="cal-event-inline-time">
                                 {`, ${formatCompactStartTime(seg.instance.startMs, viewerTz, use24Hour)}`}
@@ -1174,6 +1420,21 @@ export function TimeGrid({
                           )}
                           {segHeightPx >= 52 && seg.instance.event.location && (
                             <div className="cal-event-loc">{text(seg.instance.event.location)}</div>
+                          )}
+                          {showTagsRow && (
+                            <div className="cal-ev-tags">
+                              {parsedDesc.tags.slice(0, 3).map((tag) => (
+                                <span key={`ev-t-${tag}`} className="cal-ev-tag">
+                                  {text(tag)}
+                                </span>
+                              ))}
+                              {parsedDesc.tags.length < 3 &&
+                                parsedDesc.props.slice(0, 3 - parsedDesc.tags.length).map((p, idx) => (
+                                  <span key={`ev-p-${p.key}-${idx}`} className="cal-ev-tag is-prop">
+                                    {text(`${p.key}: ${p.value}`)}
+                                  </span>
+                                ))}
+                            </div>
                           )}
                         </div>
 
@@ -1392,6 +1653,19 @@ export function TimeGrid({
           )}
         </div>
       </div>
+      {allDayDrag?.active && allDayDragDates && (
+        <DragTimeReadout
+          anchorRef={allDayGhostRef}
+          scrollRef={scrollRef}
+          time={(() => {
+            const inclusiveEnd = addDaysToDateKey(allDayDragDates.endDate, -1);
+            return allDayDragDates.startDate === inclusiveEnd
+              ? allDayDragDates.startDate
+              : `${allDayDragDates.startDate} – ${inclusiveEnd}`;
+          })()}
+          duration={t("{count} days", { count: Math.max(1, diffDateKeys(allDayDragDates.endDate, allDayDragDates.startDate)) })}
+        />
+      )}
       {drag && dragTimeRange && dragTimeRange.endMs > dragTimeRange.startMs && (
         <DragTimeReadout
           anchorRef={dragGhostRef}
@@ -1432,6 +1706,7 @@ function DragGhost({
   use24Hour: boolean;
 }) {
   const { text } = useCalendarPrivacy();
+  const parsedTitle = parseEventTitle(title);
   const topPct = (startMinute / 1440) * 100;
   const heightPct = ((endMinute - startMinute) / 1440) * 100;
   const minHeight = onPointerDown ? MIN_EVENT_CARD_HEIGHT : 2;
@@ -1442,7 +1717,7 @@ function DragGhost({
   return (
     <div
       ref={anchorRef}
-      className={`cal-event cal-drag-ghost${onPointerDown ? " cal-creation-preview" : ""}${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}`}
+      className={`cal-event cal-drag-ghost${onPointerDown ? " cal-creation-preview" : ""}${isCompact ? " is-compact" : ""}${!showTwoLineTime ? " is-single-line" : ""}${isTiny ? " is-tiny" : ""}${isTall ? " is-tall" : ""}${parsedTitle.struck ? " is-struck" : ""}`}
       onPointerDown={onPointerDown}
       style={{
         top: `min(${topPct}%, 100% - ${minHeight}px)`,
@@ -1456,7 +1731,7 @@ function DragGhost({
       {onResizeStart && <div className="cal-resize-handle top" onPointerDown={onResizeStart} />}
       <div className="cal-event-content">
         <div className="cal-event-title-row">
-          <span className="cal-event-title">{text(title)}</span>
+          <span className="cal-event-title">{text(parsedTitle.displayTitle)}</span>
           {!showTwoLineTime && (
             <span className="cal-event-inline-time">
               {`, ${formatCompactMinute(startMinute, use24Hour)}`}

@@ -141,4 +141,8 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Click map to filter by UTC offset": "点击地图按 UTC 时区筛选",
   "Clear filter": "清除筛选",
   "Search city, UTC offset, or IANA code...": "搜索城市、UTC 时差或 IANA 代码...",
+  "Tags": "标签",
+  "Strike through": "划掉",
+  "Remove strikethrough": "取消删除线",
+  "Add tag or key: value": "添加标签或 属性: 值",
 };
