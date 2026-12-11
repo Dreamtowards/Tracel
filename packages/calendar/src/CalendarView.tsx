@@ -67,7 +67,7 @@ const EVENT_STYLE_PREF_KEY = "tracel.calendar.eventStyle";
 const EVENT_SATURATION_PREF_KEY = "tracel.calendar.eventSaturation";
 const EVENT_LIGHTNESS_PREF_KEY = "tracel.calendar.eventLightness";
 const PRIVACY_PREF_KEY = "tracel.calendar.privacy";
-const LAST_EVENT_CALENDAR_PREF_KEY = "tracel.calendar.lastEventCalendarId";
+const DEFAULT_EVENT_CALENDAR_PREF_KEY = "tracel.calendar.defaultEventCalendarId";
 const SHOW_TASKS_PREF_KEY = "tracel.calendar.showTasks";
 const TASK_DURATIONS_PREF_KEY = "tracel.calendar.taskDurations";
 const EVENT_CACHE_PAD_MS = 28 * 86_400_000;
@@ -124,8 +124,8 @@ function readPrivacy(): PrivacyPreferences {
   });
 }
 
-function readLastEventCalendarId(): string | null {
-  return readPref<string | null>(LAST_EVENT_CALENDAR_PREF_KEY, null, (id) => id);
+function readDefaultEventCalendarId(): string | null {
+  return readPref<string | null>(DEFAULT_EVENT_CALENDAR_PREF_KEY, null, (id) => id);
 }
 
 function readTaskDurations(): Record<string, number> {
@@ -283,15 +283,27 @@ export default function CalendarView({
   }, []);
 
   const [bootstrap, setBootstrap] = useState<BootstrapPayload>(EMPTY_BOOTSTRAP);
-  const [lastEventCalendarId, setLastEventCalendarId] = useState(readLastEventCalendarId);
+  const [defaultEventCalendarId, setDefaultEventCalendarId] = useState(readDefaultEventCalendarId);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.storageArea === localStorage && (event.key === LAST_EVENT_CALENDAR_PREF_KEY || event.key === null)) {
-        setLastEventCalendarId(readLastEventCalendarId());
+      if (event.storageArea === localStorage && (event.key === DEFAULT_EVENT_CALENDAR_PREF_KEY || event.key === null)) {
+        setDefaultEventCalendarId(readDefaultEventCalendarId());
       }
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
+  }, []);
+  const setDefaultEventCalendarIdAndPersist = useCallback((nextId: string | null) => {
+    setDefaultEventCalendarId(nextId);
+    try {
+      if (nextId) {
+        localStorage.setItem(DEFAULT_EVENT_CALENDAR_PREF_KEY, nextId);
+      } else {
+        localStorage.removeItem(DEFAULT_EVENT_CALENDAR_PREF_KEY);
+      }
+    } catch {
+      // Keep the preference in memory if browser storage is unavailable.
+    }
   }, []);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [conflicts, setConflicts] = useState<CalendarEvent[]>([]);
@@ -548,8 +560,8 @@ export default function CalendarView({
   };
 
   const defaultCalendar = useMemo(
-    () => defaultEventCalendar(bootstrap.calendars, lastEventCalendarId),
-    [bootstrap.calendars, lastEventCalendarId],
+    () => defaultEventCalendar(bootstrap.calendars, defaultEventCalendarId),
+    [bootstrap.calendars, defaultEventCalendarId],
   );
 
   const openNewEventModal = useCallback(() => {
@@ -790,12 +802,6 @@ export default function CalendarView({
       setErrorBanner("");
       try {
         const created = await backend.createEvent(draft);
-        setLastEventCalendarId(created.calendarId);
-        try {
-          localStorage.setItem(LAST_EVENT_CALENDAR_PREF_KEY, created.calendarId);
-        } catch {
-          // Keep the last selection in memory if browser storage is unavailable.
-        }
         setEvents((prev) => [...prev.filter((ev) => ev.id !== created.id), created]);
         setCreation(null);
         setEditorInitial(null);
@@ -1226,6 +1232,8 @@ export default function CalendarView({
             onCreateCalendar={handleCreateCalendar}
             onUpdateCalendar={handleUpdateCalendar}
             onDeleteCalendar={handleDeleteCalendar}
+            defaultCalendarId={defaultEventCalendarId}
+            onSetDefaultCalendar={setDefaultEventCalendarIdAndPersist}
             hasTasks={tasks.length > 0 || Boolean(onToggleTaskStatus)}
             showTasks={showTasks}
             onToggleShowTasks={(next) => {
@@ -1406,6 +1414,8 @@ export default function CalendarView({
           initial={{ mode: "edit", instance: activeQuickPopover.instance }}
           calendars={bootstrap.calendars}
           availableTags={availableTags}
+          defaultCalendarId={defaultEventCalendarId}
+          onSetDefaultCalendar={setDefaultEventCalendarIdAndPersist}
           anchorRect={activeQuickPopover.anchorRect}
           use24Hour={use24Hour}
           eventStyle={eventStyle}
@@ -1435,6 +1445,8 @@ export default function CalendarView({
           movedTimeRange={creation.movedTimeRange}
           calendars={bootstrap.calendars}
           availableTags={availableTags}
+          defaultCalendarId={defaultEventCalendarId}
+          onSetDefaultCalendar={setDefaultEventCalendarIdAndPersist}
           anchorRect={creation.anchorRect}
           use24Hour={use24Hour}
           eventStyle={eventStyle}
@@ -1465,6 +1477,8 @@ export default function CalendarView({
         initial={editorInitial}
         calendars={bootstrap.calendars}
         availableTags={availableTags}
+        defaultCalendarId={defaultEventCalendarId}
+        onSetDefaultCalendar={setDefaultEventCalendarIdAndPersist}
         use24Hour={use24Hour}
         eventStyle={eventStyle}
         eventSaturation={eventSaturation}

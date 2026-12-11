@@ -22,14 +22,24 @@ const local = { ...source, id: "local", accountId: "local", provider: "local" };
 const readOnly = { ...source, id: "readonly", readOnly: true };
 const calendars = [source, destination, otherAccount, local, readOnly];
 
-test("new events prefer the last-used calendar as long as it is writable", () => {
+test("new events prefer the explicitly pinned default calendar as long as it is writable", () => {
   assert.equal(defaultEventCalendar(calendars, destination.id), destination);
-  const hidden = { ...destination, visible: false };
+  const hidden = { ...destination, isPrimary: false, visible: false };
   assert.equal(defaultEventCalendar([source, hidden], hidden.id), hidden);
 });
 
-test("new events fall back to a visible writable calendar when the preference is unavailable", () => {
-  const hidden = { ...destination, visible: false };
+test("unpinned new events prefer the visible primary calendar before other writable calendars", () => {
+  const secondaryVisible = { ...destination, isPrimary: false, visible: true };
+  const primaryVisible = { ...source, isPrimary: true, visible: true };
+  const primaryHidden = { ...source, isPrimary: true, visible: false };
+  const hidden = { ...destination, isPrimary: false, visible: false };
+  assert.equal(defaultEventCalendar([secondaryVisible, primaryVisible], null), primaryVisible);
+  assert.equal(defaultEventCalendar([primaryHidden, secondaryVisible], null), secondaryVisible);
+  assert.equal(defaultEventCalendar([hidden, primaryHidden], null), primaryHidden);
+});
+
+test("new events fall back cleanly when the pinned default is unavailable", () => {
+  const hidden = { ...destination, isPrimary: false, visible: false };
   const available = [hidden, readOnly, source];
   assert.equal(defaultEventCalendar(available, null), source);
   assert.equal(defaultEventCalendar(available, "removed"), source);

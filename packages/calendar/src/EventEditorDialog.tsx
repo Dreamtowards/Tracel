@@ -6,6 +6,7 @@ import { Strikethrough, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  EditorCalendarPicker,
   EditorColorPicker,
   EditorDatePicker,
   EditorTimePicker,
@@ -74,6 +75,8 @@ export function EventEditorDialog({
   initial,
   calendars,
   availableTags = [],
+  defaultCalendarId = null,
+  onSetDefaultCalendar,
   use24Hour = true,
   eventStyle = "solid",
   eventSaturation = DEFAULT_EVENT_SATURATION,
@@ -86,6 +89,8 @@ export function EventEditorDialog({
   initial: EventEditorInitial | null;
   calendars: readonly CalendarSource[];
   availableTags?: readonly string[];
+  defaultCalendarId?: string | null;
+  onSetDefaultCalendar?: (calendarId: string | null) => void;
   use24Hour?: boolean;
   eventStyle?: EventCardStyle;
   eventSaturation?: number;
@@ -344,16 +349,15 @@ export function EventEditorDialog({
 
             <div className="cal-form-row">
               <label htmlFor="cal-ev-source">{t("Calendar source")}</label>
-              <Select
+              <EditorCalendarPicker
                 id="cal-ev-source"
-                label={t("Calendar source")}
+                ariaLabel={t("Calendar source")}
                 disabled={readOnly || !canMoveCalendar || selectableCalendars.length <= 1}
                 value={calendarId}
-                onValueChange={setCalendarId}
-                options={selectableCalendars.map((c) => ({
-                  value: c.id,
-                  label: text(c.name),
-                }))}
+                calendars={selectableCalendars}
+                defaultCalendarId={defaultCalendarId}
+                onChange={setCalendarId}
+                onSetDefaultCalendar={onSetDefaultCalendar}
               />
             </div>
 

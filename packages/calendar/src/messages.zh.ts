@@ -145,4 +145,6 @@ export const calendarZh: Readonly<Record<string, string>> = {
   "Strike through": "划掉",
   "Remove strikethrough": "取消删除线",
   "Add tag or key: value": "添加标签或 属性: 值",
+  "Set as default": "设为默认",
+  "Default calendar": "默认日历",
 };

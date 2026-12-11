@@ -7,6 +7,7 @@ import {
   Cloud,
   Lock,
   MoreHorizontal,
+  Pin,
   Plus,
   Trash2,
   Unplug,
@@ -31,11 +32,15 @@ function dateKeyToLocalDate(key: string): Date {
 function CalendarSourceRow({
   calendar,
   canDelete,
+  isDefault = false,
+  onSetDefault,
   onUpdate,
   onDelete,
 }: {
   calendar: CalendarSource;
   canDelete: boolean;
+  isDefault?: boolean;
+  onSetDefault?: (calendarId: string | null) => void;
   onUpdate: (id: string, patch: CalendarPatch) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }) {
@@ -70,6 +75,12 @@ function CalendarSourceRow({
           {text(calendar.name)}
         </span>
       </label>
+
+      {isDefault && (
+        <span className="cal-source-default-icon" title={t("Default calendar")}>
+          <Pin size={10} fill="currentColor" />
+        </span>
+      )}
 
       {calendar.readOnly && (
         <span className="cal-source-lock" title={t("Read-only calendar")}>
@@ -126,6 +137,19 @@ function CalendarSourceRow({
               />
             ))}
           </div>
+          {!calendar.readOnly && onSetDefault && (
+            <button
+              type="button"
+              className={`cal-popover-action${isDefault ? " is-active" : ""}`}
+              onClick={() => {
+                onSetDefault(isDefault ? null : calendar.id);
+                setMenuOpen(false);
+              }}
+            >
+              <Pin size={13} fill={isDefault ? "currentColor" : "none"} />
+              <span>{t(isDefault ? "Default calendar" : "Set as default")}</span>
+            </button>
+          )}
           {isLocal && canDelete && (
             <button
               type="button"
@@ -155,6 +179,8 @@ export function CalendarSidebar({
   onCreateCalendar,
   onUpdateCalendar,
   onDeleteCalendar,
+  defaultCalendarId = null,
+  onSetDefaultCalendar,
   hasTasks = false,
   showTasks = true,
   onToggleShowTasks,
@@ -173,6 +199,8 @@ export function CalendarSidebar({
   onCreateCalendar: (draft: CalendarDraft) => Promise<void>;
   onUpdateCalendar: (id: string, patch: CalendarPatch) => Promise<void>;
   onDeleteCalendar: (id: string) => Promise<void>;
+  defaultCalendarId?: string | null;
+  onSetDefaultCalendar?: (calendarId: string | null) => void;
   hasTasks?: boolean;
   showTasks?: boolean;
   onToggleShowTasks?: (next: boolean) => void;
@@ -290,6 +318,8 @@ export function CalendarSidebar({
                 key={cal.id}
                 calendar={cal}
                 canDelete={localCalendars.length > 1}
+                isDefault={defaultCalendarId === cal.id}
+                onSetDefault={onSetDefaultCalendar}
                 onUpdate={onUpdateCalendar}
                 onDelete={onDeleteCalendar}
               />
@@ -353,6 +383,8 @@ export function CalendarSidebar({
                     key={cal.id}
                     calendar={cal}
                     canDelete={false}
+                    isDefault={defaultCalendarId === cal.id}
+                    onSetDefault={onSetDefaultCalendar}
                     onUpdate={onUpdateCalendar}
                     onDelete={onDeleteCalendar}
                   />

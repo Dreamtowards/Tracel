@@ -1,9 +1,10 @@
 import { useI18n } from "@tracel/timeline";
 import { Popover, PopoverContent, PopoverTrigger } from "@tracel/timeline/desktop/components/ui/Popover";
-import { CalendarDays, Check, ChevronDown, Clock, RotateCcw } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, Clock, Pin, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CalendarMonthGrid } from "./CalendarMonthGrid";
-import { EVENT_COLORS, type EventCardStyle } from "./model";
+import { useCalendarPrivacy } from "./CalendarPrivacy";
+import { EVENT_COLORS, type CalendarSource, type EventCardStyle } from "./model";
 import {
   DEFAULT_EVENT_LIGHTNESS,
   DEFAULT_EVENT_SATURATION,
@@ -389,6 +390,104 @@ export function EditorColorPicker({
             <span>{t("Reset to calendar color")}</span>
           </button>
         )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function EditorCalendarPicker({
+  id,
+  value,
+  calendars,
+  disabled = false,
+  ariaLabel,
+  className = "",
+  defaultCalendarId = null,
+  onChange,
+  onSetDefaultCalendar,
+}: {
+  id?: string;
+  value: string;
+  calendars: readonly CalendarSource[];
+  disabled?: boolean;
+  ariaLabel: string;
+  className?: string;
+  defaultCalendarId?: string | null;
+  onChange: (calendarId: string) => void;
+  onSetDefaultCalendar?: (calendarId: string | null) => void;
+}) {
+  const { t } = useI18n();
+  const { text } = useCalendarPrivacy();
+  const [open, setOpen] = useState(false);
+  const selected = calendars.find((c) => c.id === value) ?? calendars[0];
+  const triggerDisabled = disabled && !onSetDefaultCalendar;
+
+  return (
+    <Popover open={open} onOpenChange={(next) => !triggerDisabled && setOpen(next)}>
+      <PopoverTrigger asChild>
+        <button
+          id={id}
+          type="button"
+          className={`cal-picker-trigger cal-calendar-trigger ${className}`.trim()}
+          disabled={triggerDisabled}
+          aria-label={ariaLabel}
+        >
+          <span className="cal-color-trigger-main">
+            {selected && (
+              <span className="cal-color-swatch" style={{ backgroundColor: selected.color }} />
+            )}
+            <span className="cal-calendar-trigger-name">
+              {selected ? text(selected.name) : ""}
+            </span>
+          </span>
+          {!triggerDisabled && <ChevronDown size={12} className="cal-picker-caret" />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="cal-calendar-popover" align="start">
+        <div className="cal-calendar-options" role="listbox" aria-label={ariaLabel}>
+          {calendars.map((c) => {
+            const isSelected = c.id === value;
+            const isDefault = defaultCalendarId === c.id;
+            const canPinDefault = !c.readOnly && Boolean(onSetDefaultCalendar);
+            return (
+              <div
+                key={c.id}
+                className={`cal-cal-option${isSelected ? " active" : ""}`}
+              >
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  disabled={disabled}
+                  className="cal-cal-option-main"
+                  onClick={() => {
+                    onChange(c.id);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="cal-color-swatch" style={{ backgroundColor: c.color }} />
+                  <span className="cal-cal-option-name">{text(c.name)}</span>
+                  {isSelected && <Check size={12} className="cal-cal-option-check" />}
+                </button>
+                {canPinDefault && (
+                  <button
+                    type="button"
+                    className={`cal-cal-default-btn${isDefault ? " is-default" : ""}`}
+                    title={t(isDefault ? "Default calendar" : "Set as default")}
+                    aria-label={t(isDefault ? "Default calendar" : "Set as default")}
+                    aria-pressed={isDefault}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSetDefaultCalendar!(isDefault ? null : c.id);
+                    }}
+                  >
+                    <Pin size={12} fill={isDefault ? "currentColor" : "none"} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </PopoverContent>
     </Popover>
   );

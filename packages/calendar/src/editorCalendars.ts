@@ -20,7 +20,11 @@ export function defaultEventCalendar(
   preferredCalendarId: string | null,
 ): CalendarSource | undefined {
   const writable = selectableEventCalendars(calendars);
-  return writable.find((calendar) => calendar.id === preferredCalendarId) ??
+  return (
+    writable.find((calendar) => calendar.id === preferredCalendarId) ??
+    writable.find((calendar) => calendar.visible && calendar.isPrimary) ??
     writable.find((calendar) => calendar.visible) ??
-    writable[0];
+    writable.find((calendar) => calendar.isPrimary) ??
+    writable[0]
+  );
 }

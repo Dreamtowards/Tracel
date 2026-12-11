@@ -1,6 +1,5 @@
 import { useI18n } from "@tracel/timeline";
 import { Button } from "@tracel/timeline/desktop/components/ui/Button";
-import { Select } from "@tracel/timeline/desktop/components/ui/Select";
 import {
   AlignLeft,
   Calendar as CalendarIcon,
@@ -26,6 +25,7 @@ import {
 } from "./eventAnnotations";
 import { EventTagsField } from "./EventTagsField";
 import {
+  EditorCalendarPicker,
   EditorColorPicker,
   EditorDatePicker,
   EditorTimePicker,
@@ -60,6 +60,8 @@ export function EventQuickPopover({
   initial,
   calendars,
   availableTags = [],
+  defaultCalendarId = null,
+  onSetDefaultCalendar,
   anchorRect,
   use24Hour,
   eventStyle,
@@ -80,6 +82,8 @@ export function EventQuickPopover({
     | { mode: "create"; draft: EventDraft; calendar: CalendarSource };
   calendars: readonly CalendarSource[];
   availableTags?: readonly string[];
+  defaultCalendarId?: string | null;
+  onSetDefaultCalendar?: (calendarId: string | null) => void;
   anchorRect: EventAnchorRect;
   use24Hour: boolean;
   eventStyle: EventCardStyle;
@@ -567,13 +571,15 @@ export function EventQuickPopover({
 
           <div className="cal-quick-row">
             <CalendarIcon size={13} className="cal-quick-icon" />
-            <Select
+            <EditorCalendarPicker
               id="cal-quick-calendar"
-              label={t("Calendar source")}
+              ariaLabel={t("Calendar source")}
               value={calendarId}
-              onValueChange={setCalendarId}
+              calendars={selectableCalendars}
               disabled={readOnly || selectableCalendars.length <= 1}
-              options={selectableCalendars.map((calendar) => ({ value: calendar.id, label: text(calendar.name) }))}
+              defaultCalendarId={defaultCalendarId}
+              onChange={setCalendarId}
+              onSetDefaultCalendar={onSetDefaultCalendar}
             />
           </div>
         </div>
