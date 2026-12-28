@@ -140,12 +140,14 @@ fn reveal(app: &tauri::AppHandle) -> Result<(), String> {
     let main = app
         .get_webview_window("main")
         .ok_or("Main window unavailable")?;
+    crate::page_windows::ensure_window_on_screen(&main);
     main.show().map_err(|error| error.to_string())?;
     // Focus restrictions should not leave a splash covering an already visible client.
     let _ = main.set_focus();
     if let Some(splash) = app.get_webview_window("splash") {
         let _ = splash.close();
     }
+    crate::page_windows::restore_session(app);
     Ok(())
 }
 

@@ -34,7 +34,7 @@ import IslandSettings from "./island/IslandSettings";
 import VisualizerPage from "./visualizer/components/VisualizerPage";
 import { listen } from "@tauri-apps/api/event";
 import PageWindow from "./PageWindow";
-import { windowPage } from "./pageWindowModel";
+import { isPage, windowPage } from "./pageWindowModel";
 import { listenForPageNavigation, openPageWindow } from "./pageWindows";
 
 class ClientBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -64,9 +64,24 @@ export default function App() {
     ? <ClientBoundary><PageWindow page={detachedPage} appearance={appearance}>{detachedPage === "timeline" ? <DesktopApp appearance={appearance} detached /> : undefined}</PageWindow></ClientBoundary>
     : <DesktopApp appearance={appearance} />}</I18nProvider></PlatformProvider>;
 }
+const mainPageStorageKey = "desktop.main-page";
+function readSavedMainPage(): Page {
+  try {
+    const saved = localStorage.getItem(mainPageStorageKey);
+    return isPage(saved) ? saved : "timeline";
+  } catch {
+    return "timeline";
+  }
+}
+
 function DesktopApp({ appearance, detached = false }: { appearance: ReturnType<typeof useAppearance>; detached?: boolean }) {
   const { t } = useI18n();
-  const [page, setPage] = useState<Page>("timeline");
+  const [page, setPage] = useState<Page>(() => (detached ? "timeline" : readSavedMainPage()));
+  useEffect(() => {
+    if (detached) return;
+    try { localStorage.setItem(mainPageStorageKey, page); }
+    catch { /* Optional preference storage. */ }
+  }, [detached, page]);
   useEffect(() => {
     if (detached) return;
     let active = true;

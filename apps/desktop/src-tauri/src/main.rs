@@ -290,7 +290,6 @@ fn main() {
     };
     let mut builder = tauri::Builder::default()
         .manage(startup::StartupState::default())
-        .manage(page_windows::Windows::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
     if !splash_only {
@@ -324,6 +323,9 @@ fn main() {
             }
             app.manage(island::Controller::default());
             let local_data = app.path().app_local_data_dir()?;
+            app.manage(page_windows::Windows::load(
+                local_data.join("page-windows.json"),
+            ));
             app.manage(island_shelf::ShelfStore::load(
                 local_data.join("island-shelf.json"),
             ));
@@ -495,14 +497,29 @@ fn main() {
         .on_window_event(|window, event| {
             #[cfg(windows)]
             island::shadow_window_event(window, event);
-            // Preserve the existing lifecycle: closing the main client still stops collection.
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                for (label, child) in window.app_handle().webview_windows() {
-                    if page_windows::is_page_window(&label) { let _ = child.destroy(); }
+            match event {
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                    if page_windows::is_page_window(window.label()) {
+                        page_windows::record_page_window_bounds(window.app_handle(), window.label());
+                    }
                 }
-                if let Some(island) = window.app_handle().get_webview_window(island::LABEL) {
-                    let _ = island.destroy();
+                tauri::WindowEvent::CloseRequested { .. } => {
+                    if window.label() == "main" {
+                        page_windows::begin_shutdown(window.app_handle());
+                    } else if page_windows::is_page_window(window.label()) {
+                        page_windows::on_page_window_closed(window.app_handle(), window.label());
+                    }
                 }
+                // Preserve the existing lifecycle: closing the main client still stops collection.
+                tauri::WindowEvent::Destroyed if window.label() == "main" => {
+                    for (label, child) in window.app_handle().webview_windows() {
+                        if page_windows::is_page_window(&label) { let _ = child.destroy(); }
+                    }
+                    if let Some(island) = window.app_handle().get_webview_window(island::LABEL) {
+                        let _ = island.destroy();
+                    }
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
