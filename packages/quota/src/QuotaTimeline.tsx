@@ -11,6 +11,7 @@ import { quotaStatistics } from "./statistics";
 import { quotaAccountNotice, quotaDateKey, quotaDayRange, quotaDuration, quotaRangeLabel, quotaResetCreditDescription } from "./time";
 import QuotaFreshness from "./QuotaFreshness";
 import { QuotaDisplaySettings, type QuotaDisplayToggle } from "./QuotaDisplaySettings";
+import { QUOTA_ACCOUNT_ORDER_KEY, QUOTA_LANE_ORDER_KEY, applyQuotaOrder, readAccountOrder, readLaneOrder } from "./order";
 import {quotaDisplayFrame,quotaDisplayMetrics,quotaOverviewMarkers,quotaNavigationBounds,quotaPreviousResets,quotaViewport,type QuotaEstimateCount,type QuotaInterpolation} from "./display";
 import { addDaysToDateKey } from "@tracel/timeline/time-zone";
 import "@tracel/timeline/styles.css";
@@ -52,18 +53,39 @@ function useDisplayOption(key: string, initial: boolean) {
 }
 
 export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, ...options }: { dataset: QuotaDataset; liveAt?: number } & TimelineOptions) {
-  const recorded = useMemo(() => quotaCapture(dataset), [dataset]);
+  const [accountOrder, setAccountOrder] = useState(readAccountOrder);
+  const [laneOrder, setLaneOrder] = useState(readLaneOrder);
+  useEffect(() => {
+    try { localStorage.setItem(QUOTA_ACCOUNT_ORDER_KEY, JSON.stringify(accountOrder)); }
+    catch { /* Optional preference storage. */ }
+  }, [accountOrder]);
+  useEffect(() => {
+    try { localStorage.setItem(QUOTA_LANE_ORDER_KEY, JSON.stringify(laneOrder)); }
+    catch { /* Optional preference storage. */ }
+  }, [laneOrder]);
+  const orderedDataset = useMemo(
+    () => applyQuotaOrder(dataset, accountOrder, laneOrder),
+    [dataset, accountOrder, laneOrder],
+  );
+  const onReorderAccounts = useCallback((groupIds: string[]) => {
+    setAccountOrder(groupIds.map((id) => (id.startsWith("account:") ? id.slice("account:".length) : id)));
+  }, []);
+  const onReorderLanes = useCallback((groupId: string, trackIds: string[]) => {
+    const accountId = groupId.startsWith("account:") ? groupId.slice("account:".length) : groupId;
+    setLaneOrder((previous) => ({ ...previous, [accountId]: trackIds }));
+  }, []);
+  const recorded = useMemo(() => quotaCapture(orderedDataset), [orderedDataset]);
   const capture = useMemo(() => {
-    const end = Math.max(recorded.bounds.start + 1, (liveAt - dataset.startMs) / 1000);
+    const end = Math.max(recorded.bounds.start + 1, (liveAt - orderedDataset.startMs) / 1000);
     if (end === recorded.bounds.end) return recorded;
     return { ...recorded, bounds: { ...recorded.bounds, end },
       initialView: { start: Math.max(recorded.bounds.start, end - 86400), end } };
-  }, [dataset.startMs, liveAt, recorded]);
-  if (!dataset.tracks.length) return <div className="quota-empty"><h2>AI 额度</h2><p>尚无额度记录。可在数据源的 AI 工具分类中立即检测，或开启每五分钟采集。</p></div>;
-  return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={dataset} capture={capture} recorded={recorded} {...options} /></I18nProvider>;
+  }, [orderedDataset.startMs, liveAt, recorded]);
+  if (!orderedDataset.tracks.length) return <div className="quota-empty"><h2>AI 额度</h2><p>尚无额度记录。可在数据源的 AI 工具分类中立即检测，或开启每五分钟采集。</p></div>;
+  return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={orderedDataset} capture={capture} recorded={recorded} onReorderAccounts={onReorderAccounts} onReorderLanes={onReorderLanes} {...options} /></I18nProvider>;
 }
 
-function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyControls, onExportSelection, timeZone, renderAccountAction }: { dataset: QuotaDataset; capture: Capture; recorded: Capture } & TimelineOptions) {
+function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyControls, onExportSelection, timeZone, renderAccountAction, onReorderAccounts, onReorderLanes }: { dataset: QuotaDataset; capture: Capture; recorded: Capture; onReorderAccounts: (groupIds: string[]) => void; onReorderLanes: (groupId: string, trackIds: string[]) => void } & TimelineOptions) {
   const [accountDisplay, setAccountDisplay] = useState(readAccountDisplay);
   const [renameAccount, setRenameAccount] = useState<QuotaAccount | null>(null);
   const [draftName, setDraftName] = useState("");
@@ -177,7 +199,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     const item = dataset.tracks.find(track => quotaKey(track.id) === key)!;
     const value = sample?.values?.[key] ?? null;
     const estimateLabel = sample?.gapEstimate ? "缺采估算 · " : sample?.estimated ? "插值估算 · " : "";
-    return `${quotaTrackName(item)} · ${value === null ? "缺采 · 此时没有有效读数" : `${estimateLabel}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
+    return `${value === null ? "缺采 · 此时没有有效读数" : `${estimateLabel}剩余 ${quotaValue(value, item)}`}${value !== null && item.capacity ? `\n${Math.round(value / 100 * item.capacity).toLocaleString("zh-CN")} / ${item.capacity.toLocaleString("zh-CN")} ${item.capacityUnit}` : ""}`;
   }, [dataset.tracks]);
   const changeView = useCallback((next: Range) => { setFollowing(false); setRequestedView(clampRange(next, bounds)); }, [bounds]);
   const preset = (seconds: number) => { changeView({ start: view.end - seconds, end: view.end }); setSelection(null); };
@@ -252,6 +274,60 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       <p>插值仅用于显示，悬停标注估算；不改变剩余余额、范围统计或数据库。</p>
     </div>
   </div>;
+  const renderTrackAction = useMemo(() => {
+    if (!renderAccountAction || historical) return undefined;
+    return (row: { id: string; kind: string }) => {
+      const item = row.kind === "group" && dataset.accounts.find(account => `account:${account.id}` === row.id);
+      return item ? renderAccountAction(item, displayName(item)) : null;
+    };
+  }, [renderAccountAction, historical, dataset.accounts, accountDisplay]);
+  const renderTrackLabel = useCallback((row: { id: string; kind: string }) => {
+    const item = row.kind === "group" ? dataset.accounts.find(account => `account:${account.id}` === row.id) : undefined;
+    if (item) {
+      const plan = quotaPlanName(item.plan);
+      return <ContextMenu><ContextMenuTrigger asChild><span className="quota-account-label" onContextMenu={event => event.stopPropagation()}>
+        <span className="quota-provider-icon" data-provider={item.provider.toLowerCase()} aria-hidden="true" />
+        <span className="quota-account-name" title={displayName(item)}>{displayName(item)}</span>
+        {plan && <span className="quota-badge quota-plan-badge" title={plan}>{plan}</span>}
+        {statusBadge(item)}{freshnessBadge(item)}{resetCreditsBadge(item)}
+      </span></ContextMenuTrigger>
+      <ContextMenuContent className="quota-context-menu quota-account-menu" onClick={event => event.stopPropagation()}>
+        <ContextMenuItem onSelect={() => {
+          setDraftName(accountDisplay.get(item.id)?.name ?? item.name);
+          setRenameAccount(item);
+        }}><Pencil size={14} />重命名账号</ContextMenuItem>
+        {item.identity && <ContextMenuCheckboxItem checked={accountDisplay.get(item.id)?.showIdentity === true}
+          onCheckedChange={showIdentity => updateAccount(item.id, { showIdentity })}>显示账号身份</ContextMenuCheckboxItem>}
+      </ContextMenuContent></ContextMenu>;
+    }
+    const lane = dataset.tracks.find(item => item.id === row.id)!;
+    const reading = currentReadings.get(row.id);
+    const recent = reading?.values?.[quotaKey(row.id)] ?? null;
+    const previous = recent === null ? lane.lastReading : undefined;
+    const value = previous?.remaining ?? recent;
+    const sampledAt = reading ? Math.round(originMs + reading.time * 1_000) : undefined;
+    const amount = previous?.balance ?? (lane.lastReading?.at === sampledAt ? lane.lastReading?.balance : undefined);
+    const fill = recent !== null && lane.unit === "%" ? Math.max(0, Math.min(100, recent)) : 0;
+    const readingTitle = previous ? `上次剩余 ${quotaValue(value, lane)} · 采样于 ${date((previous.at - originMs) / 1000)}`
+      : value === null ? "暂无有效读数" : `剩余 ${quotaValue(value, lane)} · 采样于 ${date(reading!.time)}`;
+    const title = showPeriodBadges ? quotaTrackTitle(lane) : { name: quotaTrackName(lane), badge: undefined };
+    return <span className="quota-lane-label">
+      {fill > 0 && <span className={`quota-lane-fill quota-lane-fill-${fillDirection}`} aria-hidden="true" style={{ "--quota-fill": `${fill}%`, backgroundColor: lane.color } as CSSProperties} />}
+      <span className="quota-lane-title" title={quotaTrackName(lane)}>
+        <span className="quota-lane-name">{title.name}</span>
+        {title.badge && <span className="quota-badge quota-period-badge">{title.badge}</span>}
+      </span>{resetBadge(lane)}
+      <span className={`quota-lane-current${recent === null ? " quota-lane-missing" : ""}`} title={amount ? `${readingTitle} · ${quotaBalanceLabel(amount, "withLimit")}` : readingTitle}>
+        <span>{previous ? "上次剩余" : "剩余"}</span>
+        <strong>{value === null ? "暂无读数" : <>{lane.unit === "%" ? value.toFixed(1) : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}<span className="quota-lane-unit">{lane.unit}</span></>}</strong>
+        {amount && <span className="quota-credit-amount">· {quotaBalanceLabel(amount)}</span>}
+      </span>
+    </span>;
+  }, [dataset.accounts, dataset.tracks, dataset.samplePeriodSeconds, dataset.startMs, accountDisplay, historical, currentReadings, previousResets, currentResets, effectiveEndMs, now, originMs, date, timeZone, showPeriodBadges, fillDirection]);
+  const handleSelect = useCallback((next: Range | null) => {
+    setSelection(next);
+    if (next && following) changeView(view);
+  }, [following, changeView, view]);
   return <div className={`${embedded ? "quota-embedded" : "desktop-ui"} quota-root`}>
     <div className="tx-app quota-app">
       <main className="tx-main tx-main-timeline quota-main">
@@ -284,54 +360,9 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
         <div className="tx-content">
           <ContextMenu><ContextMenuTrigger asChild><section className="tx-timeline-panel" aria-label="额度主时间轴">
             <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view, timeZone)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
-            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={next => { setSelection(next); if (next && following) changeView(view); }} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} timeZone={timeZone} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} initialLabelWidth={280}
-              renderTrackAction={renderAccountAction && !historical ? row => {
-                const item = row.kind === "group" && dataset.accounts.find(account => `account:${account.id}` === row.id);
-                return item ? renderAccountAction(item, displayName(item)) : null;
-              } : undefined}
-              renderTrackLabel={row => {
-                const item = row.kind === "group" ? dataset.accounts.find(item => `account:${item.id}` === row.id) : undefined;
-                if (item) {
-                  const plan = quotaPlanName(item.plan);
-                  return <ContextMenu><ContextMenuTrigger asChild><span className="quota-account-label" onContextMenu={event => event.stopPropagation()}>
-                    <span className="quota-provider-icon" data-provider={item.provider.toLowerCase()} aria-hidden="true" />
-                    <span className="quota-account-name" title={displayName(item)}>{displayName(item)}</span>
-                    {plan && <span className="quota-badge quota-plan-badge" title={plan}>{plan}</span>}
-                    {statusBadge(item)}{freshnessBadge(item)}{resetCreditsBadge(item)}
-                  </span></ContextMenuTrigger>
-                  <ContextMenuContent className="quota-context-menu quota-account-menu" onClick={event => event.stopPropagation()}>
-                    <ContextMenuItem onSelect={() => {
-                      setDraftName(accountDisplay.get(item.id)?.name ?? item.name);
-                      setRenameAccount(item);
-                    }}><Pencil size={14} />重命名账号</ContextMenuItem>
-                    {item.identity && <ContextMenuCheckboxItem checked={accountDisplay.get(item.id)?.showIdentity === true}
-                      onCheckedChange={showIdentity => updateAccount(item.id, { showIdentity })}>显示账号身份</ContextMenuCheckboxItem>}
-                  </ContextMenuContent></ContextMenu>;
-                }
-                const lane = dataset.tracks.find(item => item.id === row.id)!;
-                const reading = currentReadings.get(row.id);
-                const recent = reading?.values?.[quotaKey(row.id)] ?? null;
-                const previous = recent === null ? lane.lastReading : undefined;
-                const value = previous?.remaining ?? recent;
-                const sampledAt = reading ? Math.round(originMs + reading.time * 1_000) : undefined;
-                const amount = previous?.balance ?? (lane.lastReading?.at === sampledAt ? lane.lastReading?.balance : undefined);
-                const fill = recent !== null && lane.unit === "%" ? Math.max(0, Math.min(100, recent)) : 0;
-                const readingTitle = previous ? `上次剩余 ${quotaValue(value, lane)} · 采样于 ${date((previous.at - originMs) / 1000)}`
-                  : value === null ? "暂无有效读数" : `剩余 ${quotaValue(value, lane)} · 采样于 ${date(reading!.time)}`;
-                const title = showPeriodBadges ? quotaTrackTitle(lane) : { name: quotaTrackName(lane), badge: undefined };
-                return <span className="quota-lane-label">
-                  {fill > 0 && <span className={`quota-lane-fill quota-lane-fill-${fillDirection}`} aria-hidden="true" style={{ "--quota-fill": `${fill}%`, backgroundColor: lane.color } as CSSProperties} />}
-                  <span className="quota-lane-title" title={quotaTrackName(lane)}>
-                    <span className="quota-lane-name">{title.name}</span>
-                    {title.badge && <span className="quota-badge quota-period-badge">{title.badge}</span>}
-                  </span>{resetBadge(lane)}
-                  <span className={`quota-lane-current${recent === null ? " quota-lane-missing" : ""}`} title={amount ? `${readingTitle} · ${quotaBalanceLabel(amount, "withLimit")}` : readingTitle}>
-                    <span>{previous ? "上次剩余" : "剩余"}</span>
-                    <strong>{value === null ? "暂无读数" : <>{lane.unit === "%" ? value.toFixed(1) : value.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}<span className="quota-lane-unit">{lane.unit}</span></>}</strong>
-                    {amount && <span className="quota-credit-amount">· {quotaBalanceLabel(amount)}</span>}
-                  </span>
-                </span>;
-              }} />
+            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={handleSelect} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} timeZone={timeZone} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} relativeTime onReorderMetricGroups={onReorderAccounts} onReorderMetricTracks={onReorderLanes} initialLabelWidth={280}
+              renderTrackAction={renderTrackAction}
+              renderTrackLabel={renderTrackLabel} />
           </section></ContextMenuTrigger>
             <ContextMenuContent aria-label="额度时间轴设置" className="quota-context-menu">
               <ContextMenuLabel className="ui-context-label">时间轴显示</ContextMenuLabel>

@@ -35,6 +35,7 @@ import {
   type MetricSample,
   type MetricMarker,
   getMetricInfo,
+  relativeTime,
 } from "./model";
 
 type Track = {
@@ -70,6 +71,9 @@ type Props = {
   timeZone?: string;
   showWeekDividers?: boolean;
   showAxisWeekdays?: boolean;
+  relativeTime?: boolean;
+  onReorderMetricGroups?: (groupIds: string[]) => void;
+  onReorderMetricTracks?: (groupId: string, trackIds: string[]) => void;
   hiddenSources?: readonly TrackSource[];
   liveGpu?: LiveGpuSnapshot | null;
   data: Capture;
@@ -105,6 +109,9 @@ export function Timeline({
   timeZone,
   showWeekDividers = false,
   showAxisWeekdays = false,
+  relativeTime: showRelativeTime = false,
+  onReorderMetricGroups,
+  onReorderMetricTracks,
   hiddenSources = noHiddenSources,
   liveGpu,
   data,
@@ -123,6 +130,7 @@ export function Timeline({
   const { t, duration, locale } = useI18n();
   const { clock, dateLabel } = useCaptureTime(data, timeZone);
   const shortWeekday = useMemo(() => calendarAxis ? new Intl.DateTimeFormat(locale, { weekday: "short", timeZone }) : null, [calendarAxis, locale, timeZone]);
+  const slashDate = useMemo(() => calendarAxis ? new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", timeZone }) : null, [calendarAxis, locale, timeZone]);
   const [labelWidth, setLabelWidth] = useState(initialLabelWidth);
   const labelDrag = useRef<{ x: number; width: number; scale: number } | null>(null);
   const [hostWidth, setHostWidth] = useState(900);
@@ -139,7 +147,21 @@ export function Timeline({
     surface = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     cursor = useRef<HTMLDivElement>(null),
+    sampleDot = useRef<HTMLDivElement>(null),
     tip = useRef<HTMLDivElement>(null);
+  type ReorderDrag = {
+    kind: "group" | "metric";
+    rowId: string;
+    groupId?: string;
+    startX: number;
+    startY: number;
+    active: boolean;
+    targetIndex: number | null;
+    indicatorY: number | null;
+  };
+  const [reorder, setReorder] = useState<ReorderDrag | null>(null);
+  const reorderRef = useRef<ReorderDrag | null>(null);
+  const suppressClickRef = useRef(false);
   const state = useRef({ view, mode, onView, onSelect, onFocus, data });
   const metricPixels = useRef<MetricPixelBuffers | null>(null);
   const [markerLabels, setMarkerLabels] = useState<MarkerLabel[]>([]);
@@ -342,6 +364,7 @@ export function Timeline({
 
   useEffect(() => {
     if (cursor.current) cursor.current.style.display = "none";
+    if (sampleDot.current) sampleDot.current.style.display = "none";
     if (tip.current) tip.current.style.display = "none";
   }, [view, activeMetric]);
 
@@ -739,7 +762,15 @@ export function Timeline({
         }
       }
 
-      setMarkerLabels(previous => previous.length || nextMarkerLabels.length ? nextMarkerLabels : previous);
+      setMarkerLabels(previous => {
+        if (previous.length !== nextMarkerLabels.length) return nextMarkerLabels;
+        for (let i = 0; i < previous.length; i++) {
+          const a = previous[i], b = nextMarkerLabels[i];
+          if (a.marker.id !== b.marker.id || a.rowId !== b.rowId || a.iconOnly !== b.iconOnly ||
+            Math.round(a.x) !== Math.round(b.x) || a.y !== b.y) return nextMarkerLabels;
+        }
+        return previous;
+      });
     };
     draw();
     window.addEventListener("resize", draw);
@@ -778,12 +809,27 @@ export function Timeline({
       (t) => localY >= t.y && localY < t.y + t.height,
     );
     const event = activity.at(time);
+    const originMs = Date.parse(data.epoch);
+    const nowMs = Date.now();
+    const dateWithWeekday = (seconds: number) => {
+      const day = shortWeekday ? ` ${shortWeekday.format(new Date(originMs + seconds * 1000))}` : "";
+      return `${dateLabel(seconds)}${day}`;
+    };
+    const formatMetricTiming = (seconds: number) => {
+      const targetMs = originMs + seconds * 1000;
+      const d = new Date(targetMs);
+      const dayPart = slashDate ? slashDate.format(d) : dateLabel(seconds);
+      const weekPart = shortWeekday ? ` ${shortWeekday.format(d)}` : "";
+      const timePart = clock(seconds, false);
+      const relPart = showRelativeTime ? ` · ${relativeTime(targetMs, nowMs, locale)}` : "";
+      return `${dayPart}${weekPart} ${timePart}${relPart}`;
+    };
     if (tip.current) tip.current.style.display = "none";
+    if (sampleDot.current) sampleDot.current.style.display = "none";
     if (cursor.current) {
       cursor.current.style.display = "block";
       cursor.current.style.left = `${LABEL + localX}px`;
-      const day = shortWeekday ? ` ${shortWeekday.format(new Date(Date.parse(data.epoch) + time * 1000))}` : "";
-      cursor.current.dataset.time = `${dateLabel(time)}${day} · ${clock(time, true)}`;
+      cursor.current.dataset.time = `${dateWithWeekday(time)} · ${clock(time, true)}`;
     }
     if (tip.current && !drag.current && row && row.kind !== "group") {
       let title = row.appId ? row.name : t(row.name);
@@ -810,14 +856,33 @@ export function Timeline({
         lines = [...new Set([event.windowTitle, context?.value].filter(Boolean))].join("\n");
       } else if (row.keys) {
         const metricData = row.liveGpuMetric ? liveGpuTimeline.data : data;
-        const sample = metricSampleAt(metricData, time, row.keys[0]);
-        if (formatMetricSample) timing = sample && !sample.estimated && !sample.interpolation ? `${dateLabel(sample.time)} · ${clock(sample.time, true)} · ${t("Sample")}` : `${dateLabel(time)} · ${clock(time, true)}`;
+        const key = row.keys[0];
+        const sample = metricSampleAt(metricData, time, key);
+        if (sampleDot.current && sample && !sample.gapEstimate && !drag.current) {
+          const endKey = sample.interpolation?.endValues[key];
+          const useEnd = sample.interpolation !== undefined && endKey !== undefined && Number.isFinite(endKey)
+            && Math.abs(sample.interpolation.endTime - time) < Math.abs(sample.time - time);
+          const dotTime = useEnd ? sample.interpolation!.endTime : sample.time;
+          const dotValue = useEnd ? endKey! : metricAt(metricData, sample.time, key);
+          if (dotTime >= view.start && dotTime <= view.end && dotValue !== null && Number.isFinite(dotValue)) {
+            const pad = Math.min(appearance.padding, Math.max(0, (row.height - 8) / 2));
+            const top = row.y + Math.max(3, pad), bottom = row.y + row.height - Math.max(2, pad), h = bottom - top;
+            const info = getMetricInfo(metricData, key);
+            const dotX = ((dotTime - view.start) / (view.end - view.start)) * width;
+            const dotY = bottom - Math.max(0, Math.min(1, dotValue / info.max)) * h;
+            sampleDot.current.style.display = "block";
+            sampleDot.current.style.left = `${LABEL + dotX}px`;
+            sampleDot.current.style.top = `${dotY}px`;
+            sampleDot.current.style.backgroundColor = info.color;
+          }
+        }
+        if (formatMetricSample) timing = formatMetricTiming(sample && !sample.estimated && !sample.interpolation ? sample.time : time);
         lines +=
           "\n" +
           row.keys
-            .map((key) => {
-              if (formatMetricSample) return formatMetricSample(key, metricSampleAt(metricData, time, key));
-              const info = getMetricInfo(metricData, key), value = metricAt(metricData, time, key);
+            .map((metricKey, idx) => {
+              if (formatMetricSample) return formatMetricSample(metricKey, idx === 0 ? sample : metricSampleAt(metricData, time, metricKey));
+              const info = getMetricInfo(metricData, metricKey), value = idx === 0 ? sample?.values?.[metricKey] ?? null : metricAt(metricData, time, metricKey);
               return `${t(info.name)}: ${value != null ? (info.boolean ? metricData.detailLevel ? `${(value*100).toFixed(0)}%` : t(value ? "Yes" : "No") : value.toFixed(2) + " " + info.unit) : t("No sample · asleep / capture gap")}`;
             })
             .join("\n");
@@ -828,7 +893,7 @@ export function Timeline({
         });
         if(nearby.length===1 && !sample) {
           const [marker]=nearby;
-          timing=`${dateLabel(marker.time)} · ${clock(marker.time,false)}`;
+          timing=formatMetricTiming(marker.time);
           lines=marker.label;
         } else if(nearby.length) {
           const events=nearby.map(marker=>`${marker.label} · ${dateLabel(marker.time)} ${clock(marker.time,false)}`).join("\n");
@@ -921,22 +986,123 @@ export function Timeline({
     } else inspect(clientX, clientY);
   }
 
-  const headers = <div className="tx-track-headers" style={{ position: "absolute", top: 0, left: 0, width: LABEL, height: totalHeight }}>
+  const resolveReorderTarget = (dragState: ReorderDrag, clientY: number) => {
+    const hostRect = host.current?.getBoundingClientRect();
+    if (!hostRect) return { targetIndex: null as number | null, indicatorY: null as number | null };
+    const localY = (clientY - hostRect.top) * totalHeight / hostRect.height;
+    const items = dragState.kind === "group"
+      ? (data.metricGroups ?? []).map((group) => {
+          const groupRows = tracks.filter((t) => t.id === group.id || t.group === group.id);
+          const first = groupRows[0];
+          const last = groupRows[groupRows.length - 1];
+          return first && last ? { id: group.id, startY: first.y, endY: last.y + last.height } : null;
+        }).filter((item): item is { id: string; startY: number; endY: number } => item !== null)
+      : tracks.filter((t) => t.group === dragState.groupId).map((t) => ({ id: t.id, startY: t.y, endY: t.y + t.height }));
+    const fromIndex = items.findIndex((item) => item.id === dragState.rowId);
+    if (fromIndex < 0 || items.length < 2) return { targetIndex: null, indicatorY: null };
+    let slot = items.length;
+    for (let i = 0; i < items.length; i++) {
+      if (localY < (items[i].startY + items[i].endY) / 2) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot === fromIndex || slot === fromIndex + 1) return { targetIndex: null, indicatorY: null };
+    const indicatorY = slot === items.length ? items[items.length - 1].endY : items[slot].startY;
+    return { targetIndex: slot, indicatorY };
+  };
+
+  const headers = useMemo(() => <div className="tx-track-headers" style={{ position: "absolute", top: 0, left: 0, width: LABEL, height: totalHeight }}>
         <div className="tx-axis-label">
           {t("TRACKS")}{" "}<span>UTC+08:00</span>
         </div>
         {tracks.map((row) => {
           const expandable = row.kind === "group" || row.id === "foreground" || row.id === "background" || row.liveGpuDetails || !!row.details?.length;
           const action = renderTrackAction?.(row);
+          const canReorder = Boolean(data.metricGroups) && (
+            (row.kind === "group" && onReorderMetricGroups) ||
+            (row.kind === "metric" && row.group && onReorderMetricTracks)
+          );
+          const isDragging = reorder?.active && reorder.rowId === row.id;
           return (
           <div
             key={row.id}
-            className={`tx-track-label ${row.kind === "group" ? "tx-group" : ""}${action ? " tx-track-label-with-action" : ""} ${activeMetric && row.keys?.includes(activeMetric) ? "tx-metric-active" : ""}`}
+            className={`tx-track-label ${row.kind === "group" ? "tx-group" : ""}${action ? " tx-track-label-with-action" : ""} ${activeMetric && row.keys?.includes(activeMetric) ? "tx-metric-active" : ""}${canReorder ? " tx-track-reorderable" : ""}${isDragging ? " tx-track-dragging" : ""}`}
             style={{ top: row.y, height: row.height }}
+            onPointerDown={canReorder ? (e) => {
+              if (e.button !== 0) return;
+              if ((e.target as Element).closest(".tx-track-resize, .tx-track-action")) return;
+              const next: ReorderDrag = {
+                kind: row.kind === "group" ? "group" : "metric",
+                rowId: row.id,
+                groupId: row.group,
+                startX: e.clientX,
+                startY: e.clientY,
+                active: false,
+                targetIndex: null,
+                indicatorY: null,
+              };
+              reorderRef.current = next;
+            } : undefined}
+            onPointerMove={canReorder ? (e) => {
+              const current = reorderRef.current;
+              if (!current || current.rowId !== row.id) return;
+              if (!current.active) {
+                if (Math.hypot(e.clientX - current.startX, e.clientY - current.startY) < 5) return;
+                current.active = true;
+                e.currentTarget.setPointerCapture(e.pointerId);
+              }
+              const target = resolveReorderTarget(current, e.clientY);
+              current.targetIndex = target.targetIndex;
+              current.indicatorY = target.indicatorY;
+              setReorder({ ...current });
+            } : undefined}
+            onPointerUp={canReorder ? (e) => {
+              const current = reorderRef.current;
+              if (!current || current.rowId !== row.id) return;
+              if (current.active) {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
+                suppressClickRef.current = true;
+                setTimeout(() => { suppressClickRef.current = false; }, 0);
+                if (current.targetIndex !== null) {
+                  if (current.kind === "group" && onReorderMetricGroups) {
+                    const ids = (data.metricGroups ?? []).map((g) => g.id);
+                    const fromIndex = ids.indexOf(current.rowId);
+                    if (fromIndex >= 0) {
+                      const next = ids.filter((id) => id !== current.rowId);
+                      const insertAt = current.targetIndex > fromIndex ? current.targetIndex - 1 : current.targetIndex;
+                      next.splice(Math.max(0, Math.min(next.length, insertAt)), 0, current.rowId);
+                      onReorderMetricGroups(next);
+                    }
+                  } else if (current.kind === "metric" && current.groupId && onReorderMetricTracks) {
+                    const group = (data.metricGroups ?? []).find((g) => g.id === current.groupId);
+                    if (group) {
+                      const ids = group.tracks.map((t) => t.id);
+                      const fromIndex = ids.indexOf(current.rowId);
+                      if (fromIndex >= 0) {
+                        const next = ids.filter((id) => id !== current.rowId);
+                        const insertAt = current.targetIndex > fromIndex ? current.targetIndex - 1 : current.targetIndex;
+                        next.splice(Math.max(0, Math.min(next.length, insertAt)), 0, current.rowId);
+                        onReorderMetricTracks(current.groupId, next);
+                      }
+                    }
+                  }
+                }
+              }
+              reorderRef.current = null;
+              setReorder(null);
+            } : undefined}
+            onPointerCancel={canReorder ? () => {
+              reorderRef.current = null;
+              setReorder(null);
+            } : undefined}
           >
             <button
               aria-pressed={row.keys && onMetricFocus ? activeMetric !== undefined && row.keys.includes(activeMetric) : undefined}
-              onClick={() =>
+              onClick={() => {
+                if (suppressClickRef.current) return;
                 row.keys && onMetricFocus ? onMetricFocus(row.keys[0]) : expandable
                   ? toggle(row.id, row.kind === "group")
                   : setHeights((h) => {
@@ -944,8 +1110,8 @@ export function Timeline({
                       if (row.height > row.baseHeight!) delete next[row.id];
                       else next[row.id] = 110;
                       return next;
-                    })
-              }
+                    });
+              }}
               aria-expanded={
                 row.kind === "group"
                   ? !closed.includes(row.id)
@@ -1033,7 +1199,10 @@ export function Timeline({
             )}
           </div>
         ); })}
-  </div>;
+        {reorder?.active && reorder.indicatorY !== null && (
+          <div className="tx-drop-indicator" style={{ top: reorder.indicatorY - 1 }} aria-hidden="true" />
+        )}
+  </div>, [LABEL, totalHeight, tracks, closed, expanded, activeMetric, reorder, data, apps, presenceApps, presenceCount, liveGpuTimeline.data, renderTrackLabel, renderTrackAction, onMetricFocus, onReorderMetricGroups, onReorderMetricTracks, t]);
   return (
     <div className="tx-timeline-scroll">
       <div ref={host} className="tx-timeline" style={{ height: totalHeight, "--track-label-width": `${LABEL}px` } as CSSProperties}>
@@ -1147,6 +1316,7 @@ export function Timeline({
           onPointerLeave={() => {
             if (!drag.current) pointerFrames.clear();
             if (cursor.current) cursor.current.style.display = "none";
+            if (sampleDot.current) sampleDot.current.style.display = "none";
             if (tip.current) tip.current.style.display = "none";
           }}
         >
@@ -1170,6 +1340,7 @@ export function Timeline({
           borderRightWidth: selection.end <= view.end ? 1 : 0,
         }}><span>{duration(selection.end - selection.start)}</span></div>}
         {appearance.currentTime && <CurrentTimeLine epoch={data.epoch} view={view} labelWidth={LABEL} width={width} />}
+        <div ref={sampleDot} className="tx-sample-dot" aria-hidden="true" />
         <div ref={cursor} className="tx-hover-cursor" />
         {typeof document !== "undefined" &&
           createPortal(<div ref={tip} className="tx-tooltip" />, document.body)}

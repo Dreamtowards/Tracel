@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {localQuotaDataset,localQuotaWindowName,type QuotaSnapshot} from "@tracel/quota/local";
 import {quotaBalanceLabel,quotaCapture,quotaCreditExpiryHue,quotaKey,quotaResetUrgency,quotaTrackName,quotaTrackTitle} from "@tracel/quota/model";
-import {metricSampleAt} from "@tracel/timeline/model";
+import {metricSampleAt, relativeTime} from "@tracel/timeline/model";
 import {quotaDisplayCapture,quotaDisplayFrame,quotaDisplayMetrics,quotaNavigationBounds,quotaOverviewMarkers,quotaPreviousResets,quotaViewport} from "../../../packages/quota/src/display";
+import {applyQuotaOrder, reorderIds, sortByOrder} from "../../../packages/quota/src/order";
 import {metricSamples} from "../../../packages/timeline/src/metricIndex";
 import {metricOverviewGeometry} from "../../../packages/timeline/src/overview";
 import {quotaCsv, quotaDiagnostic} from "../src/quotaExport";
@@ -440,4 +441,51 @@ test("interpolation method applies globally to every track and keeps current rea
   const held=metricSampleAt(quotaDisplayCapture(gapped,gappedRaw,true,true,"step"),(at+1800000)/1000,key);
   assert.equal(held?.values?.[key],80);
   assert.equal(held?.subject.id,"quota-interpolated");
+});
+
+test("relativeTime formats past and future offsets compactly for tooltips", () => {
+  const now = Date.UTC(2026, 11, 28, 12, 0, 0);
+  assert.equal(relativeTime(now - 2_000, now, "zh-CN"), "刚刚");
+  assert.equal(relativeTime(now - 30_000, now, "zh-CN"), "30秒前");
+  assert.equal(relativeTime(now - 45 * 60_000, now, "zh-CN"), "45分钟前");
+  assert.equal(relativeTime(now - (7 * 3600 + 30 * 60) * 1000, now, "zh-CN"), "7小时30分钟前");
+  assert.equal(relativeTime(now + (3 * 3600 + 20 * 60) * 1000, now, "zh-CN"), "3小时20分钟后");
+  assert.equal(relativeTime(now + 2 * 3600 * 1000, now, "zh-CN"), "2小时后");
+  assert.equal(relativeTime(now + (2 * 86400 + 5 * 3600) * 1000, now, "zh-CN"), "2天5小时后");
+  assert.equal(relativeTime(now - (1 * 3600 + 50 * 60) * 1000, now, "en"), "1h 50min ago");
+  assert.equal(relativeTime(now + (3 * 3600 + 20 * 60) * 1000, now, "en"), "3h 20min from now");
+});
+
+test("quota ordering reorders accounts and lanes within each account while keeping new items appended", () => {
+  assert.deepEqual(reorderIds(["a", "b", "c"], "a", 3), ["b", "c", "a"]);
+  assert.deepEqual(reorderIds(["a", "b", "c"], "c", 0), ["c", "a", "b"]);
+  assert.deepEqual(sortByOrder([{ id: "x" }, { id: "a" }, { id: "b" }], ["b", "a"]).map(i => i.id), ["b", "a", "x"]);
+
+  const codex = reading("codex-a", 80);
+  codex.reading!.windows = [
+    { id: "codex:300", name: "5 小时", remaining: 80, resetsAt: at + 3600_000 },
+    { id: "codex:10080", name: "每周", remaining: 70, resetsAt: at + 86400_000 },
+  ];
+  const cursor = { ...reading("cursor-b", 60), provider: "cursor" };
+  cursor.reading!.windows = [
+    { id: "plan", name: "套餐", remaining: 60, resetsAt: at + 86400_000 },
+    { id: "api", name: "API", remaining: 50, resetsAt: at + 86400_000 },
+  ];
+  const dataset = localQuotaDataset([codex, cursor], at + 1000);
+  const reordered = applyQuotaOrder(
+    dataset,
+    ["cursor:cursor-b", "codex:codex-a"],
+    { "codex:codex-a": ["codex:codex-a:codex:10080", "codex:codex-a:codex:300"] },
+  );
+  assert.deepEqual(reordered.accounts.map(a => a.id), ["cursor:cursor-b", "codex:codex-a"]);
+  assert.deepEqual(reordered.tracks.filter(t => t.accountId === "codex:codex-a").map(t => t.id), [
+    "codex:codex-a:codex:10080",
+    "codex:codex-a:codex:300",
+  ]);
+  const capture = quotaCapture(reordered);
+  assert.deepEqual(capture.metricGroups!.map(g => g.id), ["account:cursor:cursor-b", "account:codex:codex-a"]);
+  assert.deepEqual(capture.metricGroups![1].tracks.map(t => t.id), [
+    "codex:codex-a:codex:10080",
+    "codex:codex-a:codex:300",
+  ]);
 });

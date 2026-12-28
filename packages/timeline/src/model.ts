@@ -181,6 +181,25 @@ export function clock(time: number, seconds = false) {
 export function dateLabel(time: number) {
   return `Oct ${8 + Math.floor(time / DAY)}`;
 }
+export function relativeTime(targetMs: number, nowMs: number, locale = "zh-CN") {
+  const diffMs = targetMs - nowMs;
+  const totalSeconds = Math.floor(Math.abs(diffMs) / 1000);
+  const zh = locale.startsWith("zh");
+  const suffix = zh ? (diffMs < 0 ? "前" : "后") : (diffMs < 0 ? " ago" : " from now");
+  if (totalSeconds < 5) return zh ? "刚刚" : "just now";
+  if (totalSeconds < 60) return zh ? `${totalSeconds}秒${suffix}` : `${totalSeconds}s${suffix}`;
+  if (totalSeconds < 3600) return zh ? `${Math.floor(totalSeconds / 60)}分钟${suffix}` : `${Math.floor(totalSeconds / 60)}min${suffix}`;
+  if (totalSeconds < DAY) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    if (zh) return mins > 0 ? `${hours}小时${mins}分钟${suffix}` : `${hours}小时${suffix}`;
+    return mins > 0 ? `${hours}h ${mins}min${suffix}` : `${hours}h${suffix}`;
+  }
+  const days = Math.floor(totalSeconds / DAY);
+  const hours = Math.floor((totalSeconds % DAY) / 3600);
+  if (zh) return hours > 0 ? `${days}天${hours}小时${suffix}` : `${days}天${suffix}`;
+  return hours > 0 ? `${days}d ${hours}h${suffix}` : `${days}d${suffix}`;
+}
 export function bytes(mb: number) {
   return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
 }

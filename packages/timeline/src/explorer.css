@@ -436,13 +436,14 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
 .tx-overview-calendar-hover > span { position: absolute; bottom: calc(100% + 7px); width: max-content; box-sizing: border-box; padding: 5px 8px; border: 1px solid #41414a; border-radius: 4px; background: #242429; color: #ececef; font: 11px/18px "Segoe UI", sans-serif; white-space: nowrap; box-shadow: 0 3px 12px #0004; }
 .tx-overview-window {
   position: absolute;
-  top: -2px;
-  bottom: -2px;
-  border: 1px solid #9db7a8;
+  top: 0;
+  bottom: 0;
+  border: 0 solid #9db7a8;
+  border-left-width: 1px;
+  border-right-width: 1px;
   background: #a4cbb510;
   cursor: grab;
   min-width: 2px;
-  box-shadow: 0 0 0 1px #101416;
 }
 .tx-overview-window:active { cursor: grabbing; }
 .tx-overview-handle {
@@ -711,6 +712,39 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
   display: none;
   pointer-events: none;
   z-index: 3;
+}
+.tx-sample-dot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  display: none;
+  pointer-events: none;
+  z-index: 4;
+  box-shadow: 0 0 0 1px var(--surface, #161619);
+}
+.tx-track-reorderable {
+  user-select: none;
+}
+.tx-track-reorderable > button {
+  cursor: grab;
+}
+.tx-track-dragging {
+  opacity: 0.55;
+  z-index: 5;
+}
+.tx-track-dragging > button {
+  cursor: grabbing;
+}
+.tx-drop-indicator {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--primary, #d4d4d8);
+  pointer-events: none;
+  z-index: 6;
 }
 .tx-hover-cursor:before {
   content: attr(data-time);
@@ -1552,7 +1586,7 @@ summary.tx-category-heading:focus-visible { outline: 2px solid var(--tx-accent, 
 }
 .tx-tooltip-heading strong { font-weight: 600; }
 .tx-tooltip-exe { color: var(--tx-label-muted, #93a0a5); font-size: 10px; font-weight: 400; }
-.tx-tooltip-time { color: var(--tx-label-muted, #a8b4ba); }
+.tx-tooltip-time { color: var(--tx-label-muted, #a8b4ba); font-size: inherit; }
 @media (max-width: 900px) {
   .tx-display-settings {
     right: auto;

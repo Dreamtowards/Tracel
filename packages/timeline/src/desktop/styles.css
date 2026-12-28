@@ -286,8 +286,8 @@ a { color: inherit; text-decoration: none; }
 .desktop-ui .tx-overview-window {
   border-color: var(--primary);
   background: color-mix(in srgb, var(--primary) 8%, transparent);
-  box-shadow: 0 0 0 1px var(--surface-subtle);
-  border-radius: 3px;
+  box-shadow: none;
+  border-radius: 0;
 }
 
 .desktop-ui .tx-main-timeline .tx-content {
