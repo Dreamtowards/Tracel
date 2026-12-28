@@ -94,7 +94,7 @@ label.quota-settings-row { cursor: pointer; }
 .quota-root .quota-refresh-button:hover, .quota-root .quota-refresh-button:focus-visible { background: var(--fill-hover, #ffffff14); }
 .quota-root .quota-refresh-button[aria-disabled="true"] { opacity: .55; cursor: default; }
 .quota-provider-icon { display: none; width: var(--quota-provider-icon-size, 14px); height: var(--quota-provider-icon-size, 14px); flex: none; }
-.quota-provider-icon[data-provider="codex"] { display: inline-block; background: #aebfff; mask: url("./provider-icons/codex.svg") center / contain no-repeat; }
+.quota-provider-icon[data-provider="codex"] { display: inline-block; background: #e5e5ed; mask: url("./provider-icons/openai.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="antigravity"] { display: inline-block; background: url("./provider-icons/antigravity-color.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="cursor"] { display: inline-block; background: #e5e5ed; mask: url("./provider-icons/cursor.svg") center / contain no-repeat; }
 .quota-provider-icon[data-provider="openai"] { display: inline-block; background: #e5e5ed; mask: url("./provider-icons/openai.svg") center / contain no-repeat; }
