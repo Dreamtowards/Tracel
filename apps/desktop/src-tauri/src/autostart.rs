@@ -13,6 +13,16 @@ pub struct Status {
     pub registered_path: Option<String>,
 }
 
+fn can_register(enabled: bool, is_debug: bool) -> Result<(), String> {
+    if enabled && is_debug {
+        return Err(
+            "Debug builds cannot be registered for Windows startup. Use the packaged Tracel.exe release instead."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 fn executable_path() -> Result<String, String> {
     let path = std::env::current_exe().map_err(|error| error.to_string())?;
     Ok(path.to_string_lossy().into_owned())
@@ -48,7 +58,8 @@ fn display_path(value: &str) -> Option<&str> {
 #[cfg(windows)]
 mod registry {
     use super::{
-        command, display_path, executable_path, registered_path, Status, RUN_KEY, VALUE_NAME,
+        can_register, command, display_path, executable_path, registered_path, Status, RUN_KEY,
+        VALUE_NAME,
     };
     use std::{ptr, sync::Mutex};
     use windows_sys::Win32::{
@@ -224,6 +235,7 @@ mod registry {
         status_at(RUN_KEY, VALUE_NAME, executable_path()?)
     }
     pub fn set(enabled: bool, replace_existing: bool) -> Result<Status, String> {
+        can_register(enabled, cfg!(debug_assertions))?;
         set_at(
             RUN_KEY,
             VALUE_NAME,
@@ -334,5 +346,13 @@ mod tests {
             display_path(r"C:\Old app\Other.EXE --argument"),
             Some(r"C:\Old app\Other.EXE")
         );
+    }
+
+    #[test]
+    fn debug_builds_cannot_register_autostart_but_can_disable() {
+        assert!(can_register(true, true).is_err());
+        assert!(can_register(false, true).is_ok());
+        assert!(can_register(true, false).is_ok());
+        assert!(can_register(false, false).is_ok());
     }
 }
