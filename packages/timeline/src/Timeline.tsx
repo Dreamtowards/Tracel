@@ -94,6 +94,43 @@ const noHiddenSources: readonly TrackSource[] = [];
 const markerIcons = { rotate: RotateCcw, card: CreditCard };
 const markerColors = { rotate: "#a1d0c5", card: "#e6bc80" };
 const markerIconSize = 10;
+const emptyMarkers: readonly MetricMarker[] = [];
+
+function lowerBoundMarkerTime(list: readonly MetricMarker[], time: number) {
+  let low = 0, high = list.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (list[mid].time < time) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function indexMarkersByKey(markers: readonly MetricMarker[] | undefined) {
+  const index = new Map<MetricKey, MetricMarker[]>();
+  if (!markers?.length) return index;
+  for (const marker of markers) {
+    const list = index.get(marker.key);
+    if (list) list.push(marker);
+    else index.set(marker.key, [marker]);
+  }
+  for (const list of index.values()) {
+    list.sort((a, b) => a.time - b.time);
+  }
+  return index;
+}
+
+function markersInRange(index: Map<MetricKey, MetricMarker[]>, keys: readonly MetricKey[], start: number, end: number) {
+  const result: MetricMarker[] = [];
+  for (const key of keys) {
+    const list = index.get(key);
+    if (!list?.length) continue;
+    for (let i = lowerBoundMarkerTime(list, start); i < list.length && list[i].time < end; i++) {
+      result.push(list[i]);
+    }
+  }
+  return result;
+}
 type MarkerLabel = { marker: MetricMarker; rowId: string; x: number; y: number; width: number; iconOnly: boolean };
 type MetricPixelBuffers = { totals: Float64Array; weights: Float64Array; gapWeights?: Float64Array };
 
@@ -190,6 +227,7 @@ export function Timeline({
     setLiveGpuHistory(previous => updateLiveGpuHistory(previous, liveGpu, expandedGpuIds, now));
   }, [liveGpu, expandedGpuIds]);
   const liveGpuTimeline = useMemo(() => projectLiveGpuTimeline(liveGpuHistory, data), [liveGpuHistory, data]);
+  const markersByKey = useMemo(() => indexMarkersByKey(data.metricMarkers), [data.metricMarkers]);
   const tracks = useMemo(() => {
     let all: Track[] = [
       {
@@ -705,12 +743,12 @@ export function Timeline({
             ctx.fillStyle = info.color + (keyIndex ? "10" : "16");
             if (gapWeights) {
               const recorded = new Path2D(), estimated = new Path2D();
-              let first = 0;
-              let dimmed = gapWeights[0] > weights[0] / 2;
+              let first = firstPixel;
+              let dimmed = gapWeights[firstPixel] > weights[firstPixel] / 2;
               // Clip the same outline at opacity changes to keep its joins continuous.
-              for (let px = 1; px <= weights.length; px++) {
-                const nextDimmed = gapWeights[px] > weights[px] / 2;
-                if (px < weights.length && nextDimmed === dimmed) continue;
+              for (let px = firstPixel + 1; px <= lastPixel + 1; px++) {
+                const nextDimmed = px <= lastPixel && gapWeights[px] > weights[px] / 2;
+                if (px <= lastPixel && nextDimmed === dimmed) continue;
                 (dimmed ? estimated : recorded).rect(first, top - 1, px - first, h + 2);
                 first = px;
                 dimmed = nextDimmed;
@@ -736,28 +774,46 @@ export function Timeline({
           const scaleLabel=scale.boolean ? t("Yes / No") : `${Number(scale.max.toFixed(2))} ${scale.unit}`;
           ctx.fillText(scaleLabel, width - 7, y + 13);
           ctx.textAlign = "left";
-          const visibleMarkers=(metricData.metricMarkers??[]).filter(marker=>row.keys?.includes(marker.key) && marker.time>=view.start && marker.time<view.end);
+          const visibleMarkers = row.liveGpuMetric || !row.keys?.length
+            ? emptyMarkers
+            : markersInRange(markersByKey, row.keys, view.start, view.end);
+          let lastFailurePx = -1;
           for (const marker of visibleMarkers) {
             const px = x(marker.time);
+            if (marker.kind === "failure") {
+              const tickX = Math.round(px);
+              if (tickX === lastFailurePx) continue;
+              lastFailurePx = tickX;
+              const tickTop = y + height - Math.min(10, Math.max(6, Math.round(height * 0.16)));
+              ctx.strokeStyle = "#e05c5c";
+              ctx.lineWidth = 1.5;
+              ctx.setLineDash([]);
+              ctx.beginPath(); ctx.moveTo(tickX + 0.5, tickTop); ctx.lineTo(tickX + 0.5, y + height - 2); ctx.stroke();
+              ctx.lineWidth = 1;
+              continue;
+            }
             ctx.strokeStyle = marker.kind === "estimated" ? "#a1d0c577" : marker.icon ? markerColors[marker.icon] : marker.kind === "confirmed" ? "#c4c4cf" : "#d4ab72";
             ctx.setLineDash(marker.kind === "estimated" ? [2, 5] : marker.kind === "confirmed" ? [2, 3] : [6, 4]);
             ctx.beginPath(); ctx.moveTo(px, y + 3); ctx.lineTo(px, y + height - 3); ctx.stroke();
             ctx.setLineDash([]);
           }
-          ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
-          const labels = placeMarkerLabels(visibleMarkers.filter(marker => marker.kind !== "estimated").map(marker => ({
-            id: marker.id,
-            x: x(marker.time),
-            iconWidth: marker.icon ? markerIconSize : undefined,
-            width: marker.icon && compactMarkerLabels ? markerIconSize
-              : Math.ceil(ctx.measureText(marker.label).width) + (marker.icon ? markerIconSize + 4 : 0),
-          })), width, Math.ceil(ctx.measureText(scaleLabel).width) + 10);
-          for(const label of labels) {
-            const marker = visibleMarkers.find(item => item.id === label.id)!;
-            nextMarkerLabels.push({
-              marker, rowId: row.id, x: label.x, y: y + 2, width: label.width,
-              iconOnly: Boolean(marker.icon && compactMarkerLabels) || label.iconOnly,
-            });
+          const labeledMarkers = visibleMarkers.filter(marker => marker.kind !== "estimated" && marker.kind !== "failure");
+          if (labeledMarkers.length) {
+            ctx.font = '11px "Segoe UI", "Microsoft YaHei UI", sans-serif';
+            const labels = placeMarkerLabels(labeledMarkers.map(marker => ({
+              id: marker.id,
+              x: x(marker.time),
+              iconWidth: marker.icon ? markerIconSize : undefined,
+              width: marker.icon && compactMarkerLabels ? markerIconSize
+                : Math.ceil(ctx.measureText(marker.label).width) + (marker.icon ? markerIconSize + 4 : 0),
+            })), width, Math.ceil(ctx.measureText(scaleLabel).width) + 10);
+            for (const label of labels) {
+              const marker = labeledMarkers.find(item => item.id === label.id)!;
+              nextMarkerLabels.push({
+                marker, rowId: row.id, x: label.x, y: y + 2, width: label.width,
+                iconOnly: Boolean(marker.icon && compactMarkerLabels) || label.iconOnly,
+              });
+            }
           }
         }
       }
@@ -777,7 +833,7 @@ export function Timeline({
     return () => {
       window.removeEventListener("resize", draw);
     };
-  }, [data, liveGpuTimeline, view, tracks, width, paintTop, paintHeight, paintEnd, focus, focusIds, appearance, palette, duration, clock, dateLabel, apps, presenceApps, presence, foreground, activity, idle, media, compactMarkerLabels, calendarAxis, timeZone, showWeekDividers, showAxisWeekdays, shortWeekday]);
+  }, [data, liveGpuTimeline, markersByKey, view, tracks, width, paintTop, paintHeight, paintEnd, focus, focusIds, appearance, palette, duration, clock, dateLabel, apps, presenceApps, presence, foreground, activity, idle, media, compactMarkerLabels, calendarAxis, timeZone, showWeekDividers, showAxisWeekdays, shortWeekday]);
 
   useEffect(() => {
     const element = surface.current!;
@@ -886,18 +942,31 @@ export function Timeline({
               return `${t(info.name)}: ${value != null ? (info.boolean ? metricData.detailLevel ? `${(value*100).toFixed(0)}%` : t(value ? "Yes" : "No") : value.toFixed(2) + " " + info.unit) : t("No sample · asleep / capture gap")}`;
             })
             .join("\n");
-        const nearby=(metricData.metricMarkers ?? []).filter(marker=>{
-          const overLabel = markerLabels.some(label => label.marker.id === marker.id && label.rowId === row.id
-            && localY >= label.y && localY <= label.y + 16 && localX >= label.x && localX <= label.x + label.width);
-          return row.keys!.includes(marker.key) && marker.time>=view.start && marker.time<view.end && (overLabel || Math.abs(marker.time - time) / (view.end - view.start) * rect.width <= 6);
-        });
+        const spanSeconds = view.end - view.start;
+        const hitSeconds = (6 / Math.max(1, rect.width)) * spanSeconds;
+        const candidateMarkers = row.liveGpuMetric
+          ? emptyMarkers
+          : markersInRange(markersByKey, row.keys, Math.max(view.start, time - hitSeconds), Math.min(view.end, time + hitSeconds));
+        const labeledHits = markerLabels
+          .filter(label => label.rowId === row.id
+            && localY >= label.y && localY <= label.y + 16 && localX >= label.x && localX <= label.x + label.width)
+          .map(label => label.marker);
+        const nearby = labeledHits.length
+          ? [...new Map([...labeledHits, ...candidateMarkers].map(m => [m.id, m])).values()]
+          : candidateMarkers;
         if(nearby.length===1 && !sample) {
           const [marker]=nearby;
           timing=formatMetricTiming(marker.time);
-          lines=marker.label;
+          lines=marker.detail ? `${marker.label}\n${marker.detail}` : marker.label;
         } else if(nearby.length) {
-          const events=nearby.map(marker=>`${marker.label} · ${dateLabel(marker.time)} ${clock(marker.time,false)}`).join("\n");
-          lines=sample ? `${lines}\n${events}` : events;
+          const limit = 6;
+          const items = nearby.slice(0, limit).map(marker => {
+            const text = marker.detail ? `${marker.label} · ${marker.detail}` : marker.label;
+            return `${text} · ${dateLabel(marker.time)} ${clock(marker.time, false)}`;
+          });
+          if (nearby.length > limit) items.push(`另有 ${nearby.length - limit} 条记录`);
+          const events = items.join("\n");
+          lines = sample ? `${lines}\n${events}` : events;
         }
       }
       else if (row.kind === "media") {

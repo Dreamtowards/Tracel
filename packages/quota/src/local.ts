@@ -1,4 +1,4 @@
-import { quotaProviderName, quotaTrackName, type QuotaAccount, type QuotaBalance, type QuotaCadence, type QuotaDataset, type QuotaTrack } from "./model";
+import { quotaProviderName, quotaTrackName, type QuotaAccount, type QuotaBalance, type QuotaCadence, type QuotaDataset, type QuotaFailure, type QuotaTrack } from "./model";
 
 type QuotaWindow = {
   id: string; name: string; remaining: number; resetsAt: number | null; cycleMs?: number;
@@ -85,6 +85,7 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
   const tracks = new Map<string, QuotaTrack>();
   const active = new Map<string, string>();
   const resets = new Map<string, QuotaDataset["resets"][number]>();
+  const failures: QuotaFailure[] = [];
   const samples: QuotaDataset["samples"] = [];
   const previous = new Map<string, QuotaDataset["samples"][number]>();
   let latestSuccessMs: number | undefined;
@@ -129,6 +130,13 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
     } else {
       const account = accounts.get(id);
       if (account) account.lastFailedAtMs = snapshot.at;
+      failures.push({
+        id: `failure:${id}:${snapshot.at}:${failures.length}`,
+        accountId: id,
+        at: snapshot.at,
+        ...(snapshot.errorCode ? { errorCode: snapshot.errorCode } : {}),
+        ...(snapshot.error ? { error: snapshot.error } : {}),
+      });
     }
     const sample = {at:snapshot.at,endAt:snapshot.at+300000,values,resetAtByTrack,
       // An account switch is a hard boundary, including a later switch back.
@@ -147,7 +155,7 @@ export function localQuotaDataset(snapshots: QuotaSnapshot[], now: number): Quot
   }
   const start = Math.max(0, Math.floor(((samples[0]?.at ?? now) - 3600000) / 86400000) * 86400000);
   return {mode:"connected",label:"本地额度记录 · quota.sqlite3",startMs:0,historyStartMs:start,endMs:Math.max(start+1000,now),samplePeriodSeconds:300,
-    latestSuccessMs,accounts:[...accounts.values()],tracks:[...tracks.values()],samples,resets:[...resets.values()]};
+    latestSuccessMs,accounts:[...accounts.values()],tracks:[...tracks.values()],samples,resets:[...resets.values()],...(failures.length ? { failures } : {})};
 }
 
 export function localQuotaWindowName(provider: string, window: QuotaWindow) {

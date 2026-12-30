@@ -484,8 +484,48 @@ test("quota ordering reorders accounts and lanes within each account while keepi
   ]);
   const capture = quotaCapture(reordered);
   assert.deepEqual(capture.metricGroups!.map(g => g.id), ["account:cursor:cursor-b", "account:codex:codex-a"]);
-  assert.deepEqual(capture.metricGroups![1].tracks.map(t => t.id), [
+  assert.equal(capture.metricGroups![1].tracks.map(t => t.id).join(","), [
     "codex:codex-a:codex:10080",
     "codex:codex-a:codex:300",
-  ]);
+  ].join(","));
+});
+
+test("failed quota attempts become track failure markers without polluting overview or reset counts", () => {
+  const ok = reading("a", 80);
+  const failed: QuotaSnapshot = {
+    ...ok,
+    at: at + 300_000,
+    reading: null,
+    errorCode: "timeout",
+    error: "Request timed out",
+  };
+  const failedNoMsg: QuotaSnapshot = {
+    ...ok,
+    at: at + 600_000,
+    reading: null,
+    errorCode: "cli_not_found",
+    error: null,
+  };
+  const dataset = localQuotaDataset([ok, failed, failedNoMsg], at + 900_000);
+  assert.equal(dataset.failures?.length, 2);
+  const raw = quotaCapture(dataset);
+  const key = quotaKey(dataset.tracks[0].id);
+  const rawFailures = raw.metricMarkers!.filter(marker => marker.kind === "failure");
+  assert.equal(rawFailures.length, 2);
+  assert.equal(rawFailures[0].label, "采集失败");
+  assert.equal(rawFailures[0].detail, "Request timed out (timeout)");
+  assert.equal(rawFailures[1].detail, "cli_not_found");
+  assert.equal(rawFailures[0].time, (at + 300_000) / 1000);
+
+  for (const future of [false, true]) {
+    const frame = quotaDisplayCapture(dataset, raw, future, false);
+    assert.equal(frame.metricMarkers!.filter(marker => marker.kind === "failure").length, 2);
+    assert.ok(!quotaOverviewMarkers(dataset, frame, key).some(marker => marker.label.includes("失败")));
+  }
+  assert.equal(quotaStatistics(raw, key, { start: at / 1000, end: (at + 900_000) / 1000 }).resets, 0);
+
+  // Failures without any prior successful reading for that provider have no track to attach to.
+  const orphanDataset = localQuotaDataset([failed], at + 900_000);
+  assert.equal(orphanDataset.failures, undefined);
+  assert.equal(quotaCapture(orphanDataset).metricMarkers!.length, 0);
 });

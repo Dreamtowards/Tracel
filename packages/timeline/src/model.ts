@@ -32,7 +32,15 @@ export type MetricKey =
   "cpu" | "ram" | "gpu" | "download" | "upload" | "read" | "write" | "audio" | "audioInput" | "cpuFrequency" | "battery" | "pluggedIn" | "charging" | `gpu:${string}` | `metric:${string}`;
 export type MetricTrack = { id: string; name: string; keys: MetricKey[]; details?: MetricKey[]; subtitle?: string; after?: string };
 export type MetricTrackGroup = { id: string; name: string; subtitle?: string; tracks: MetricTrack[] };
-export type MetricMarker = { id: string; key: MetricKey; time: number; label: string; kind: "confirmed" | "projected" | "estimated"; icon?: "rotate" | "card" };
+export type MetricMarker = {
+  id: string;
+  key: MetricKey;
+  time: number;
+  label: string;
+  kind: "confirmed" | "projected" | "estimated" | "failure";
+  icon?: "rotate" | "card";
+  detail?: string;
+};
 export const GAP_ESTIMATE_OPACITY = 0.8;
 export type MetricSample = {
   estimated?: boolean;

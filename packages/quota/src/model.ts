@@ -31,6 +31,10 @@ export type QuotaSample = {
   breakInterpolation?: string[];
   resetAtByTrack?: Record<string, number>;
 };
+export type QuotaFailure = {
+  id: string; accountId: string; at: number;
+  errorCode?: string; error?: string;
+};
 export type QuotaDataset = {
   mode: "demo" | "connected"; label: string;
   historyStartMs?: number;
@@ -40,6 +44,7 @@ export type QuotaDataset = {
   /** UTC milliseconds. Each sample stores readings, never repeated account metadata. */
   samples: QuotaSample[];
   resets: { id: string; trackId: string; at: number; kind: "confirmed" | "projected" }[];
+  failures?: QuotaFailure[];
 };
 export interface QuotaDataSource { load(): Promise<QuotaDataset> }
 export const quotaKey = (id: string): MetricKey => `metric:${id}`;
@@ -127,10 +132,28 @@ export function quotaCapture(dataset: QuotaDataset): Capture {
       name: track.name, unit: track.unit, max: track.max, color: track.color,
     }])),
     metricGroups: [],
-    metricMarkers: dataset.resets.map(reset => ({
-      id: reset.id, key: quotaKey(reset.trackId), time: (reset.at - epochMs) / 1000,
-      kind: reset.kind, icon: "rotate", label: reset.kind === "confirmed" ? "已重置" : "自动重置",
-    })),
+    metricMarkers: [
+      ...dataset.resets.map(reset => ({
+        id: reset.id, key: quotaKey(reset.trackId), time: (reset.at - epochMs) / 1000,
+        kind: reset.kind, icon: "rotate" as const, label: reset.kind === "confirmed" ? "已重置" : "自动重置",
+      })),
+      ...(dataset.failures ?? []).flatMap(failure => {
+        const errorText = failure.error?.trim();
+        const detail = errorText
+          ? (failure.errorCode && !errorText.includes(failure.errorCode) ? `${errorText} (${failure.errorCode})` : errorText)
+          : failure.errorCode || "未知错误";
+        return dataset.tracks
+          .filter(track => track.accountId === failure.accountId)
+          .map(track => ({
+            id: `${failure.id}:${track.id}`,
+            key: quotaKey(track.id),
+            time: (failure.at - epochMs) / 1000,
+            kind: "failure" as const,
+            label: "采集失败",
+            detail,
+          }));
+      }),
+    ],
   };
   capture.metricGroups = dataset.accounts.map(account => ({
     id: `account:${account.id}`, name: quotaAccountName(account),

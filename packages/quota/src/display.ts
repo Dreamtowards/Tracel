@@ -87,7 +87,10 @@ export function quotaDisplayFrame(dataset: QuotaDataset, capture: Capture, futur
   const nowMs = epoch + now * 1000;
   const previousResets = quotaPreviousResets(dataset);
   const previousKeys = new Set(Array.from(previousResets.keys(), quotaKey));
-  const markers=(capture.metricMarkers??[]).filter(m=>m.kind==="projected" && (future || m.time<=now) && !previousKeys.has(m.key));
+  const markers=(capture.metricMarkers??[]).filter(m=>
+    (m.kind==="failure" && m.time<=now) ||
+    (m.kind==="projected" && (future || m.time<=now) && !previousKeys.has(m.key))
+  );
   if (future && estimateCount > 0) {
     const tracksByKey = new Map(dataset.tracks.map(track => [quotaKey(track.id), track]));
     const anchors = new Map<MetricKey, (typeof markers)[number]>();
