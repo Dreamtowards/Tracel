@@ -51,6 +51,16 @@ export type QuotaTimelineOptions = {
   trackDisplay?: Readonly<Record<string, QuotaTrackDisplay>>;
   /** Callback for host-persisted track display edits (e.g. backend PATCH). Enables track rename context menu when set. */
   onUpdateTrackDisplay?: (trackId: string, change: QuotaTrackDisplay) => void | Promise<void>;
+  /** Controlled account order (account IDs). Disables localStorage fallback when set with `onReorderAccounts`. */
+  accountOrder?: readonly string[];
+  /** Callback for host-persisted account reordering (e.g. backend PATCH sortOrder). */
+  onReorderAccounts?: (accountIds: string[]) => void | Promise<void>;
+  /** Controlled lane order keyed by account ID. Disables localStorage fallback when set with `onReorderLanes`. */
+  laneOrder?: Readonly<Record<string, readonly string[]>>;
+  /** Callback for host-persisted lane reordering within an account. */
+  onReorderLanes?: (accountId: string, trackIds: string[]) => void | Promise<void>;
+  /** Disable drag-to-reorder (e.g. read-only shared view). Defaults to `true`. */
+  reorderable?: boolean;
 };
 
 type RenameTarget =
@@ -75,23 +85,35 @@ function useDisplayOption(key: string, initial: boolean) {
   return [value,setValue] as const;
 }
 
-export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, renderEmpty, trackDisplay, ...options }: { dataset: QuotaDataset; liveAt?: number } & QuotaTimelineOptions) {
-  const [accountOrder, setAccountOrder] = useState(readAccountOrder);
-  const [laneOrder, setLaneOrder] = useState(readLaneOrder);
+export default function QuotaTimeline({
+  dataset, liveAt = dataset.endMs, renderEmpty, trackDisplay,
+  accountOrder: controlledAccountOrder, onReorderAccounts: onReorderAccountsProp,
+  laneOrder: controlledLaneOrder, onReorderLanes: onReorderLanesProp,
+  reorderable = true,
+  ...options
+}: { dataset: QuotaDataset; liveAt?: number } & QuotaTimelineOptions) {
+  const isAccountOrderControlled = controlledAccountOrder !== undefined || onReorderAccountsProp !== undefined;
+  const isLaneOrderControlled = controlledLaneOrder !== undefined || onReorderLanesProp !== undefined;
+  const [localAccountOrder, setLocalAccountOrder] = useState<string[]>(() => (isAccountOrderControlled ? [] : readAccountOrder()));
+  const [localLaneOrder, setLocalLaneOrder] = useState<Record<string, string[]>>(() => (isLaneOrderControlled ? {} : readLaneOrder()));
+  const effectiveAccountOrder = isAccountOrderControlled ? (controlledAccountOrder ?? []) : localAccountOrder;
+  const effectiveLaneOrder = isLaneOrderControlled ? (controlledLaneOrder ?? {}) : localLaneOrder;
   useEffect(() => {
-    try { localStorage.setItem(QUOTA_ACCOUNT_ORDER_KEY, JSON.stringify(accountOrder)); }
+    if (isAccountOrderControlled) return;
+    try { localStorage.setItem(QUOTA_ACCOUNT_ORDER_KEY, JSON.stringify(localAccountOrder)); }
     catch { /* Optional preference storage. */ }
-  }, [accountOrder]);
+  }, [isAccountOrderControlled, localAccountOrder]);
   useEffect(() => {
-    try { localStorage.setItem(QUOTA_LANE_ORDER_KEY, JSON.stringify(laneOrder)); }
+    if (isLaneOrderControlled) return;
+    try { localStorage.setItem(QUOTA_LANE_ORDER_KEY, JSON.stringify(localLaneOrder)); }
     catch { /* Optional preference storage. */ }
-  }, [laneOrder]);
+  }, [isLaneOrderControlled, localLaneOrder]);
   const baseTrackNames = useMemo(
     () => new Map(dataset.tracks.map(track => [track.id, track.name])),
     [dataset.tracks],
   );
   const orderedDataset = useMemo(() => {
-    const ordered = applyQuotaOrder(dataset, accountOrder, laneOrder);
+    const ordered = applyQuotaOrder(dataset, effectiveAccountOrder, effectiveLaneOrder);
     if (!trackDisplay) return ordered;
     let changed = false;
     const tracks = ordered.tracks.map(track => {
@@ -104,14 +126,25 @@ export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, renderE
       return { ...track, name, color };
     });
     return changed ? { ...ordered, tracks } : ordered;
-  }, [dataset, accountOrder, laneOrder, trackDisplay]);
+  }, [dataset, effectiveAccountOrder, effectiveLaneOrder, trackDisplay]);
   const onReorderAccounts = useCallback((groupIds: string[]) => {
-    setAccountOrder(groupIds.map((id) => (id.startsWith("account:") ? id.slice("account:".length) : id)));
-  }, []);
+    const nextIds = groupIds.map((id) => (id.startsWith("account:") ? id.slice("account:".length) : id));
+    if (onReorderAccountsProp) {
+      void onReorderAccountsProp(nextIds);
+      return;
+    }
+    if (controlledAccountOrder !== undefined) return;
+    setLocalAccountOrder(nextIds);
+  }, [onReorderAccountsProp, controlledAccountOrder]);
   const onReorderLanes = useCallback((groupId: string, trackIds: string[]) => {
     const accountId = groupId.startsWith("account:") ? groupId.slice("account:".length) : groupId;
-    setLaneOrder((previous) => ({ ...previous, [accountId]: trackIds }));
-  }, []);
+    if (onReorderLanesProp) {
+      void onReorderLanesProp(accountId, trackIds);
+      return;
+    }
+    if (controlledLaneOrder !== undefined) return;
+    setLocalLaneOrder((previous) => ({ ...previous, [accountId]: trackIds }));
+  }, [onReorderLanesProp, controlledLaneOrder]);
   const recorded = useMemo(() => quotaCapture(orderedDataset), [orderedDataset]);
   const capture = useMemo(() => {
     const end = Math.max(recorded.bounds.start + 1, (liveAt - orderedDataset.startMs) / 1000);
@@ -124,7 +157,7 @@ export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, renderE
       ? <>{renderEmpty()}</>
       : <div className="quota-empty"><h2>AI 额度</h2><p>尚无额度记录。可在数据源的 AI 工具分类中立即检测，或开启每五分钟采集。</p></div>;
   }
-  return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={orderedDataset} capture={capture} recorded={recorded} baseTrackNames={baseTrackNames} trackDisplay={trackDisplay} onReorderAccounts={onReorderAccounts} onReorderLanes={onReorderLanes} {...options} /></I18nProvider>;
+  return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={orderedDataset} capture={capture} recorded={recorded} baseTrackNames={baseTrackNames} trackDisplay={trackDisplay} onReorderAccounts={reorderable ? onReorderAccounts : undefined} onReorderLanes={reorderable ? onReorderLanes : undefined} {...options} /></I18nProvider>;
 }
 
 function QuotaExplorer({
@@ -137,8 +170,8 @@ function QuotaExplorer({
   capture: Capture;
   recorded: Capture;
   baseTrackNames: ReadonlyMap<string, string>;
-  onReorderAccounts: (groupIds: string[]) => void;
-  onReorderLanes: (groupId: string, trackIds: string[]) => void;
+  onReorderAccounts?: (groupIds: string[]) => void;
+  onReorderLanes?: (groupId: string, trackIds: string[]) => void;
 } & Omit<QuotaTimelineOptions, "renderEmpty">) {
   const isAccountDisplayControlled = accountDisplay !== undefined || onUpdateAccountDisplay !== undefined;
   const [localAccountDisplay, setLocalAccountDisplay] = useState<Map<string, QuotaAccountDisplay>>(
