@@ -61,6 +61,8 @@ const defaultPalette: TimelinePalette = {
 };
 type Props = {
   initialLabelWidth?: number;
+  labelWidth?: number;
+  onLabelWidthChange?: (width: number) => void;
   renderTrackLabel?: (track: Pick<Track, "id" | "kind" | "name" | "subtitle">) => ReactNode;
   renderTrackAction?: (track: Pick<Track, "id" | "kind" | "name" | "subtitle">) => ReactNode;
   activeMetric?: MetricKey;
@@ -136,6 +138,8 @@ type MetricPixelBuffers = { totals: Float64Array; weights: Float64Array; gapWeig
 
 export function Timeline({
   initialLabelWidth = defaultLabelWidth,
+  labelWidth: controlledLabelWidth,
+  onLabelWidthChange,
   renderTrackLabel,
   renderTrackAction,
   activeMetric,
@@ -168,10 +172,15 @@ export function Timeline({
   const { clock, dateLabel } = useCaptureTime(data, timeZone);
   const shortWeekday = useMemo(() => calendarAxis ? new Intl.DateTimeFormat(locale, { weekday: "short", timeZone }) : null, [calendarAxis, locale, timeZone]);
   const slashDate = useMemo(() => calendarAxis ? new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric", timeZone }) : null, [calendarAxis, locale, timeZone]);
-  const [labelWidth, setLabelWidth] = useState(initialLabelWidth);
-  const labelDrag = useRef<{ x: number; width: number; scale: number } | null>(null);
+  const [labelWidth, setLabelWidth] = useState(controlledLabelWidth ?? initialLabelWidth);
+  const labelDrag = useRef<{ x: number; width: number; scale: number; lastWidth: number } | null>(null);
+  useEffect(() => {
+    if (controlledLabelWidth !== undefined && !labelDrag.current) {
+      setLabelWidth(controlledLabelWidth);
+    }
+  }, [controlledLabelWidth]);
   const [hostWidth, setHostWidth] = useState(900);
-  const maximumLabelWidth = Math.max(128, Math.min(360, hostWidth - 180));
+  const maximumLabelWidth = Math.max(128, Math.min(480, hostWidth - 180));
   const LABEL = Math.min(labelWidth, maximumLabelWidth);
   const [closed, setClosed] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string[]>(["foreground"]);
@@ -1283,18 +1292,32 @@ export function Timeline({
           onPointerDown={(event) => {
             if (event.button !== 0 || !host.current) return;
             event.preventDefault();
-            labelDrag.current = { x: event.clientX, width: LABEL, scale: host.current.getBoundingClientRect().width / host.current.offsetWidth };
+            labelDrag.current = { x: event.clientX, width: LABEL, scale: host.current.getBoundingClientRect().width / host.current.offsetWidth, lastWidth: LABEL };
             event.currentTarget.setPointerCapture(event.pointerId);
           }}
           onPointerMove={(event) => {
-            if (labelDrag.current) setLabelWidth(Math.max(128, Math.min(maximumLabelWidth, labelDrag.current.width + (event.clientX - labelDrag.current.x) / labelDrag.current.scale)));
+            if (labelDrag.current) {
+              const next = Math.round(Math.max(128, Math.min(maximumLabelWidth, labelDrag.current.width + (event.clientX - labelDrag.current.x) / labelDrag.current.scale)));
+              labelDrag.current.lastWidth = next;
+              setLabelWidth(next);
+            }
           }}
-          onPointerUp={(event) => { labelDrag.current = null; event.currentTarget.releasePointerCapture(event.pointerId); }}
+          onPointerUp={(event) => {
+            const committed = labelDrag.current?.lastWidth;
+            labelDrag.current = null;
+            event.currentTarget.releasePointerCapture(event.pointerId);
+            if (committed !== undefined) onLabelWidthChange?.(committed);
+          }}
           onLostPointerCapture={() => { labelDrag.current = null; }}
-          onDoubleClick={() => setLabelWidth(initialLabelWidth)}
+          onDoubleClick={() => { setLabelWidth(initialLabelWidth); onLabelWidthChange?.(initialLabelWidth); }}
           onKeyDown={(event) => {
             const next = event.key === "ArrowLeft" ? LABEL - 8 : event.key === "ArrowRight" ? LABEL + 8 : event.key === "Home" ? 128 : event.key === "End" ? maximumLabelWidth : null;
-            if (next !== null) { event.preventDefault(); setLabelWidth(Math.max(128, Math.min(maximumLabelWidth, next))); }
+            if (next !== null) {
+              event.preventDefault();
+              const clamped = Math.round(Math.max(128, Math.min(maximumLabelWidth, next)));
+              setLabelWidth(clamped);
+              onLabelWidthChange?.(clamped);
+            }
           }} />
         <div
           ref={surface}

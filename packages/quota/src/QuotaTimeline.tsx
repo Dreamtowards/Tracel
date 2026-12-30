@@ -26,6 +26,7 @@ const noFocus = () => {};
 const fillDirectionKey = "quota.lane-fill-direction";
 const markerCaptionMaxSpan = 7 * 86400;
 const accountDisplayKey = "quota.account-display";
+const TRACK_COLOR_PRESETS = ["#aebfff", "#7da2f7", "#9ad5b5", "#f2c98a", "#f5a6a6", "#c4b5fd", "#7dd3fc", "#e4e4e7"];
 export type QuotaAccountDisplay = { name?: string; showIdentity?: boolean };
 export type QuotaTrackDisplay = { name?: string; color?: string };
 export type QuotaHistoryControls = { min: string; max: string; day?: string; onChoose: (day: string) => boolean; onReturn: () => void };
@@ -65,6 +66,10 @@ export type QuotaTimelineOptions = {
   onRefresh?: () => void | Promise<void>;
   /** Spins and disables the toolbar refresh button while loading. */
   refreshing?: boolean;
+  /** Controlled left track rail width (px). */
+  labelWidth?: number;
+  /** Called when the user finishes resizing the left track rail. */
+  onLabelWidthChange?: (width: number) => void | Promise<void>;
 };
 
 type RenameTarget =
@@ -169,6 +174,7 @@ function QuotaExplorer({
   historyControls, headerEndExtra, onExportSelection, timeZone, renderAccountAction,
   accountDisplay, onUpdateAccountDisplay, trackDisplay, onUpdateTrackDisplay, baseTrackNames,
   onReorderAccounts, onReorderLanes, onRefresh, refreshing = false,
+  labelWidth, onLabelWidthChange,
 }: {
   dataset: QuotaDataset;
   capture: Capture;
@@ -438,6 +444,29 @@ function QuotaExplorer({
           setDraftName(trackDisplay?.[lane.id]?.name ?? baseName);
           setRenameTarget({ kind: "track", item: lane, baseName });
         }}><Pencil size={14} />重命名轨道</ContextMenuItem>
+        <ContextMenuSeparator className="ui-context-separator" />
+        <ContextMenuLabel className="ui-context-label">轨道颜色</ContextMenuLabel>
+        <div className="quota-color-swatches">
+          {TRACK_COLOR_PRESETS.map(color => (
+            <button
+              key={color}
+              type="button"
+              className="quota-color-swatch"
+              style={{ backgroundColor: color }}
+              aria-label={`设为 ${color}`}
+              aria-pressed={lane.color.toLowerCase() === color.toLowerCase()}
+              onClick={() => { void onUpdateTrackDisplay(lane.id, { color }); }}
+            />
+          ))}
+          <input
+            type="color"
+            className="quota-color-custom"
+            aria-label="自定义颜色"
+            title="自定义颜色"
+            value={/^#[0-9a-f]{6}$/i.test(lane.color) ? lane.color : "#aebfff"}
+            onChange={event => { void onUpdateTrackDisplay(lane.id, { color: event.target.value }); }}
+          />
+        </div>
       </ContextMenuContent></ContextMenu>;
   }, [dataset.accounts, dataset.tracks, dataset.samplePeriodSeconds, dataset.startMs, effectiveAccountDisplay, updateAccount, trackDisplay, onUpdateTrackDisplay, baseTrackNames, historical, currentReadings, previousResets, currentResets, effectiveEndMs, now, originMs, date, timeZone, showPeriodBadges, fillDirection]);
   const handleSelect = useCallback((next: Range | null) => {
@@ -477,7 +506,7 @@ function QuotaExplorer({
         <div className="tx-content">
           <ContextMenu><ContextMenuTrigger asChild><section className="tx-timeline-panel" aria-label="额度主时间轴">
             <div className="tx-timeline-heading"><span><small data-quota-view>{quotaRangeLabel(capture.epoch, view, timeZone)}</small><span className="quota-range-duration">{quotaDuration(span)}</span></span>{!inspector && <button className="tx-icon-button" aria-label="打开范围详情" title="打开范围详情" aria-expanded={false} aria-controls="quota-inspector" onClick={() => setInspector(true)}><PanelRightOpen size={16} /></button>}</div>
-            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={handleSelect} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} timeZone={timeZone} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} relativeTime onReorderMetricGroups={onReorderAccounts} onReorderMetricTracks={onReorderLanes} initialLabelWidth={280}
+            <Timeline data={timelineData} view={view} selection={selection} mode={mode} focus={null} appearance={timelineAppearance} palette={palette} onView={changeView} onSelect={handleSelect} onFocus={noFocus} activeMetric={metric} onMetricFocus={setMetric} formatMetricSample={formatSample} compactMarkerLabels={span > markerCaptionMaxSpan} timeZone={timeZone} calendarAxis showWeekDividers={showWeekDividers} showAxisWeekdays={showAxisWeekdays} relativeTime onReorderMetricGroups={onReorderAccounts} onReorderMetricTracks={onReorderLanes} initialLabelWidth={280} labelWidth={labelWidth} onLabelWidthChange={onLabelWidthChange}
               renderTrackAction={renderTrackAction}
               renderTrackLabel={renderTrackLabel} />
           </section></ContextMenuTrigger>
