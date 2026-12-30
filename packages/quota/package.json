@@ -11,6 +11,9 @@
     "./styles.css": "./src/quota.css",
     "./local": "./src/local.ts"
   },
+  "sideEffects": [
+    "**/*.css"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit"
   },

@@ -1,4 +1,4 @@
-import { gpuEngineColor, gpuIdentity } from "./desktop/gpuNames";
+import { gpuEngineColor, gpuIdentity } from "./gpuIdentity";
 import type { GpuObservation, SystemObservation } from "./desktop/platformTypes";
 import type { Capture, MetricKey, MetricSample } from "./model";
 

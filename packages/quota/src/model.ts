@@ -17,7 +17,7 @@ export type QuotaAccount = {
 export type QuotaCadence = "fiveHours" | "daily" | "weekly" | "monthly" | "thirtyDays";
 export type QuotaBalance = { unit: "credits"; remaining: number; limit: number };
 export type QuotaTrack = {
-  id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits";
+  id: string; accountId: string; name: string; unit: "%" | "CNY" | "credits" | (string & {});
   max: number; color: string; capacity?: number; capacityUnit?: string; cycleMs?: number;
   periodLabel?: string;
   quotaGroup?: string;

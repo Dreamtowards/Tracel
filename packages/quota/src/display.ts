@@ -1,4 +1,4 @@
-import type { OverviewMarker } from "@tracel/timeline";
+import type { OverviewMarker } from "@tracel/timeline/core";
 import { clampRange, followRange, sampleEnd, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline/model";
 import {quotaKey, type QuotaDataset, type QuotaSample, type QuotaTrack} from "./model";
 export type QuotaInterpolation="step"|"linear"|"smooth";

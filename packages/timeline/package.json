@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./core": "./src/core.ts",
     "./model": "./src/model.ts",
     "./analytics": "./src/analytics.ts",
     "./metric-index": "./src/metricIndex.ts",

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Download, Eraser, Focus, Hand, Info, MousePointer2, PanelRightOpen, Pencil, Radio, RotateCcw, TriangleAlert, X, ZoomIn } from "lucide-react";
-import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, metricSampleAt, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline";
+import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, metricSampleAt, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline/core";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
 import { InfoTip, TooltipProvider } from "@tracel/timeline/desktop/components/ui/InfoTip";
@@ -26,17 +26,40 @@ const noFocus = () => {};
 const fillDirectionKey = "quota.lane-fill-direction";
 const markerCaptionMaxSpan = 7 * 86400;
 const accountDisplayKey = "quota.account-display";
-type AccountDisplay = { name?: string; showIdentity?: boolean };
-type HistoryControls = { min: string; max: string; day?: string; onChoose: (day: string) => boolean; onReturn: () => void };
-type TimelineOptions = {
-  embedded?: boolean; historyControls?: HistoryControls; timeZone?: string;
+export type QuotaAccountDisplay = { name?: string; showIdentity?: boolean };
+export type QuotaTrackDisplay = { name?: string; color?: string };
+export type QuotaHistoryControls = { min: string; max: string; day?: string; onChoose: (day: string) => boolean; onReturn: () => void };
+export type QuotaTimelineOptions = {
+  embedded?: boolean;
+  /** Show the top-right display settings button. Defaults to `embedded`. */
+  showDisplaySettings?: boolean;
+  /** Emit Tauri `data-tauri-drag-region` attributes on the toolbar. Defaults to `true`. */
+  dragRegion?: boolean;
+  historyControls?: QuotaHistoryControls;
+  timeZone?: string;
+  /** Optional host controls placed in the top-right toolbar area (left of info/modes/settings). */
+  headerEndExtra?: ReactNode;
+  /** Optional custom empty state when `dataset.tracks` is empty. */
+  renderEmpty?: () => ReactNode;
   onExportSelection?: (startMs: number, endMs: number) => void;
   renderAccountAction?: (account: QuotaAccount, name: string) => ReactNode;
+  /** Controlled account display overrides keyed by account ID. Disables localStorage fallback when set. */
+  accountDisplay?: Readonly<Record<string, QuotaAccountDisplay>>;
+  /** Callback for host-persisted account display edits (e.g. backend PATCH). Disables localStorage fallback when set. */
+  onUpdateAccountDisplay?: (accountId: string, change: QuotaAccountDisplay) => void | Promise<void>;
+  /** Controlled track display overrides (name/color) keyed by track ID. */
+  trackDisplay?: Readonly<Record<string, QuotaTrackDisplay>>;
+  /** Callback for host-persisted track display edits (e.g. backend PATCH). Enables track rename context menu when set. */
+  onUpdateTrackDisplay?: (trackId: string, change: QuotaTrackDisplay) => void | Promise<void>;
 };
 
-function readAccountDisplay(): Map<string, AccountDisplay> {
+type RenameTarget =
+  | { kind: "account"; item: QuotaAccount; baseName: string }
+  | { kind: "track"; item: QuotaTrack; baseName: string };
+
+function readAccountDisplay(): Map<string, QuotaAccountDisplay> {
   try {
-    const parsed: Record<string, AccountDisplay> = JSON.parse(localStorage.getItem(accountDisplayKey) ?? "{}");
+    const parsed: Record<string, QuotaAccountDisplay> = JSON.parse(localStorage.getItem(accountDisplayKey) ?? "{}");
     return new Map(Object.entries(parsed).flatMap(([id, value]) => {
       if (!value || typeof value !== "object") return [];
       return [[id, {
@@ -52,7 +75,7 @@ function useDisplayOption(key: string, initial: boolean) {
   return [value,setValue] as const;
 }
 
-export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, ...options }: { dataset: QuotaDataset; liveAt?: number } & TimelineOptions) {
+export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, renderEmpty, trackDisplay, ...options }: { dataset: QuotaDataset; liveAt?: number } & QuotaTimelineOptions) {
   const [accountOrder, setAccountOrder] = useState(readAccountOrder);
   const [laneOrder, setLaneOrder] = useState(readLaneOrder);
   useEffect(() => {
@@ -63,10 +86,25 @@ export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, ...opti
     try { localStorage.setItem(QUOTA_LANE_ORDER_KEY, JSON.stringify(laneOrder)); }
     catch { /* Optional preference storage. */ }
   }, [laneOrder]);
-  const orderedDataset = useMemo(
-    () => applyQuotaOrder(dataset, accountOrder, laneOrder),
-    [dataset, accountOrder, laneOrder],
+  const baseTrackNames = useMemo(
+    () => new Map(dataset.tracks.map(track => [track.id, track.name])),
+    [dataset.tracks],
   );
+  const orderedDataset = useMemo(() => {
+    const ordered = applyQuotaOrder(dataset, accountOrder, laneOrder);
+    if (!trackDisplay) return ordered;
+    let changed = false;
+    const tracks = ordered.tracks.map(track => {
+      const override = trackDisplay[track.id];
+      if (!override) return track;
+      const name = override.name ? override.name : track.name;
+      const color = override.color ? override.color : track.color;
+      if (name === track.name && color === track.color) return track;
+      changed = true;
+      return { ...track, name, color };
+    });
+    return changed ? { ...ordered, tracks } : ordered;
+  }, [dataset, accountOrder, laneOrder, trackDisplay]);
   const onReorderAccounts = useCallback((groupIds: string[]) => {
     setAccountOrder(groupIds.map((id) => (id.startsWith("account:") ? id.slice("account:".length) : id)));
   }, []);
@@ -81,35 +119,67 @@ export default function QuotaTimeline({ dataset, liveAt = dataset.endMs, ...opti
     return { ...recorded, bounds: { ...recorded.bounds, end },
       initialView: { start: Math.max(recorded.bounds.start, end - 86400), end } };
   }, [orderedDataset.startMs, liveAt, recorded]);
-  if (!orderedDataset.tracks.length) return <div className="quota-empty"><h2>AI 额度</h2><p>尚无额度记录。可在数据源的 AI 工具分类中立即检测，或开启每五分钟采集。</p></div>;
-  return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={orderedDataset} capture={capture} recorded={recorded} onReorderAccounts={onReorderAccounts} onReorderLanes={onReorderLanes} {...options} /></I18nProvider>;
+  if (!orderedDataset.tracks.length) {
+    return renderEmpty
+      ? <>{renderEmpty()}</>
+      : <div className="quota-empty"><h2>AI 额度</h2><p>尚无额度记录。可在数据源的 AI 工具分类中立即检测，或开启每五分钟采集。</p></div>;
+  }
+  return <I18nProvider locale="zh-CN" messages={messages}><QuotaExplorer dataset={orderedDataset} capture={capture} recorded={recorded} baseTrackNames={baseTrackNames} trackDisplay={trackDisplay} onReorderAccounts={onReorderAccounts} onReorderLanes={onReorderLanes} {...options} /></I18nProvider>;
 }
 
-function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyControls, onExportSelection, timeZone, renderAccountAction, onReorderAccounts, onReorderLanes }: { dataset: QuotaDataset; capture: Capture; recorded: Capture; onReorderAccounts: (groupIds: string[]) => void; onReorderLanes: (groupId: string, trackIds: string[]) => void } & TimelineOptions) {
-  const [accountDisplay, setAccountDisplay] = useState(readAccountDisplay);
-  const [renameAccount, setRenameAccount] = useState<QuotaAccount | null>(null);
+function QuotaExplorer({
+  dataset, capture, recorded, embedded = false, showDisplaySettings, dragRegion = true,
+  historyControls, headerEndExtra, onExportSelection, timeZone, renderAccountAction,
+  accountDisplay, onUpdateAccountDisplay, trackDisplay, onUpdateTrackDisplay, baseTrackNames,
+  onReorderAccounts, onReorderLanes,
+}: {
+  dataset: QuotaDataset;
+  capture: Capture;
+  recorded: Capture;
+  baseTrackNames: ReadonlyMap<string, string>;
+  onReorderAccounts: (groupIds: string[]) => void;
+  onReorderLanes: (groupId: string, trackIds: string[]) => void;
+} & Omit<QuotaTimelineOptions, "renderEmpty">) {
+  const isAccountDisplayControlled = accountDisplay !== undefined || onUpdateAccountDisplay !== undefined;
+  const [localAccountDisplay, setLocalAccountDisplay] = useState<Map<string, QuotaAccountDisplay>>(
+    () => (isAccountDisplayControlled ? new Map() : readAccountDisplay()),
+  );
+  const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
   const [draftName, setDraftName] = useState("");
   const renameDialog = useRef<HTMLDialogElement>(null);
   const renameInput = useRef<HTMLInputElement>(null);
-  const updateAccount = (id: string, change: AccountDisplay) => {
-    setAccountDisplay(previous => new Map(previous).set(id, { ...previous.get(id), ...change }));
-  };
+  const effectiveAccountDisplay = useMemo(() => {
+    if (accountDisplay !== undefined) return new Map(Object.entries(accountDisplay));
+    if (onUpdateAccountDisplay !== undefined) return new Map<string, QuotaAccountDisplay>();
+    return localAccountDisplay;
+  }, [accountDisplay, onUpdateAccountDisplay, localAccountDisplay]);
+  const updateAccount = useCallback((id: string, change: QuotaAccountDisplay) => {
+    if (onUpdateAccountDisplay) {
+      void onUpdateAccountDisplay(id, change);
+      return;
+    }
+    if (accountDisplay !== undefined) return;
+    setLocalAccountDisplay(previous => new Map(previous).set(id, { ...previous.get(id), ...change }));
+  }, [onUpdateAccountDisplay, accountDisplay]);
   useEffect(() => {
-    try { localStorage.setItem(accountDisplayKey, JSON.stringify(Object.fromEntries(accountDisplay))); }
+    if (isAccountDisplayControlled) return;
+    try { localStorage.setItem(accountDisplayKey, JSON.stringify(Object.fromEntries(localAccountDisplay))); }
     catch { /* Session-only when storage is unavailable. */ }
-  }, [accountDisplay]);
+  }, [isAccountDisplayControlled, localAccountDisplay]);
   useEffect(() => {
-    if (renameAccount && !renameDialog.current?.open) {
+    if (renameTarget && !renameDialog.current?.open) {
       renameDialog.current?.showModal();
       renameInput.current?.select();
     }
-  }, [renameAccount]);
+  }, [renameTarget]);
   const displayName = (account: QuotaAccount) => {
-    const options = accountDisplay.get(account.id);
+    const options = effectiveAccountDisplay.get(account.id);
     const name = options?.name || account.name;
     return options?.showIdentity === true && account.identity ? `${name} · ${account.identity}` : name;
   };
   const fullName = (account: QuotaAccount) => [displayName(account), quotaPlanName(account.plan)].filter(Boolean).join(" ");
+  const showSettingsButton = showDisplaySettings ?? embedded;
+  const dragAttr = dragRegion ? "" : undefined;
   const historical = Boolean(historyControls?.day);
   const [futurePreference,setShowFuture]=useDisplayOption("quota.show-future-resets",true);
   const showFuture = futurePreference && !historical;
@@ -270,7 +340,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       <p>“跟随”使时间轴停留在最新记录；手动浏览历史时暂停。</p>
       <p>循环箭头标记自动重置，卡片标记重置卡到期。悬停查看具体时间。</p>
       <p>留空表示缺采。折线图底部的红色小竖线表示采集失败，悬停查看原因。{sourceSampledAt === undefined ? "暂无采样" : `最近采样于 ${date((sourceSampledAt - originMs) / 1000)}`}。</p>
-      <p>浅色短虚线标出已知重置后各五小时窗口的结束时间。按同组的周剩余比例计算并向上取整，最多推估到本周重置前。满周按经验估算：Codex 约 6 个满载窗口，Antigravity 的 Gemini 组约 4 个、Claude／GPT 组约 2 个。{embedded ? "可在右上角显示设置中调整。" : "可在时间轴右键菜单中调整。"}</p>
+      <p>浅色短虚线标出已知重置后各五小时窗口的结束时间。按同组的周剩余比例计算并向上取整，最多推估到本周重置前。满周按经验估算：Codex 约 6 个满载窗口，Antigravity 的 Gemini 组约 4 个、Claude／GPT 组约 2 个。{showSettingsButton ? "可在右上角显示设置中调整。" : "可在时间轴右键菜单中调整。"}</p>
       <p>插值仅用于显示，悬停标注估算；不改变剩余余额、范围统计或数据库。</p>
     </div>
   </div>;
@@ -280,7 +350,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       const item = row.kind === "group" && dataset.accounts.find(account => `account:${account.id}` === row.id);
       return item ? renderAccountAction(item, displayName(item)) : null;
     };
-  }, [renderAccountAction, historical, dataset.accounts, accountDisplay]);
+  }, [renderAccountAction, historical, dataset.accounts, effectiveAccountDisplay]);
   const renderTrackLabel = useCallback((row: { id: string; kind: string }) => {
     const item = row.kind === "group" ? dataset.accounts.find(account => `account:${account.id}` === row.id) : undefined;
     if (item) {
@@ -293,10 +363,10 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
       </span></ContextMenuTrigger>
       <ContextMenuContent className="quota-context-menu quota-account-menu" onClick={event => event.stopPropagation()}>
         <ContextMenuItem onSelect={() => {
-          setDraftName(accountDisplay.get(item.id)?.name ?? item.name);
-          setRenameAccount(item);
+          setDraftName(effectiveAccountDisplay.get(item.id)?.name ?? item.name);
+          setRenameTarget({ kind: "account", item, baseName: item.name });
         }}><Pencil size={14} />重命名账号</ContextMenuItem>
-        {item.identity && <ContextMenuCheckboxItem checked={accountDisplay.get(item.id)?.showIdentity === true}
+        {item.identity && <ContextMenuCheckboxItem checked={effectiveAccountDisplay.get(item.id)?.showIdentity === true}
           onCheckedChange={showIdentity => updateAccount(item.id, { showIdentity })}>显示账号身份</ContextMenuCheckboxItem>}
       </ContextMenuContent></ContextMenu>;
     }
@@ -311,7 +381,7 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
     const readingTitle = previous ? `上次剩余 ${quotaValue(value, lane)} · 采样于 ${date((previous.at - originMs) / 1000)}`
       : value === null ? "暂无有效读数" : `剩余 ${quotaValue(value, lane)} · 采样于 ${date(reading!.time)}`;
     const title = showPeriodBadges ? quotaTrackTitle(lane) : { name: quotaTrackName(lane), badge: undefined };
-    return <span className="quota-lane-label">
+    const laneContent = <span className="quota-lane-label" onContextMenu={onUpdateTrackDisplay ? event => event.stopPropagation() : undefined}>
       {fill > 0 && <span className={`quota-lane-fill quota-lane-fill-${fillDirection}`} aria-hidden="true" style={{ "--quota-fill": `${fill}%`, backgroundColor: lane.color } as CSSProperties} />}
       <span className="quota-lane-title" title={quotaTrackName(lane)}>
         <span className="quota-lane-name">{title.name}</span>
@@ -323,7 +393,16 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
         {amount && <span className="quota-credit-amount">· {quotaBalanceLabel(amount)}</span>}
       </span>
     </span>;
-  }, [dataset.accounts, dataset.tracks, dataset.samplePeriodSeconds, dataset.startMs, accountDisplay, historical, currentReadings, previousResets, currentResets, effectiveEndMs, now, originMs, date, timeZone, showPeriodBadges, fillDirection]);
+    if (!onUpdateTrackDisplay) return laneContent;
+    const baseName = baseTrackNames.get(lane.id) ?? lane.name;
+    return <ContextMenu><ContextMenuTrigger asChild>{laneContent}</ContextMenuTrigger>
+      <ContextMenuContent className="quota-context-menu quota-account-menu" onClick={event => event.stopPropagation()}>
+        <ContextMenuItem onSelect={() => {
+          setDraftName(trackDisplay?.[lane.id]?.name ?? baseName);
+          setRenameTarget({ kind: "track", item: lane, baseName });
+        }}><Pencil size={14} />重命名轨道</ContextMenuItem>
+      </ContextMenuContent></ContextMenu>;
+  }, [dataset.accounts, dataset.tracks, dataset.samplePeriodSeconds, dataset.startMs, effectiveAccountDisplay, updateAccount, trackDisplay, onUpdateTrackDisplay, baseTrackNames, historical, currentReadings, previousResets, currentResets, effectiveEndMs, now, originMs, date, timeZone, showPeriodBadges, fillDirection]);
   const handleSelect = useCallback((next: Range | null) => {
     setSelection(next);
     if (next && following) changeView(view);
@@ -331,8 +410,8 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
   return <div className={`${embedded ? "quota-embedded" : "desktop-ui"} quota-root`}>
     <div className="tx-app quota-app">
       <main className="tx-main tx-main-timeline quota-main">
-        <header className="tx-toolbar quota-toolbar" aria-label="时间轴工具栏" data-tauri-drag-region>
-          <div className="quota-toolbar-actions" data-tauri-drag-region>
+        <header className="tx-toolbar quota-toolbar" aria-label="时间轴工具栏" data-tauri-drag-region={dragAttr}>
+          <div className="quota-toolbar-actions" data-tauri-drag-region={dragAttr}>
           <div className="tx-date-controls"><button className="tx-icon-button" aria-label="前一天" title="前一天" disabled={dateValue <= firstDate} onClick={() => shiftDate(-1)}><ChevronLeft size={15} /></button><DatePicker value={dateValue} min={firstDate} max={lastDate} onChange={chooseDate} /><button className="tx-icon-button" aria-label="后一天" title="后一天" disabled={dateValue >= lastDate} onClick={() => shiftDate(1)}><ChevronRight size={15} /></button></div>
           <div className="tx-separator" />
           <div className="tx-segmented">{presets.map(item => <button key={item.label} className={Math.abs(span - item.seconds) < 1 ? "active" : ""} aria-pressed={Math.abs(span - item.seconds) < 1} onClick={() => preset(item.seconds)}>{item.label}</button>)}</div>
@@ -342,9 +421,10 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
             : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); if (following) changeView(view); else setFollowing(true); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button><QuotaFreshness sampledAt={sourceSampledAt} timeZone={timeZone} /></>}</div>
           </div>
           <div className="quota-header-end">
+          {headerEndExtra}
           {informationTip}
           <div className="tx-segmented quota-modes"><button className={mode === "select" ? "active" : ""} aria-label="选区模式" title="选择时间范围" aria-pressed={mode === "select"} onClick={() => setMode("select")}><MousePointer2 size={14} /></button><button className={mode === "pan" ? "active" : ""} aria-label="平移模式" title="平移时间轴" aria-pressed={mode === "pan"} onClick={() => setMode("pan")}><Hand size={14} /></button></div>
-          {embedded && <QuotaDisplaySettings
+          {showSettingsButton && <QuotaDisplaySettings
             connectGaps={connectGaps} onConnectGapsChange={setConnectGaps}
             interpolation={interpolation} onInterpolationChange={setInterpolation}
             toggles={displayToggles} showFuture={showFuture}
@@ -421,16 +501,20 @@ function QuotaExplorer({ dataset, capture, recorded, embedded = false, historyCo
         </div>
       </main>
     </div>
-    <dialog className="quota-rename-dialog" ref={renameDialog} onClose={() => setRenameAccount(null)} aria-labelledby="quota-rename-title">
+    <dialog className="quota-rename-dialog" ref={renameDialog} onClose={() => setRenameTarget(null)} aria-labelledby="quota-rename-title">
       <form onSubmit={event => {
         event.preventDefault();
-        if (renameAccount) updateAccount(renameAccount.id, { name: draftName.trim() || undefined });
+        if (renameTarget) {
+          const nextName = draftName.trim() || undefined;
+          if (renameTarget.kind === "account") updateAccount(renameTarget.item.id, { name: nextName });
+          else void onUpdateTrackDisplay?.(renameTarget.item.id, { name: nextName });
+        }
         renameDialog.current?.close();
       }}>
-        <h2 id="quota-rename-title">重命名账号</h2>
+        <h2 id="quota-rename-title">{renameTarget?.kind === "track" ? "重命名轨道" : "重命名账号"}</h2>
         <label htmlFor="quota-account-alias">显示名称</label>
         <input id="quota-account-alias" ref={renameInput} maxLength={80} value={draftName}
-          placeholder={renameAccount?.name} onChange={event => setDraftName(event.target.value)} />
+          placeholder={renameTarget?.baseName} onChange={event => setDraftName(event.target.value)} />
         <div className="quota-rename-actions">
           <button type="button" className="tx-button" onClick={() => renameDialog.current?.close()}>取消</button>
           <button type="submit" className="tx-button">保存</button>

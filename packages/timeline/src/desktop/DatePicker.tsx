@@ -1,5 +1,5 @@
 import { enUS, zhCN } from "react-day-picker/locale";
-import { useI18n, type Locale } from "@tracel/timeline";
+import { useI18n } from "../i18n";
 import { Button } from "./components/ui/Button";
 import { useState } from "react";
 import { CalendarDays, ChevronDown } from "lucide-react";
