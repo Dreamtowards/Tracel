@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Download, Eraser, Focus, Hand, Info, MousePointer2, PanelRightOpen, Pencil, Radio, RotateCcw, TriangleAlert, X, ZoomIn } from "lucide-react";
+import { ArrowRight, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clock3, CreditCard, Download, Eraser, Focus, Hand, Info, MousePointer2, PanelRightOpen, Pencil, Radio, RefreshCw, RotateCcw, TriangleAlert, X, ZoomIn } from "lucide-react";
 import { I18nProvider, MetricOverview, Timeline, clampRange, constrainOverviewRange, metricSampleAt, type Capture, type MetricKey, type MetricSample, type Range } from "@tracel/timeline/core";
 import DatePicker from "@tracel/timeline/desktop/DatePicker";
 import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuRadioGroup, ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger } from "@tracel/timeline/desktop/components/ui/ContextMenu";
@@ -61,6 +61,10 @@ export type QuotaTimelineOptions = {
   onReorderLanes?: (accountId: string, trackIds: string[]) => void | Promise<void>;
   /** Disable drag-to-reorder (e.g. read-only shared view). Defaults to `true`. */
   reorderable?: boolean;
+  /** Optional manual refresh callback; renders a refresh button beside "跟随". */
+  onRefresh?: () => void | Promise<void>;
+  /** Spins and disables the toolbar refresh button while loading. */
+  refreshing?: boolean;
 };
 
 type RenameTarget =
@@ -164,7 +168,7 @@ function QuotaExplorer({
   dataset, capture, recorded, embedded = false, showDisplaySettings, dragRegion = true,
   historyControls, headerEndExtra, onExportSelection, timeZone, renderAccountAction,
   accountDisplay, onUpdateAccountDisplay, trackDisplay, onUpdateTrackDisplay, baseTrackNames,
-  onReorderAccounts, onReorderLanes,
+  onReorderAccounts, onReorderLanes, onRefresh, refreshing = false,
 }: {
   dataset: QuotaDataset;
   capture: Capture;
@@ -451,7 +455,7 @@ function QuotaExplorer({
           <div className="tx-separator" />
           <div className="quota-follow-controls">{historical
             ? <button className="tx-text-button quota-follow" onClick={historyControls?.onReturn}><Radio size={14} />返回实时</button>
-            : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); if (following) changeView(view); else setFollowing(true); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button><QuotaFreshness sampledAt={sourceSampledAt} timeZone={timeZone} /></>}</div>
+            : <><button className="tx-text-button quota-follow" aria-label="跟随最新记录" aria-pressed={following} title={following ? "暂停跟随最新记录" : "定位最新记录并跟随数据更新"} onClick={() => { setSelection(null); if (following) changeView(view); else setFollowing(true); }}><Radio size={14} opacity={following ? 1 : .35} />跟随</button>{onRefresh && <button className="tx-icon-button quota-refresh" aria-label="刷新数据" title="手动刷新" disabled={refreshing} onClick={() => { void onRefresh(); }}><RefreshCw size={13} data-spinning={refreshing ? "true" : undefined} /></button>}<QuotaFreshness sampledAt={sourceSampledAt} timeZone={timeZone} /></>}</div>
           </div>
           <div className="quota-header-end">
           {headerEndExtra}
